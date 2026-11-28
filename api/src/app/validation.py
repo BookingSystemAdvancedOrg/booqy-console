@@ -31,6 +31,27 @@ def fields_message(n: int = 0) -> str:
 
 
 REQUIRED = "Fill this in."
+PHONE_HELP = "Write the number like 070-123 45 67 or +46 70 123 45 67."
+
+
+def mobile_e164(value) -> str | None:
+    """A sign-in's number in the admin's format (E.164): +46701234567, ValueError when it can't be.
+    A Swedish 07x number gets +46 (also +46 07x, a common slip); a Swedish
+    number has 7 to 9 digits after +46 (Swedish numbering plan), a foreign
+    one E.164's 8 to 15 in all."""
+    if value in (None, ""):
+        return None
+    digits = re.sub(r"[\s()./-]", "", str(value))
+    if digits.startswith("00"):
+        digits = "+" + digits[2:]
+    elif digits.startswith("0"):
+        digits = "+46" + digits[1:]
+    if digits.startswith("+460"):
+        digits = "+46" + digits[4:]
+    swedish_ok = not digits.startswith("+46") or re.fullmatch(r"\+46[1-9]\d{6,8}", digits)
+    if not swedish_ok or not re.fullmatch(r"\+[1-9]\d{7,14}", digits):
+        raise ValueError(value)
+    return digits
 
 
 class Fields:
@@ -75,6 +96,17 @@ class Fields:
     def phone(self, field, required=False):
         return self.text(field, required=required, max_len=20, pattern=PHONE_RE,
                          msg="This phone number looks wrong. Write it like 070-123 45 67.")
+
+    def mobile(self, field, required=False):
+        """A sign-in's mobile number, as the admin stores it (E.164)."""
+        value = self.text(field, required=required, max_len=30)
+        if value is None:
+            return None
+        try:
+            return mobile_e164(value)
+        except ValueError:
+            self.fail(field, PHONE_HELP)
+            return None
 
     def integer(self, field, *, required=False, minimum=None, maximum=None):
         value = self.data.get(field)

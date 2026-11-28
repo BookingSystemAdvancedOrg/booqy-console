@@ -51,6 +51,15 @@ def test_create_tenant_writes_everything_and_starts_onboarding(aws, tenant):
                    "ownerEmail": "owner@roma.se", "ownerName": "Maria Rossi"}
 
 
+def test_create_stores_owner_phone_as_the_admin_does(aws):
+    """The Users tab copies it onto the owner's sign-in: the same rule (E.164)."""
+    status, body = call("POST /platform/tenants", body={**NEW_TENANT, "slug": "roma-two", "ownerEmail": "two@roma.se",
+                                                        "ownerPhone": "070-174 06 08", "locations": []})
+    assert status == 202, body
+    t = call("GET /platform/tenants/{tenantId}", {"tenantId": body["tenantId"]})[1]["tenant"]
+    assert t["ownerPhone"] == "+46701740608"
+
+
 def test_duplicate_slug(aws, tenant):
     status, body = call("POST /platform/tenants", body={**NEW_TENANT, "locations": []})
     assert status == 409 and body["error"] == "slug_taken"
@@ -61,6 +70,8 @@ def test_duplicate_slug(aws, tenant):
     ({"orgNumber": "12"}, "orgNumber"), ({"senderName": "Way too long name"}, "senderName"),
     ({"address": {"street": "x", "postalCode": "abc", "city": "y"}}, "address.postalCode"),
     ({"locations": [{"name": "Only name"}]}, "locations.0.address"),
+    ({"ownerPhone": "123456"}, "ownerPhone"), ({"ownerPhone": "12345678"}, "ownerPhone"),
+    ({"ownerPhone": "+46 70 123 45 67 89"}, "ownerPhone"),
 ])
 def test_create_validation(aws, patch, field):
     status, body = call("POST /platform/tenants", body={**NEW_TENANT, **patch})

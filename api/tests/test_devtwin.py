@@ -163,6 +163,11 @@ class FakeAdmin:
             return 200, {"uploadUrl": f"https://upload.example/{self.uploads}", "imageKey":
                          f"menu-images/{self.tenant}/locations/x/menu/{self.uploads}.jpg",
                          "requiredHeaders": {"Content-Type": "image/jpeg"}}
+        if fn == "manage-user" and method == "PUT":            # a profile edit: PUT /users/{sub}
+            key = {"PK": {"S": f"USER#{path.split('/')[2]}"}, "SK": {"S": "PROFILE"}}
+            self.aws["ddb"].update_item(TableName="dev-user", Key=key, UpdateExpression="SET phone = :p",
+                                        ExpressionAttributeValues={":p": {"S": body["phone"]}})
+            return 200, {}
         if fn == "manage-user":
             sub = "staff-1"
             item = {"PK": f"USER#{sub}", "SK": "PROFILE", "cognitoSub": sub, "tenantId": self.tenant, "role": "staff",
@@ -325,6 +330,8 @@ def test_seed_sets_up_every_kom_igang_step(twin, tenant, aws):
     assert profile["entitlements"]["limits"]["phoneAgentMinutesPerMonth"] == 100
     users = call("GET /platform/tenants/{tenantId}/users", {"tenantId": tenant})[1]["users"]
     assert {u["email"] for u in users} >= {"aws+pizzeria-roma@ithjalparna.se", "aws+pizzeria-roma-personal@ithjalparna.se"}
+    team = next(u for u in users if u["email"] == "aws+pizzeria-roma@ithjalparna.se")
+    assert team["phone"] == devtwin.OWNER_PHONE and devtwin.fiction_phone(team["phone"])
     # stripe: the shared test-mode account, ready
     assert profile["stripe"]["accountId"] == "acct_test_shared" and profile["stripe"]["chargesEnabled"] is True
     # location details, menu, layout, printer, DPA, Google, phone
@@ -665,6 +672,20 @@ def test_every_guest_feature_stays_on_through_a_plan_change(twin, tenant):
     assert status == 200, body
     ent = _profile(tenant)["entitlements"]
     assert all(ent["features"][k] for k in devtwin.TWIN_FEATURES) and ent["limits"]["phoneAgentMinutesPerMonth"] == 100
+
+
+def test_a_feature_the_operator_unticks_stays_off_on_a_twin(twin, tenant):
+    _seed(tenant)
+    status, body = call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant}, body={
+        "planId": "starter", "overrides": {"maxLocations": 3, "features": {"giftCards": False, "catering": False},
+                                           "limits": {"phoneAgentMinutesPerMonth": 30}}})
+    assert status == 200, body
+    ent = _profile(tenant)["entitlements"]
+    assert ent["features"]["giftCards"] is False and ent["features"]["catering"] is False
+    assert ent["limits"]["phoneAgentMinutesPerMonth"] == 30
+    # The features left out of the change still get the twin's default.
+    assert all(ent["features"][k] for k in devtwin.TWIN_FEATURES if k not in ("giftCards", "catering"))
+    assert body["tenant"]["entitlements"]["features"]["giftCards"] is False
 
 
 def test_a_dev_test_customer_keeps_its_plan(twin, tenant, aws):
@@ -1019,3 +1040,15 @@ def test_anars_real_tenant_in_prod_keeps_its_plan(twin, tenant, aws, monkeypatch
         assert status == 200
         features = _profile(tenant)["entitlements"]["features"]
         assert not features.get("giftCards") and not features.get("phoneAgent")
+
+
+def test_an_older_twins_owner_login_gets_a_fiction_mobile_number(twin, tenant, aws):
+    assert _seed(tenant)["status"] == "ready"
+    users = call("GET /platform/tenants/{tenantId}/users", {"tenantId": tenant})[1]["users"]
+    sub = next(u["cognitoSub"] for u in users if u["email"] == "aws+pizzeria-roma@ithjalparna.se")
+    key = {"PK": {"S": f"USER#{sub}"}, "SK": {"S": "PROFILE"}}
+    aws["ddb"].update_item(TableName="dev-user", Key=key, UpdateExpression="REMOVE phone")   # seeded before the number
+    assert _seed(tenant)["status"] == "ready"
+    row = aws["ddb"].get_item(TableName="dev-user", Key=key)["Item"]
+    assert row["phone"]["S"] == devtwin.OWNER_PHONE
+    assert "mobile number" in _profile(tenant)["devTwin"]["steps"]["owner"]["note"]

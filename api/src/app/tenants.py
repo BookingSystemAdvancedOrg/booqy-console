@@ -22,7 +22,7 @@ EDITABLE = ("name", "legalName", "orgNumber", "vatNumber", "contactEmail", "cont
 # The owner is invited by onboarding, so these change only while setup has
 # failed (a wrong or taken address); afterwards the Users tab manages people.
 OWNER_EDITABLE = ("ownerName", "ownerEmail", "ownerPhone")
-HIDDEN = ("PK", "SK", "GSI1PK", "GSI1SK")
+HIDDEN = ("PK", "SK", "GSI1PK", "GSI1SK", "ownerPhoneSyncClaim", "ownerPhoneSyncTries")   # users._sync_owner_phone
 
 
 def tkey(tenant_id: str) -> dict:
@@ -415,7 +415,7 @@ def create_tenant(req) -> tuple[int, dict]:
             f.fail("slug", "A prod customer uses this slug. Pick another one, so its dev twin can't clash.")
     owner_email = f.email("ownerEmail", required=True)
     owner_name = f.text("ownerName", required=True, max_len=100)
-    owner_phone = f.phone("ownerPhone")
+    owner_phone = f.mobile("ownerPhone")
     plan_id = f.text("planId", required=True, max_len=40)
     fields = _profile_fields(f)
     overrides = _overrides(f)
@@ -625,7 +625,7 @@ def update_tenant(req) -> tuple[int, dict]:
         if taken:
             f.fail("ownerEmail", taken)
     if "ownerPhone" in req.body:
-        fields["ownerPhone"] = f.phone("ownerPhone")
+        fields["ownerPhone"] = f.mobile("ownerPhone")
     f.done()
     sets, removes, names, values = [], [], {}, {}
     for i, key in enumerate(k for k in EDITABLE + OWNER_EDITABLE if k in req.body):

@@ -24,7 +24,8 @@ docs/DATA-RULES.md.
 Every twin has every guest-facing feature in dev, whatever prod's plan is
 (owner 2026-11-24): catering, marketing, gift cards, waitlist, events and
 the phone assistant (TWIN_FEATURES, TWIN_LIMITS), set on the mirror, on every
-plan change and by the seed's first step. Dev only; prod never has twins.
+plan change that leaves them out and by the seed's first step; a feature the
+operator unticks in Change plan stays off. Dev only; prod never has twins.
 
 The seed sets up every Kom igång step through the admin's own functions,
 invoked directly as an owner of the twin (application
@@ -88,6 +89,7 @@ TWIN_LIMITS = {"phoneAgentMinutesPerMonth": 100}
 # --------------------------------------------------------------- test data
 PHONE = "+46701740605"                      # PTS range reserved for fiction (070-174 06 05)
 STAFF_PHONE = "+46701740606"
+OWNER_PHONE = "+46701740607"                # the team login's mobile number (070-174 06 07)
 ADDRESS = "Testgatan 1, 111 22 Stockholm"
 LUNCH_AND_DINNER = [{"opensAt": "11:00", "closesAt": "14:00"}, {"opensAt": "17:00", "closesAt": "22:00"}]
 HOURS = {
@@ -208,13 +210,14 @@ def fiction_phone(value) -> bool:
 
 def twin_overrides(overrides: dict | None = None) -> dict:
     """Plan overrides with every guest-facing feature on and the twin's
-    limits (at least TWIN_LIMITS): what a twin gets on top of its plan."""
+    limits (TWIN_LIMITS): what a twin gets on top of its plan. A feature or
+    limit the operator set in this change (Change plan sends every tick)
+    stays as set (owner 2026-11-28: an unticked feature stays off); the
+    twin's defaults only fill what the change leaves out (the mirror, the
+    daily Free switch)."""
     out = dict(overrides or {})
-    out["features"] = {**(out.get("features") or {}), **{k: True for k in TWIN_FEATURES}}
-    limits = dict(out.get("limits") or {})
-    for key, value in TWIN_LIMITS.items():
-        limits[key] = max(int(limits.get(key) or 0), value)
-    out["limits"] = limits
+    out["features"] = {**{k: True for k in TWIN_FEATURES}, **(out.get("features") or {})}
+    out["limits"] = {**TWIN_LIMITS, **(out.get("limits") or {})}
     return out
 
 
@@ -671,14 +674,20 @@ class Seeder:
     def step_owner(self) -> str | None:
         """A Booqy team login owns the twin (the legal step replaces the
         restaurant's details an older mirror copied over with fake ones)."""
-        from .users import _set_primary, invite_owner
+        from .users import _set_primary, invite_owner, update_user
         email = owner_email(self.profile["slug"])
         users = query_all(TableName=user_table(), IndexName=env("USER_TENANT_INDEX_NAME"),
                           KeyConditionExpression="tenantId = :t", ExpressionAttributeValues={":t": {"S": self.tenant_id}})
         notes = []
-        if not any(u.get("role") == "owner_user" and (u.get("email") or "").lower() == email.lower() for u in users):
-            invite_owner(self.req({}, {"email": email, "name": "Booqy utvecklare"}))
+        owner = next((u for u in users if u.get("role") == "owner_user"
+                      and (u.get("email") or "").lower() == email.lower()), None)
+        if owner is None:
+            invite_owner(self.req({}, {"email": email, "name": "Booqy utvecklare", "phone": OWNER_PHONE}))
             notes.append(f"Owner login {email} invited")
+        elif not self.fake_phone(owner.get("phone")):
+            # An older twin's team login has no number (or one outside the fiction range).
+            update_user(self.req({"userId": owner["cognitoSub"]}, {"phone": OWNER_PHONE}))
+            notes.append("Owner login's mobile number is a fiction one")
         if (self.profile.get("ownerEmail") or "").lower() != email.lower():
             _set_primary(self.tenant_id, OPERATOR, email, "Booqy utvecklare")
             notes.append("Contact owner is the team login")

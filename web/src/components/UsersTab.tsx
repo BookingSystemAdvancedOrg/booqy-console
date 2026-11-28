@@ -7,6 +7,7 @@ import { SaveBar, useDirty } from "./save";
 import { SkelPage, SkelRows } from "./Skeleton";
 import { Select } from "./Select";
 import { PhoneInput } from "./PhoneInput";
+import { formatPhone } from "../phone";
 import { InfoTip } from "./StepFlow";
 import "./usersTab.css";
 
@@ -125,7 +126,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
                     : u.name && <div className="muted small users-table__email">{u.email}</div>}
                 </td>
                 <td className="cell-fact users-table__phone" data-label="Phone">
-                  {u.phone ? <a href={`tel:${u.phone.replace(/\s/g, "")}`}>{u.phone}</a> : <span className="muted">-</span>}
+                  {u.phone ? <a href={`tel:${u.phone.replace(/\s/g, "")}`}>{formatPhone(u.phone)}</a> : <span className="muted">-</span>}
                 </td>
                 <td className="cell-fact" data-label="Role">
                   {owner ? "Owner" : "Staff"}
@@ -232,7 +233,7 @@ function InviteCard({ tenant, locations, access, onInvited }: {
     const body = staff
       ? { role: f.role, name: f.name.trim(), email: f.email.trim(), phone: f.phone, locationId: f.locationId,
           ...(access && areas ? { access: accessInput(access, areas) } : {}) }
-      : { role: f.role, name: f.name.trim(), email: f.email.trim() };
+      : { role: f.role, name: f.name.trim(), email: f.email.trim(), ...(f.phone ? { phone: f.phone } : {}) };
     if (await a.run(() => api.createUser(tenant.tenantId, body))) {
       onInvited(`Invite sent to ${f.email.trim()}.`);
       setF(empty);
@@ -253,10 +254,10 @@ function InviteCard({ tenant, locations, access, onInvited }: {
         <Field label="Business email" required error={a.fields.email} hint="Gets a temporary password by email">
           <input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} maxLength={254} />
         </Field>
+        <Field label="Mobile number" required={staff} error={a.fields.phone}>
+          <PhoneInput className="input" value={f.phone} onChange={(v) => setF({ ...f, phone: v })} />
+        </Field>
         {staff && <>
-          <Field label="Mobile number" required error={a.fields.phone}>
-            <PhoneInput className="input" value={f.phone} onChange={(v) => setF({ ...f, phone: v })} />
-          </Field>
           <Field label="Location" required error={a.fields.locationId}>
             <Select value={f.locationId} onChange={(v) => setF({ ...f, locationId: v })} options={locationOptions(locations)}
                     placeholder="Choose a location" aria-label="Location" />
@@ -290,7 +291,7 @@ function EditUser({ tenant, user, locations, access, lastOwner, onClose, onSaved
     if (f.role !== start.role) patch.role = f.role;
     if (f.name.trim() !== start.name.trim()) patch.name = f.name.trim();
     if (f.email.trim().toLowerCase() !== start.email.toLowerCase()) patch.email = f.email.trim();
-    if (staff && f.phone !== start.phone && f.phone) patch.phone = f.phone;
+    if (f.phone !== start.phone && f.phone) patch.phone = f.phone;
     if (staff && f.locationId !== start.locationId) patch.locationId = f.locationId;
     if (staff && f.role !== start.role) patch.locationId = f.locationId;
     if (areasChanged && access) patch.access = accessInput(access, areas);
@@ -315,10 +316,10 @@ function EditUser({ tenant, user, locations, access, lastOwner, onClose, onSaved
                </InfoTip></>} required changed={f.email.trim().toLowerCase() !== start.email.toLowerCase()} error={a.fields.email}>
           <input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="off" maxLength={254} />
         </Field>
+        <Field label="Mobile number" changed={f.phone !== start.phone} error={a.fields.phone}>
+          <PhoneInput className="input" value={f.phone} onChange={(v) => setF({ ...f, phone: v })} />
+        </Field>
         {staff && <>
-          <Field label="Mobile number" changed={f.phone !== start.phone} error={a.fields.phone}>
-            <PhoneInput className="input" value={f.phone} onChange={(v) => setF({ ...f, phone: v })} />
-          </Field>
           <Field label="Location" required changed={f.locationId !== start.locationId} error={a.fields.locationId}>
             <Select value={f.locationId} onChange={(v) => setF({ ...f, locationId: v })} options={locationOptions(locations)}
                     placeholder="Choose a location" aria-label="Location" />

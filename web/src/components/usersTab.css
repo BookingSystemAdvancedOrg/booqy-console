@@ -10,3 +10,8 @@
 .areas__item { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--print); }
 .areas__item input { flex: none; width: 18px; height: 18px; margin: 0; }
 .areas__item--changed span::after { content: " \2022"; color: var(--accent-ink); }
+
+/* Phones: the number gets its own line in the card, never split between groups. */
+@media (max-width: 640px) {
+  .table.table.users-table > tbody > tr > td.users-table__phone { grid-column: 1 / -1; white-space: nowrap !important; }
+}

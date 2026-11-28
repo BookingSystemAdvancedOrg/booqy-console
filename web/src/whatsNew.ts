@@ -80,6 +80,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 68, text: "Dev twin card" },
   { n: 69, text: "Phone in Users" },
   { n: 70, text: "Inbox switch on phones" },
+  { n: 71, text: "Owner mobile number" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;
