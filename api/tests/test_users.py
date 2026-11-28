@@ -223,3 +223,192 @@ def test_list_without_the_permissions_service_still_lists(aws, tenant):
     _owner(tenant, "owner@roma.se", "Maria")
     out = _users(tenant)
     assert out["access"] is None and out["users"][0]["invited"] is True
+
+
+def _cognito_phone(aws, sub):
+    import os
+    attrs = aws["idp"].admin_get_user(UserPoolId=os.environ["TENANT_USER_POOL_ID"], Username=sub)["UserAttributes"]
+    return next((a["Value"] for a in attrs if a["Name"] == "phone_number"), None)
+
+
+def test_invite_owner_with_a_mobile_number(fns, tenant, aws):
+    status, body = call("POST /platform/tenants/{tenantId}/users", {"tenantId": tenant},
+                        {"role": "owner_user", "email": "anna@roma.se", "name": "Anna", "phone": "070-174 06 05"})
+    assert status == 201, body
+    sub = body["user"]["cognitoSub"]
+    assert body["user"]["phone"] == "+46701740605"
+    assert _cognito_phone(aws, sub) == "+46701740605"                # Cognito's phone_number
+    row = next(u for u in _users(tenant)["users"] if u["cognitoSub"] == sub)
+    assert row["phone"] == "+46701740605"                             # where the Users tab reads it
+
+
+def test_invite_owner_without_a_number_still_works(fns, tenant, aws):
+    sub = _owner(tenant, "anna@roma.se", "Anna")
+    assert _cognito_phone(aws, sub) is None
+    assert next(u for u in _users(tenant)["users"] if u["cognitoSub"] == sub).get("phone") is None
+
+
+@pytest.mark.parametrize("raw", ["12", "+46 70", "070-123 45 67 89 01", "+46 0", "07x-123 45 67", "+4612345678901"])
+def test_owner_phone_is_validated(fns, tenant, raw):
+    status, body = call("POST /platform/tenants/{tenantId}/users", {"tenantId": tenant},
+                        {"role": "owner_user", "email": "anna@roma.se", "name": "Anna", "phone": raw})
+    assert status == 400 and "phone" in body["fields"], (raw, body)
+
+
+@pytest.mark.parametrize("raw,e164", [("0701740605", "+46701740605"), ("+46 70 174 06 05", "+46701740605"),
+                                      ("+46 070-174 06 05", "+46701740605"), ("0046 8 123 45 67", "+4681234567"),
+                                      ("08-123 456 78", "+46812345678"), ("+358 40 123 4567", "+358401234567")])
+def test_phone_normalised_to_e164(raw, e164):
+    from app.users import _phone
+    assert _phone(raw) == e164
+
+
+def test_operator_edits_an_owners_mobile_number(fns, tenant):
+    sub = _owner(tenant, "anna@roma.se", "Anna")
+    status, body = call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"phone": "070 174 06 07"})
+    assert status == 200, body
+    assert ("manage-user", "PUT", f"/users/{sub}", {"phone": "+46701740607"}) in fns.calls
+    assert body["user"]["phone"] == "+46701740607"
+    entry = _audit(tenant)[0]
+    assert entry["action"] == "user_updated" and entry["details"]["fields"] == ["phone"]
+    status, body = call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"phone": "12"})
+    assert status == 400 and "phone" in body["fields"]
+
+
+def _onboarded_owner(aws, tenant, phone="070-174 06 08"):
+    """What onboarding leaves: an owner row without phone, ownerPhone on the profile."""
+    aws["ddb"].put_item(TableName="dev-user", Item={
+        "PK": {"S": "USER#owner-1"}, "SK": {"S": "PROFILE"}, "cognitoSub": {"S": "owner-1"},
+        "tenantId": {"S": tenant}, "role": {"S": "owner_user"}, "email": {"S": "maria@roma.se"},
+        "name": {"S": "Maria"}, "status": {"S": "active"}})
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET ownerEmail = :e, ownerPhone = :p",
+                           ExpressionAttributeValues={":e": {"S": "maria@roma.se"}, ":p": {"S": phone}})
+
+
+def test_create_forms_owner_phone_reaches_the_onboarded_owner_once(fns, tenant, aws):
+    _onboarded_owner(aws, tenant)
+    row = next(u for u in _users(tenant)["users"] if u["cognitoSub"] == "owner-1")
+    assert row["phone"] == "+46701740608"
+    assert ("manage-user", "PUT", "/users/owner-1", {"phone": "+46701740608"}) in fns.calls
+    # the owner removes it later in the admin: it is not put back
+    aws["ddb"].update_item(TableName="dev-user", Key={"PK": {"S": "USER#owner-1"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="REMOVE phone")
+    fns.calls.clear()
+    assert next(u for u in _users(tenant)["users"] if u["cognitoSub"] == "owner-1").get("phone") is None
+    assert not any(fn == "manage-user" for fn, *_ in fns.calls)
+
+
+def test_owner_phone_sync_never_fails_the_list(fns, tenant, aws):
+    _onboarded_owner(aws, tenant)
+    fns.fail = (503, {"error": "boom"})
+    status, body = call("GET /platform/tenants/{tenantId}/users", {"tenantId": tenant})
+    assert status == 200 and body["users"][0].get("phone") is None
+    fns.fail = None
+    assert next(u for u in _users(tenant)["users"] if u["cognitoSub"] == "owner-1")["phone"] == "+46701740608"
+
+
+def test_owner_phone_sync_skips_a_dev_twin(fns, tenant, aws):
+    _onboarded_owner(aws, tenant, phone="+46705551234")            # a twin may carry prod's real number
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET siteKind = :k", ExpressionAttributeValues={":k": {"S": "prod-link"}})
+    assert next(u for u in _users(tenant)["users"] if u["cognitoSub"] == "owner-1").get("phone") is None
+    assert not any(fn == "manage-user" for fn, *_ in fns.calls)
+
+
+def _tenant_row(aws, tenant):
+    return aws["ddb"].get_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}})["Item"]
+
+
+def _owner_phone(tenant):
+    return next(u for u in _users(tenant)["users"] if u["cognitoSub"] == "owner-1").get("phone")
+
+
+def test_owner_phone_copied_when_the_audit_write_fails(fns, tenant, aws, monkeypatch):
+    """manage-user already has the number: the list still answers and the copy is done."""
+    _onboarded_owner(aws, tenant)
+    from app import users
+
+    def no_audit(*a, **k):
+        from botocore.exceptions import ClientError
+        raise ClientError({"Error": {"Code": "ProvisionedThroughputExceededException"}}, "PutItem")
+
+    monkeypatch.setattr(users, "write_audit", no_audit)
+    status, body = call("GET /platform/tenants/{tenantId}/users", {"tenantId": tenant})
+    assert status == 200 and body["users"][0]["phone"] == "+46701740608"
+    assert _tenant_row(aws, tenant)["ownerPhoneSynced"] == {"BOOL": True}
+
+
+def test_owner_phone_copy_gives_up_on_a_number_manage_user_refuses(fns, tenant, aws):
+    _onboarded_owner(aws, tenant)
+    fns.fail = (400, {"error": "invalid phone"})
+    assert _owner_phone(tenant) is None
+    row = _tenant_row(aws, tenant)
+    assert row["ownerPhoneSynced"] == {"BOOL": True} and row["ownerPhoneSyncError"] == {"S": "validation_failed"}
+    fns.calls.clear()
+    _users(tenant)
+    assert not any(fn == "manage-user" for fn, *_ in fns.calls)
+
+
+def test_owner_phone_copy_gives_up_after_repeated_outages(fns, tenant, aws):
+    from app.users import SYNC_TRIES
+    _onboarded_owner(aws, tenant)
+    fns.fail = (503, {"error": "boom"})
+    for _ in range(SYNC_TRIES):
+        _users(tenant)
+    assert _tenant_row(aws, tenant)["ownerPhoneSyncError"] == {"S": "users_failed"}
+    fns.calls.clear()
+    _users(tenant)
+    assert not any(fn == "manage-user" for fn, *_ in fns.calls)
+
+
+def test_owner_phone_with_an_older_loose_value_is_not_retried(fns, tenant, aws):
+    _onboarded_owner(aws, tenant, phone="12345678")              # the create form's old, looser rule
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET siteKind = :k", ExpressionAttributeValues={":k": {"S": "test"}})
+    assert _owner_phone(tenant) is None
+    assert _tenant_row(aws, tenant)["ownerPhoneSyncError"] == {"S": "invalid_number"}
+    assert not any(fn == "manage-user" for fn, *_ in fns.calls)
+
+
+def test_owner_phone_copied_by_one_list_at_a_time(fns, tenant, aws):
+    """Another list holds the copy: this one leaves it (one PUT, one audit row)."""
+    import time
+    _onboarded_owner(aws, tenant)
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET ownerPhoneSyncClaim = :c",
+                           ExpressionAttributeValues={":c": {"N": str(int(time.time()))}})
+    assert _owner_phone(tenant) is None
+    assert not any(fn == "manage-user" for fn, *_ in fns.calls)
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET ownerPhoneSyncClaim = :c",
+                           ExpressionAttributeValues={":c": {"N": str(int(time.time()) - 600)}})
+    assert _owner_phone(tenant) == "+46701740608"                 # a stale claim (a list that died) is taken over
+    assert [a["action"] for a in _audit(tenant)].count("user_updated") == 1
+    assert "ownerPhoneSyncClaim" not in _tenant_row(aws, tenant)
+
+
+def test_owner_phone_in_dev_only_a_test_customers_or_a_fiction_number(fns, tenant, aws):
+    """A twin not marked yet may carry prod's real number."""
+    _onboarded_owner(aws, tenant, phone="070-555 12 34")
+    assert _owner_phone(tenant) is None
+    assert not any(fn == "manage-user" for fn, *_ in fns.calls)
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET siteKind = :k", ExpressionAttributeValues={":k": {"S": "test"}})
+    assert _owner_phone(tenant) == "+46705551234"
+
+
+def test_contact_owners_number_follows_onto_the_overview(fns, tenant, aws):
+    """Once invited, the sign-in holds the owner's number; Owner phone shows it."""
+    _onboarded_owner(aws, tenant)
+    _users(tenant)
+    status, body = call(f"PATCH {U}", {"tenantId": tenant, "userId": "owner-1"}, {"phone": "070-174 06 09"})
+    assert status == 200, body
+    assert _tenant_row(aws, tenant)["ownerPhone"] == {"S": "+46701740609"}
+    # a second owner takes over as contact owner: the overview shows their number
+    other = _owner(tenant, "anna@roma.se", "Anna")
+    fns._set(other, phone="+46701740610")
+    status, body = call(f"PATCH {U}", {"tenantId": tenant, "userId": "owner-1"}, {"role": "staff_user", "locationId": LOC})
+    assert status == 200, body
+    row = _tenant_row(aws, tenant)
+    assert row["ownerEmail"] == {"S": "anna@roma.se"} and row["ownerPhone"] == {"S": "+46701740610"}

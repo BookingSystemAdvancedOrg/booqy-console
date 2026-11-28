@@ -12,7 +12,7 @@ accounts, inviting owners (also while suspended), resending invites, and
 the audit rows on the Activity tab."""
 
 import json
-import re
+import time
 from dataclasses import replace
 
 from botocore.exceptions import ClientError
@@ -26,6 +26,7 @@ LOCKED_STATUSES = ("offboarding", "offboarded")
 OWNER = "owner_user"
 STAFF = "staff_user"
 SYSTEM_PREFIX = "agent:"            # the phone assistant's account (application shared/tenant.py)
+PHONE_HELP = v.PHONE_HELP
 
 
 def _invited(sub: str | None) -> bool:
@@ -49,11 +50,102 @@ def _role(u: dict) -> str:
     return OWNER if u.get("role") == OWNER else STAFF        # manage-user writes "staff"
 
 
+SYNC_TRIES = 5                      # manage-user outages before the copy gives up
+SYNC_CLAIM_SECONDS = 120            # a list that died mid-copy frees it after this
+
+
+def _sync_owner_phone(tenant_id: str, profile: dict, users: list[dict], actor: str) -> None:
+    """The create form's Owner phone (PROFILE.ownerPhone) onto the owner
+    onboarding invited: the workflow creates the sign-in with email and name
+    only. Once per customer (ownerPhoneSynced), so a number the owner later
+    removes in the admin is not put back; best effort, the list never fails.
+    One list copies it: it claims the copy first (ownerPhoneSyncClaim), so
+    two operators opening the tab at once make one change and one audit row.
+    A number manage-user refuses (or keeps failing on) is given up on
+    (ownerPhoneSyncError) instead of being retried on every list.
+    Never on a dev twin: its ownerPhone may be the prod owner's real number,
+    the twin's seed gives its team login a fiction one (devtwin.OWNER_PHONE).
+    In dev only a test customer's or a fiction number is copied, so a twin
+    that isn't marked yet can't leak one either."""
+    if profile.get("ownerPhoneSynced") or not profile.get("ownerPhone") or profile.get("status") != "active":
+        return
+    from .devtwin import fiction_phone, is_dev, is_twin     # devtwin imports this module
+    if is_twin(profile) or is_dev() and profile.get("siteKind") != "test" and not fiction_phone(profile["ownerPhone"]):
+        return
+    email = (profile.get("ownerEmail") or "").lower()
+    owner = next((u for u in users if _role(u) == OWNER and not _system(u)
+                  and (u.get("email") or "").lower() == email), None)
+    if owner is None:
+        return
+    if owner.get("phone"):
+        _sync_done(tenant_id)                 # already has one (the admin or the Users tab set it)
+        return
+    try:
+        phone = _phone(profile["ownerPhone"])
+    except ApiError:
+        _sync_done(tenant_id, "invalid_number")   # an older loose value: the operator adds it on the tab
+        return
+    if not _sync_claim(tenant_id):
+        return                                # another list is copying it right now
+    try:
+        _call("MANAGE_USER_FUNCTION_ARN", tenant_id, actor, "PUT", f"/users/{owner['cognitoSub']}", {"phone": phone})
+    except ApiError as e:
+        tries = int(profile.get("ownerPhoneSyncTries") or 0) + 1
+        if e.status < 500 or tries >= SYNC_TRIES:
+            _sync_done(tenant_id, e.code)
+        else:
+            _sync_release(tenant_id, tries)
+        log.info(json.dumps({"ownerPhoneSync": tenant_id, "status": e.status, "tries": tries}))
+        return
+    owner["phone"] = phone
+    try:
+        write_audit(tenant_id, "user_updated", actor, {"target": owner["cognitoSub"], "email": owner.get("email"),
+                                                       "fields": ["phone"], "from": "ownerPhone"})
+    except ClientError:                       # the number is set: keep the change in the log instead
+        log.exception(json.dumps({"auditLost": "user_updated", "tenantId": tenant_id, "target": owner["cognitoSub"],
+                                  "by": actor, "fields": ["phone"], "from": "ownerPhone"}))
+    _sync_done(tenant_id)
+
+
+def _sync_update(tenant_id: str, expr: str, values: dict, condition: str = "attribute_exists(PK)") -> bool:
+    try:
+        client("dynamodb").update_item(TableName=tenant_table(), Key=tkey(tenant_id), ConditionExpression=condition,
+                                       UpdateExpression=expr, ExpressionAttributeValues=to_ddb(values))
+        return True
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            log.info("owner phone copy state of %s not written", tenant_id)
+        return False
+
+
+def _sync_claim(tenant_id: str) -> bool:
+    now = time.time()
+    return _sync_update(
+        tenant_id, "SET ownerPhoneSyncClaim = :now",
+        {":now": int(now), ":stale": int(now) - SYNC_CLAIM_SECONDS},
+        "attribute_exists(PK) AND attribute_not_exists(ownerPhoneSynced)"
+        " AND (attribute_not_exists(ownerPhoneSyncClaim) OR ownerPhoneSyncClaim < :stale)")
+
+
+def _sync_release(tenant_id: str, tries: int) -> None:
+    _sync_update(tenant_id, "SET ownerPhoneSyncTries = :n REMOVE ownerPhoneSyncClaim", {":n": tries})
+
+
+def _sync_done(tenant_id: str, error: str | None = None) -> None:
+    if error:
+        _sync_update(tenant_id, "SET ownerPhoneSynced = :t, ownerPhoneSyncError = :e REMOVE ownerPhoneSyncClaim",
+                     {":t": True, ":e": error})
+    else:
+        _sync_update(tenant_id, "SET ownerPhoneSynced = :t REMOVE ownerPhoneSyncClaim", {":t": True})
+
+
 def list_users(req) -> tuple[int, dict]:
     tenant_id = req.path["tenantId"]
     profile = get_profile(tenant_id)
+    users = tenant_users(tenant_id)
+    _sync_owner_phone(tenant_id, profile, users, req.actor)
     rows = []
-    for u in tenant_users(tenant_id):
+    for u in users:
         row = {k: u.get(k) for k in ("cognitoSub", "email", "name", "phone", "status", "locationId", "createdAt")}
         row["role"] = _role(u)
         if _system(u):
@@ -73,11 +165,16 @@ def list_users(req) -> tuple[int, dict]:
 
 
 def invite_owner(req) -> tuple[int, dict]:
+    """An owner sign-in; the mobile number is optional (owners need none to
+    sign in) and goes to Cognito's phone_number and the profile row, where
+    the Users tab and the admin's Personal page read it."""
     tenant_id = req.path["tenantId"]
     f = v.Fields(req.body)
     email = f.email("email", required=True)
     name = f.text("name", required=True, max_len=100)
+    raw_phone = f.text("phone", max_len=30)
     f.done()
+    phone = _phone(raw_phone)
     profile = get_profile(tenant_id)
     if profile.get("status") in LOCKED_STATUSES:
         raise ApiError(409, "invalid_status", not_while(profile['status']), currentStatus=profile["status"])
@@ -87,7 +184,8 @@ def invite_owner(req) -> tuple[int, dict]:
         user = idp.admin_create_user(
             UserPoolId=pool, Username=email, DesiredDeliveryMediums=["EMAIL"],
             UserAttributes=[{"Name": "email", "Value": email}, {"Name": "email_verified", "Value": "true"},
-                            {"Name": "name", "Value": name}, {"Name": "custom:tenant_id", "Value": tenant_id}],
+                            {"Name": "name", "Value": name}, {"Name": "custom:tenant_id", "Value": tenant_id},
+                            *([{"Name": "phone_number", "Value": phone}] if phone else [])],
         )["User"]
     except idp.exceptions.UsernameExistsException as e:
         # custom:tenant_id is immutable - an existing account can't be moved
@@ -105,12 +203,14 @@ def invite_owner(req) -> tuple[int, dict]:
             TableName=user_table(), ConditionExpression="attribute_not_exists(PK)",
             Item=to_ddb({"PK": f"USER#{sub}", "SK": "PROFILE", "cognitoSub": sub, "tenantId": tenant_id,
                          "role": "owner_user", "email": email, "name": name, "status": "active",
+                         **({"phone": phone} if phone else {}),
                          "createdBy": req.actor, "createdAt": now_iso()}))
     except ClientError as e:
         if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
-    write_audit(tenant_id, "owner_invited", req.actor, {"email": email})
-    return 201, {"user": {"cognitoSub": sub, "email": email, "name": name, "role": "owner_user", "status": "active"}}
+    write_audit(tenant_id, "owner_invited", req.actor, {"email": email, **({"phone": True} if phone else {})})
+    return 201, {"user": {"cognitoSub": sub, "email": email, "name": name, "role": "owner_user", "status": "active",
+                          **({"phone": phone} if phone else {})}}
 
 
 # ------------------------------------------------- the admin's own functions
@@ -151,7 +251,7 @@ def _error(status: int, error, path: str) -> ApiError:
                         "Staff can only be changed while the customer is active. Resume the customer first.")
     if status == 400:
         for field, words, message in (
-                ("phone", ("phone",), "Write the number with country code, like +46 70 123 45 67."),
+                ("phone", ("phone",), PHONE_HELP),
                 ("email", ("email",), "This email looks wrong. Write it like anna@restaurang.se."),
                 ("locationId", ("locationid", "location"), "Pick one of the customer's locations."),
                 ("name", ("name",), "Write a name.")):
@@ -197,32 +297,42 @@ def _guard_last_owner(tenant_id: str, account: dict, doing: str) -> list[dict]:
     return others
 
 
-def _set_primary(tenant_id: str, actor: str, email: str, name: str) -> None:
-    """The customer's contact owner (ownerEmail: invoices, news) follows the account."""
+_KEEP = object()
+
+
+def _set_primary(tenant_id: str, actor: str, email: str, name: str, phone=_KEEP) -> None:
+    """The customer's contact owner (ownerEmail: invoices, news) follows the
+    account, and so does Owner phone on the Overview when the account's
+    number is given (None removes it): the sign-in is where it is changed
+    once the owner is invited, the profile only shows it."""
+    sets, values = ["ownerEmail = :e", "ownerName = :n", "updatedAt = :now", "updatedBy = :by"], \
+        {":e": email, ":n": name, ":now": now_iso(), ":by": actor}
+    removes = []
+    if phone is not _KEEP:
+        sets.append("ownerPhoneSynced = :t")
+        values[":t"] = True
+        if phone:
+            sets.append("ownerPhone = :p")
+            values[":p"] = phone
+        else:
+            removes.append("ownerPhone")
     client("dynamodb").update_item(
         TableName=tenant_table(), Key=tkey(tenant_id), ConditionExpression="attribute_exists(PK)",
-        UpdateExpression="SET ownerEmail = :e, ownerName = :n, updatedAt = :now, updatedBy = :by",
-        ExpressionAttributeValues=to_ddb({":e": email, ":n": name, ":now": now_iso(), ":by": actor}))
+        UpdateExpression="SET " + ", ".join(sets) + (" REMOVE " + ", ".join(removes) if removes else ""),
+        ExpressionAttributeValues=to_ddb(values))
 
 
 def _hand_on_primary(tenant_id: str, actor: str, profile: dict, account: dict, others: list[dict]) -> None:
     if others and (profile.get("ownerEmail") or "").lower() == (account.get("email") or "").lower():
-        _set_primary(tenant_id, actor, others[0]["email"], others[0].get("name") or "")
+        _set_primary(tenant_id, actor, others[0]["email"], others[0].get("name") or "", others[0].get("phone"))
 
 
 def _phone(value) -> str | None:
-    """The admin's format (E.164): +46701234567. A Swedish 07x number gets +46."""
-    if value in (None, ""):
-        return None
-    digits = re.sub(r"[\s()-]", "", str(value))
-    if digits.startswith("00"):
-        digits = "+" + digits[2:]
-    elif digits.startswith("0"):
-        digits = "+46" + digits[1:]
-    if not re.fullmatch(r"\+[1-9]\d{7,14}", digits):
-        raise ApiError(400, "validation_failed", "Write the number with country code, like +46 70 123 45 67.",
-                       fields={"phone": "Write the number with country code, like +46 70 123 45 67."})
-    return digits
+    """The admin's format (E.164), validation.mobile_e164's rule."""
+    try:
+        return v.mobile_e164(value)
+    except ValueError as e:
+        raise ApiError(400, "validation_failed", PHONE_HELP, fields={"phone": PHONE_HELP}) from e
 
 
 def _areas(f: v.Fields, field: str) -> dict | None:
@@ -263,7 +373,7 @@ def create_user(req) -> tuple[int, dict]:
     """POST .../users: an owner (as invite_owner) or a staff user (manage-user)."""
     role = (req.body or {}).get("role")
     if role == OWNER:
-        body = {k: val for k, val in (req.body or {}).items() if k in ("email", "name")}
+        body = {k: val for k, val in (req.body or {}).items() if k in ("email", "name", "phone")}
         return invite_owner(replace(req, body=body))
     tenant_id = req.path["tenantId"]
     f = v.Fields({k: val for k, val in (req.body or {}).items() if k != "role"})
@@ -342,9 +452,10 @@ def update_user(req) -> tuple[int, dict]:
         raise ApiError(400, "validation_failed", "Nothing was changed. Change a field, then save.")
 
     final_email = profile_patch.get("email", old_email)
-    if final_role == OWNER and ("email" in profile_patch or "name" in profile_patch) \
+    if final_role == OWNER and {"email", "name", "phone"} & set(profile_patch) \
             and (profile.get("ownerEmail") or "").lower() == old_email:
-        _set_primary(tenant_id, req.actor, final_email, profile_patch.get("name", old_name))
+        _set_primary(tenant_id, req.actor, final_email, profile_patch.get("name", old_name),
+                     profile_patch.get("phone", account.get("phone")))
     resent = False
     if "email" in profile_patch and _invited(sub):
         # The temporary password went to the old address: send it to the new one.

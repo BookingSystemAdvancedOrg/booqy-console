@@ -22,8 +22,9 @@ gift cards, waitlist, events and the phone assistant (100 minutes a month).
 `devtwin.TWIN_FEATURES` and `TWIN_LIMITS`, applied as plan overrides:
 
 - on the mirror (`site._create_mirror` passes them to `create_tenant`);
-- on every plan change of a twin (`tenants.apply_plan`, so Change plan or
-  the daily Free switch never turns them off);
+- on every plan change of a twin (`tenants.apply_plan`, so the daily Free
+  switch never turns them off); a feature or limit the operator sets in
+  Change plan wins, so an unticked feature stays off after Save;
 - by the seed's first step, `features` (older twins, a Refresh).
 
 Only in dev (`ENVIRONMENT` is exactly `dev`, `DEV_TWIN_FUNCTION_PREFIX` is
