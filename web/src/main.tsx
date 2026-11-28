@@ -12,6 +12,7 @@ import { installPress } from "./press";
 import { BusyBar } from "./components/BusyBar";
 import { confirmLeave, discardUnsaved, hasUnsaved, restoreUnsaved } from "./components/save";
 import { installGlide } from "./glide";
+import { installDropGuard } from "./components/useFileDrop";
 import { installGlassFilter } from "./glassFilter";
 import { installDesktopGlass } from "./desktopGlass";
 import { syncBackdropImage } from "./backdropStore";
@@ -74,6 +75,7 @@ function preloadPages() {
 
 installPress();
 installGlide();
+installDropGuard();
 installGlassFilter();
 installDesktopGlass();
 // Installable on phones: service worker and the install button (built app only).

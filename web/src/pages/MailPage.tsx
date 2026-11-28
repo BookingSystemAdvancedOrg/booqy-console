@@ -13,6 +13,7 @@ import { rowAction } from "../components/rowLink";
 import { RowButton } from "../components/RowButton";
 import { helpSlug } from "../features/help/helpId";
 import { Select } from "../components/Select";
+import { DropHint, useFileDrop } from "../components/useFileDrop";
 
 // Production is the default and is never labelled; only dev says so.
 const IS_DEV = (import.meta.env.VITE_ENVIRONMENT ?? "dev") === "dev";
@@ -479,6 +480,8 @@ function TemplateForm({ template, onSaved }: { template: MailTemplate; onSaved: 
   );
 }
 
+const LOGO_ACCEPT = "image/png,image/jpeg,image/svg+xml,image/webp,image/gif";
+
 function LogoPicker(props: {
   kind: "booqy" | "custom";
   customPreview: string | null;
@@ -490,6 +493,8 @@ function LogoPicker(props: {
   onFile: (file: File | undefined) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  // A logo dropped anywhere on the picker takes the picker's path (and switches to "Your own logo").
+  const drop = useFileDrop({ accept: LOGO_ACCEPT, onFile: (f) => props.onFile(f) });
   const option = (kind: "booqy" | "custom", label: string, box: ReactNode) => (
     <label className={`logo-option${props.kind === kind ? " logo-option--on" : ""}`}>
       <input type="radio" name="logo" checked={props.kind === kind}
@@ -501,7 +506,8 @@ function LogoPicker(props: {
   const booqy = props.kind === "booqy";
   const color = booqy ? props.booqyColor : props.customColor;
   return (
-    <div className="logo-pick">
+    <div className="logo-pick" {...drop.zoneProps}>
+      <DropHint over={drop.over} label="Drop logo here" />
       <div className="logo-pick__options">
         {option("booqy", "Booqy logo (built in)", <span className="logo-box"><img src={wordmarkUrl(HEX.test(props.booqyColor) ? props.booqyColor : BOOQY_INK)} alt="" /></span>)}
         {option("custom", "Your own logo", props.customPreview
@@ -513,7 +519,7 @@ function LogoPicker(props: {
           {props.customPreview ? "Upload another logo" : "Upload logo"}
         </button>
         {props.customName && <span className="muted small">{props.customName}</span>}
-        <input ref={fileRef} type="file" hidden accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif"
+        <input ref={fileRef} type="file" hidden accept={LOGO_ACCEPT}
                aria-label="Logo file" onChange={(e) => { props.onFile(e.target.files?.[0]); e.target.value = ""; }} />
         <span className="muted small logo-file__hint">PNG, JPEG, SVG, WebP or GIF</span>
       </div>

@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { DoneMoment } from "./DoneMoment";
 import { api, ApiError, uploadToS3 } from "../api";
 import type {
@@ -11,6 +11,7 @@ import { Select } from "./Select";
 import { isProd, testMapping } from "../testSites";
 import { InfoTip } from "./StepFlow";
 import { CopyButton } from "./CopyButton";
+import { DropHint, useFileDrop } from "./useFileDrop";
 import { BackButton } from "./ds";
 
 type Path = "choose" | "buy" | "move" | "keep" | "map";
@@ -282,6 +283,7 @@ export function RegistreringsbevisUpload({ tenantId, error, onKey, onBusy }: {
   tenantId: string; error?: string; onKey: (key: string) => void; onBusy: (busy: boolean) => void;
 }) {
   const [name, setName] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
   const upload = useAction();
   async function onFile(f: File | null) {
     setName("");
@@ -298,12 +300,20 @@ export function RegistreringsbevisUpload({ tenantId, error, onKey, onBusy }: {
     onBusy(false);
     if (key) { onKey(key); setName(f.name); }
   }
+  const drop = useFileDrop({ accept: "application/pdf", onFile: (f) => {
+    // A drop replaces any earlier pick: clear the native input so it never shows a file the form no longer uses.
+    if (inputRef.current) inputRef.current.value = "";
+    void onFile(f);
+  }, disabled: upload.busy });
   return (
     <>
       <h5>Registreringsbevis (required for .se) <InfoTip label="Registreringsbevis">The company's registration certificate from Bolagsverket, as a PDF (max 10 MB). The .se registry verifies the owner before it takes effect. Stored encrypted and deleted once verified (after 30 days at the latest).</InfoTip></h5>
-      <Field label="PDF" error={error}>
-        <input className="input" type="file" accept="application/pdf" onChange={(e) => void onFile(e.target.files?.[0] ?? null)} />
-      </Field>
+      <div {...drop.zoneProps}>
+        <DropHint over={drop.over} label="Drop PDF here" />
+        <Field label="PDF" error={error}>
+          <input ref={inputRef} className="input" type="file" accept="application/pdf" onChange={(e) => void onFile(e.target.files?.[0] ?? null)} />
+        </Field>
+      </div>
       {upload.busy && <Printing inline label="Uploading" />}
       <ErrorNotice error={upload.error} />
       {name && <Notice kind="ok">Uploaded: {name}</Notice>}

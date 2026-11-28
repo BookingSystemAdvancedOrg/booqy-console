@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import MailPage from "./MailPage";
 import { api, ApiError } from "../api";
@@ -27,5 +27,31 @@ describe("MailPage: the preview", () => {
     vi.mocked(api.mailPreview).mockResolvedValue({ subject: "s", html: "<p>Hej</p>", text: "Hej" });
     render(<MemoryRouter><MailPage /></MemoryRouter>);
     expect(await screen.findByTitle("Email preview", {}, { timeout: 2000 })).toBeInTheDocument();
+  });
+});
+
+describe("MailPage: the logo picker", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("a file dropped on the logo picker takes the picker's path and shows its error", async () => {
+    // jsdom loads no pictures: fail every one, as a broken file would
+    vi.stubGlobal("Image", class {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_v: string) { setTimeout(() => this.onerror?.(), 0); }
+    });
+    vi.mocked(api.mailTemplate).mockResolvedValue({
+      senderName: "Booqy", from: "news@booqy.se", replyTo: "hej@booqy.se", accentColor: "#1a120e",
+      signature: "", footer: "", logo: { kind: "booqy" },
+    } as never);
+    vi.mocked(api.mailPreview).mockResolvedValue({ subject: "s", html: "<p>Hej</p>", text: "Hej" });
+    render(<MemoryRouter initialEntries={["/mail?tab=brand-template"]}><MailPage /></MemoryRouter>);
+    const picker = (await screen.findByText("Booqy logo (built in)", {}, { timeout: 2000 })).closest("[data-drop-zone]") as HTMLElement;
+    const dt = { dataTransfer: { types: ["Files"], files: [new File(["x"], "logo.png", { type: "image/png" })] } };
+    fireEvent.dragEnter(picker, dt);
+    expect(screen.getByText("Drop logo here")).toBeInTheDocument();
+    fireEvent.drop(picker, dt);
+    expect(screen.queryByText("Drop logo here")).toBeNull();
+    expect(await screen.findByText(/can't open this file as a picture/)).toBeInTheDocument();
   });
 });
