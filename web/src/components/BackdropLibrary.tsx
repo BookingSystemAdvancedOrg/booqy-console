@@ -10,6 +10,9 @@ import {
   type UploadError,
 } from '../backdropStore'
 import { BackdropPreview } from './BackdropPreview'
+import { DropHint, useFileDrop } from './useFileDrop'
+
+const ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif'
 
 const UPLOAD_ERRORS: Record<UploadError, string> = {
   'not-image': 'That is not a picture. Choose a JPG, PNG, WebP or HEIC image.',
@@ -68,6 +71,7 @@ export function BackdropLibrary() {
   }
 
   const full = lib.items.length >= lib.max
+  const drop = useFileDrop({ accept: ACCEPT, onFile: (f) => void onFile(f), disabled: full || progress !== null })
 
   return (
     <div className="bg-library">
@@ -83,11 +87,12 @@ export function BackdropLibrary() {
 
       <ul className="bg-grid" aria-label="Your pictures">
         <li className="bg-cell">
-          <label className={`bg-tile bg-tile--upload${full ? ' is-disabled' : ''}`} aria-disabled={full || undefined}>
+          <label className={`bg-tile bg-tile--upload${full ? ' is-disabled' : ''}`} aria-disabled={full || undefined} {...drop.zoneProps}>
+            <DropHint over={drop.over} label="Drop image here" />
             <input
               ref={file}
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+              accept={ACCEPT}
               className="bg-upload-input"
               disabled={full || progress !== null}
               aria-label="Upload a new picture"

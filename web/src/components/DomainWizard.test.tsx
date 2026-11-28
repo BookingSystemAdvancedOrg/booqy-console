@@ -141,6 +141,34 @@ describe("Registreringsbevis upload (finding 181)", () => {
     expect(screen.queryByRole("button", { name: "Copy details" })).toBeNull();
   });
 
+  it("a file dropped on the PDF field takes the picker's path, checks and errors included", async () => {
+    const { RegistreringsbevisUpload } = await import("./DomainWizard");
+    const { fireEvent } = await import("@testing-library/react");
+    render(<RegistreringsbevisUpload tenantId="t1" onKey={() => {}} onBusy={() => {}} />);
+    const zone = document.querySelector("[data-drop-zone]") as HTMLElement;
+    const dt = { dataTransfer: { types: ["Files"], files: [new File(["x"], "bevis.png", { type: "image/png" })] } };
+    fireEvent.dragEnter(zone, dt);
+    expect(screen.getByText("Drop PDF here")).toBeInTheDocument();
+    fireEvent.drop(zone, dt);
+    expect(screen.queryByText("Drop PDF here")).toBeNull();
+    expect(await screen.findByText("The registreringsbevis must be a PDF file. Pick a PDF.")).toBeInTheDocument();
+  });
+
+  it("a drop after a pick clears the native input, so it never shows the old file (review B)", async () => {
+    const { RegistreringsbevisUpload } = await import("./DomainWizard");
+    const { fireEvent } = await import("@testing-library/react");
+    const onKey = vi.fn();
+    render(<RegistreringsbevisUpload tenantId="t1" onKey={onKey} onBusy={() => {}} />);
+    const input = document.querySelector("input[type=file]") as HTMLInputElement;
+    let value = "C:\\fakepath\\A.pdf";
+    Object.defineProperty(input, "value", { configurable: true, get: () => value, set: (v: string) => { value = v; } });
+    const zone = document.querySelector("[data-drop-zone]") as HTMLElement;
+    fireEvent.drop(zone, { dataTransfer: { types: ["Files"], files: [new File(["x"], "B.png", { type: "image/png" })] } });
+    expect(value).toBe("");
+    expect(onKey).toHaveBeenLastCalledWith("");
+    expect(await screen.findByText("The registreringsbevis must be a PDF file. Pick a PDF.")).toBeInTheDocument();
+  });
+
   it("says the file is too big for a PDF that is too big", async () => {
     const { RegistreringsbevisUpload } = await import("./DomainWizard");
     const { fireEvent } = await import("@testing-library/react");

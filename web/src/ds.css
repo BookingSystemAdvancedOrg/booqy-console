@@ -1392,3 +1392,58 @@ html.is-desktop-glass[data-glass-backdrop="image"][data-theme="dark"] body::befo
     scroll-behavior: auto !important;
   }
 }
+
+/* --- Drop a file (components/useFileDrop.tsx) --------------------------------
+   Every upload area: files dragged over it from Finder, Photos or a browser
+   get a dashed brand outline, a soft glow and a short label. Outline, not a
+   border: the no-edges layer keeps outlines. */
+:root {
+  --drop-accent: var(--bq-wine, #350001);
+}
+:root[data-theme="dark"] {
+  --drop-accent: #ee8a90;
+}
+[data-drop-zone] {
+  position: relative;
+  transition:
+    transform var(--bq-duration-fast, 0.16s) var(--bq-ease-out, ease-out),
+    box-shadow var(--bq-duration-fast, 0.16s) var(--bq-ease-out, ease-out);
+}
+[data-drop-zone][data-dropping] {
+  outline: 2px dashed var(--drop-accent);
+  outline-offset: 2px;
+  border-radius: var(--r-md, 14px);
+  box-shadow: 0 0 24px 2px color-mix(in srgb, var(--drop-accent) 22%, transparent);
+  transform: scale(1.01);
+}
+.drop-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: var(--space-2);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: var(--drop-accent);
+  font: 600 13px/1.25 var(--sans);
+  text-align: center;
+  pointer-events: none;
+  animation: drop-hint-in var(--bq-duration-fast, 0.16s) var(--bq-ease-out, ease-out) both;
+}
+.drop-hint__label {
+  padding: var(--space-1) var(--space-3, 12px);
+  border-radius: var(--r-pill, 9999px);
+  background: color-mix(in srgb, var(--drop-accent) 10%, transparent);
+}
+@keyframes drop-hint-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-drop-zone] { transition: none; }
+  [data-drop-zone][data-dropping] { transform: none; }
+  .drop-hint { animation: none; }
+}

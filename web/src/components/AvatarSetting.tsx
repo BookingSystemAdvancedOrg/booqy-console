@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { coverCrop, cropSquare, getMyAvatar, loadMyAvatar, removeMyAvatar, saveMyAvatar, subscribeMyAvatar } from "../avatar";
 import { Avatar } from "./Avatar";
 import { Modal } from "./ui";
+import { DropHint, useFileDrop } from "./useFileDrop";
+
+const ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif";
 
 const VIEW = 240;
 
@@ -11,13 +14,20 @@ export function AvatarSetting({ name, email }: { name?: string; email?: string }
   const [file, setFile] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  // Picker and drop take the same path into the crop dialog.
+  const pick = (f: File | undefined) => {
+    setError(null);
+    if (f) setFile(URL.createObjectURL(f));
+  };
+  const drop = useFileDrop({ accept: ACCEPT, onFile: pick, disabled: file !== null });
 
   useEffect(() => {
     if (!mine.loaded) void loadMyAvatar();
   }, [mine.loaded]);
 
   return (
-    <div className="setting-row">
+    <div className="setting-row" {...drop.zoneProps}>
+      <DropHint over={drop.over} label="Drop picture here" />
       <div className="avatar-setting__who">
         <Avatar url={mine.url} name={name} email={email} size="lg" />
         <div>
@@ -29,12 +39,10 @@ export function AvatarSetting({ name, email }: { name?: string; email?: string }
           <input
             ref={input}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+            accept={ACCEPT}
             className="avatar-setting__input"
             onChange={(e) => {
-              const f = e.currentTarget.files?.[0];
-              setError(null);
-              if (f) setFile(URL.createObjectURL(f));
+              pick(e.currentTarget.files?.[0]);
               e.currentTarget.value = "";
             }}
           />
