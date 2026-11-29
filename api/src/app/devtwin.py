@@ -147,7 +147,7 @@ CATERING = {"enabled": True, "pickup": True, "delivery": True, "deliveryArea": "
             "leadTimeRules": [{"fromGuests": 15, "toGuests": 49, "days": 5}, {"fromGuests": 50, "toGuests": 99, "days": 8},
                               {"fromGuests": 100, "toGuests": None, "days": 10}],
             "deliveryBands": [{"upToKm": 10, "price": 295}, {"upToKm": 25, "price": 495}], "maxDeliveryKm": 25,
-            "cleaningFee": 300, "offerValidDays": 7, "allowSimpleAcceptance": True, "terms": CATERING_TERMS}
+            "cleaningFeePerTray": 99, "offerValidDays": 7, "allowSimpleAcceptance": True, "terms": CATERING_TERMS}
 # EU 1169/2011 codes (application shared/catering.py) for the seed's dishes.
 DISH_ALLERGENS = {
     "Dagens fisk": ["fish", "milk"], "Dagens kött": ["gluten", "eggs", "milk"],
