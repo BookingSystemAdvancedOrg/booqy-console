@@ -817,7 +817,7 @@ html.is-desktop-glass.glass-refract .auth__main { backdrop-filter: none; }
 
 /* Disabled fields look disabled: flat, a soft fill (no edges), dimmed. */
 .input:disabled, .input[readonly] { background: var(--wall-tint); border-style: dashed; box-shadow: none; }
-.input:disabled { opacity: 0.6; cursor: not-allowed; }
+.input:disabled { opacity: 0.6; }
 
 /* Every field, with or without the .input class (feature slices such as
    Meta ads and the phone agent render bare inputs): the same glass well.
@@ -843,7 +843,7 @@ html.is-desktop-glass.glass-refract .auth__main { backdrop-filter: none; }
   outline: none; border-color: var(--print); background-color: var(--field-bg-focus);
   box-shadow: var(--field-inset), 0 0 0 3px var(--field-ring);
 }
-:where(input, select, textarea):disabled { border-style: dashed; background-color: var(--wall-tint); box-shadow: none; opacity: 0.6; cursor: not-allowed; }
+:where(input, select, textarea):disabled { border-style: dashed; background-color: var(--wall-tint); box-shadow: none; opacity: 0.6; }
 /* Number fields: no native spinner, digits line up. */
 input[type="number"] { -moz-appearance: textfield; appearance: textfield; font-variant-numeric: tabular-nums; }
 input[type="number"]::-webkit-inner-spin-button,
@@ -892,7 +892,7 @@ input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], 
 }
 .row-action:hover:not(:disabled), .row-action:focus-visible, .row-action[aria-expanded="true"] { background: var(--glass-fill); }
 .row-action:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--field-ring); }
-.row-action:disabled { opacity: 0.45; cursor: not-allowed; }
+.row-action:disabled { opacity: 0.45; }
 .row-action--danger { color: var(--danger); }
 .row-menu { display: none; }
 .row-menu__toggle { min-width: 36px; font-size: 18px; letter-spacing: 0.05em; }
@@ -1330,9 +1330,8 @@ html.is-desktop-glass[data-glass-backdrop="image"][data-theme="dark"] body::befo
   background: var(--glass-fill);
   box-shadow: var(--liquid-edge), 0 0 0 1px transparent;
   touch-action: none;
-  cursor: grab;
 }
-.avatar-crop__view:active { cursor: grabbing; }
+.avatar-crop__view:active { }
 .avatar-crop__view:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--field-ring); }
 .avatar-crop__view img { position: absolute; inset-block-start: 0; inset-inline-start: 0; max-inline-size: none; transform-origin: 0 0; user-select: none; -webkit-user-select: none; }
 .avatar-crop__zoom { display: grid; gap: var(--space-1); inline-size: min(100%, var(--avatar-crop)); }

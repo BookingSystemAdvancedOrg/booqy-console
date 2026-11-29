@@ -293,7 +293,7 @@ a:hover { text-decoration-thickness: 2px; }
 .btn:hover:not(:disabled) { border-color: var(--fg); transform: translateY(-1px); }
 .btn:active:not(:disabled) { transform: translateY(0); }
 /* disabled: still readable (print-2 on paper-2), just not inviting */
-.btn:disabled { cursor: not-allowed; color: var(--print-2); background: var(--glass-fill); border-color: var(--paper-line); box-shadow: none; }
+.btn:disabled { color: var(--print-2); background: var(--glass-fill); border-color: var(--paper-line); box-shadow: none; }
 .btn--primary { background: var(--print); color: var(--paper); border-color: var(--print); box-shadow: 0 2px 6px -2px rgb(0 0 0 / 0.35); }
 .btn--primary:hover:not(:disabled) { background: var(--print-hover); border-color: var(--print-hover); box-shadow: 0 6px 14px -6px rgb(0 0 0 / 0.5); }
 .btn--primary:active:not(:disabled) { box-shadow: none; }
@@ -310,7 +310,8 @@ a:hover { text-decoration-thickness: 2px; }
 .input::placeholder { color: var(--placeholder); opacity: 1; }
 .input:hover { border-color: var(--field-border-hover); }
 .input:focus { outline: none; border-color: var(--print); background: var(--field-bg-focus); box-shadow: var(--field-inset), 0 0 0 3px var(--field-ring); }
-textarea.input { resize: vertical; }
+textarea.input { resize: none; }
+textarea { resize: none; } /* no resize grip: its pointer comes from the browser */
 .field { display: grid; gap: 5px; align-content: start; min-width: 0; }
 .field > * { min-width: 0; }
 .field--wide { grid-column: 1 / -1; }
@@ -805,7 +806,7 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 .kpi__head .kpi__label { min-width: 0; flex: 0 1 auto; max-width: 100%; overflow-wrap: break-word; }
 .kpi__head .delta, .kpi__head .info-tip { flex: none; }
 /* The chip is a button: a tap, hover or focus shows what it compares with. */
-.delta-tip { display: inline-flex; align-items: center; justify-content: center; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; cursor: help; border-radius: var(--r-pill); }
+.delta-tip { display: inline-flex; align-items: center; justify-content: center; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; border-radius: var(--r-pill); }
 .delta-tip:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus, #a88462); }
 .delta { display: inline-flex; flex-wrap: nowrap; gap: 2px 4px; white-space: nowrap; align-items: center; font: 700 11px/1.3 var(--mono); letter-spacing: 0.04em; padding: 3px 7px 2px; border-radius: var(--r-md); border: 1.5px solid currentColor; max-width: 100%; }
 .delta--good { color: var(--trend-good); }
@@ -931,9 +932,8 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 .fieldset-plain:disabled .card { opacity: .6; }
 
 /* --- Busy bar: the busy Bar from @booqy/brand (components/BusyBar.tsx). */
-/* While it runs the pointer says so, and buttons switched off while saving
+/* While it runs, buttons switched off while saving
    ("Saving…") don't look dead. */
-html.is-busy { cursor: progress; }
 html.is-busy .btn:disabled { opacity: .85; }
 
 /* Website tab, Where the site answers */
@@ -1068,10 +1068,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 .kpi__value, .ring__value { font-family: var(--display); font-stretch: 100%; font-weight: 800; }
 .auth__lead { font: 800 clamp(30px, 3vw, 44px)/1 var(--display); font-stretch: 100%; letter-spacing: -0.03em; }
 
-/* the cursor never changes; the element under it answers */
-a[href], button, summary, label, select, [role="tab"], [role="button"], input[type="checkbox"], input[type="radio"], input[type="color"] { cursor: default; }
-html.is-busy, html.is-busy * { cursor: progress; }
-.btn:disabled { cursor: default; }
+/* the cursor never changes (the arrow, always); the element under it answers */
+*, *::before, *::after { cursor: default !important; }
 
 /* navigation: a floating glass pill */
 .topbar {
@@ -1774,7 +1772,7 @@ html.is-busy, html.is-busy * { cursor: progress; }
 :root[data-theme="dark"] .table tbody tr.row-link:focus-visible { outline-color: #f6f1ea; }
 .table tbody tr.row-link.selected td { background: rgb(168 132 98 / 0.18); }
 .row-link__name { text-decoration: none; }
-.row-link__btn { appearance: none; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; letter-spacing: inherit; text-align: inherit; cursor: inherit; }
+.row-link__btn { appearance: none; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; letter-spacing: inherit; text-align: inherit; }
 .table tbody tr.row-link, .table tbody tr.row-link td { cursor: default; }
 
 /* Light/dark switch: the new colours sweep over the page in a circle from
