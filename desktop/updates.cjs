@@ -37,7 +37,7 @@ function log(...args) {
   console.warn('[uppdatering]', ...args)
 }
 
-/** Glasrutan i fönstret. Samma utseende som webbappens "Ny version finns". */
+/** Glasrutan i fönstret (riktigt glas, ingen oskärpa). Samma utseende som webbappens "Ny version finns". */
 function toastScript({ text, button, action }) {
   const data = JSON.stringify({ text, button, action })
   return `(() => {
@@ -46,14 +46,16 @@ function toastScript({ text, button, action }) {
   document.getElementById(id)?.remove();
   if (!document.getElementById(id + '-style')) {
     const s = document.createElement('style'); s.id = id + '-style';
-    s.textContent = '#' + id + '{position:fixed;z-index:2147483001;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 10px 10px 18px;border-radius:16px;border:1px solid var(--glass-edge,rgba(253,250,246,.55));background:var(--glass-pop,rgba(251,250,246,.8));color:var(--ink,#1c1918);-webkit-backdrop-filter:blur(20px) saturate(1.5);backdrop-filter:blur(20px) saturate(1.5);box-shadow:0 14px 34px -12px rgba(28,25,24,.45);font:600 .95rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif}'
+    s.textContent = '#' + id + '{position:fixed;z-index:2147483001;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 10px 10px 18px;border-radius:16px;background:var(--lg-paint,rgba(251,250,246,.94));color:var(--ink,#1c1918);box-shadow:var(--lg-box,0 14px 34px -12px rgba(28,25,24,.45));font:600 .95rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif}'
       + '#' + id + ' button{appearance:none;border:0;border-radius:999px;padding:9px 16px;background:#1c1918;color:#fbfaf6;font:inherit;font-weight:700;white-space:nowrap;cursor:default}'
       + '#' + id + ' .x{background:transparent;color:inherit;opacity:.7;padding:0;width:32px;height:32px}'
-      + '[data-theme="dark"] #' + id + '{background:var(--glass-pop,rgba(31,22,18,.82));color:#f6ece9}'
+      + '[data-theme="dark"] #' + id + '{background:var(--lg-paint,rgba(31,22,18,.92));color:#f6ece9}'
       + '[data-theme="dark"] #' + id + ' button:not(.x){background:#fbfaf6;color:#1c1918}';
     document.head.appendChild(s);
   }
   const box = document.createElement('div'); box.id = id; box.setAttribute('role', 'status');
+  // Real glass (the page's liquid glass engine bends what is behind it), no blur.
+  box.setAttribute('data-glass', 'pop'); box.setAttribute('data-glass-over', 'content');
   const t = document.createElement('span'); t.textContent = d.text;
   const b = document.createElement('button'); b.type = 'button'; b.textContent = d.button;
   b.addEventListener('click', () => { b.disabled = true; location.href = 'booqy-shell://' + d.action; });

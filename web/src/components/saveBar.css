@@ -19,9 +19,7 @@
 .save-bar--dirty {
   position: sticky; bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 20;
   padding: 8px 8px 8px 18px; border-radius: var(--r-pill, 9999px);
-  background: var(--glass-modal) var(--liquid-sheen);
-  box-shadow: var(--liquid-edge), var(--liquid-depth);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
+  /* real glass over the form (glass/consoleGlass.ts: bar) */
   animation: save-bar-in 220ms var(--ease) both;
 }
 /* a card clips (rounded corners) and its body scrolls sideways: both would
@@ -29,12 +27,6 @@
 .card:has(.save-bar--dirty), .card__body:has(.save-bar--dirty) { overflow: clip; }
 @keyframes save-bar-in { from { opacity: 0; transform: translateY(8px); } }
 
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .save-bar--dirty { background: var(--paper); }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .save-bar--dirty { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
 @media (prefers-reduced-motion: reduce) {
   .save-bar--dirty { animation: none; }
 }

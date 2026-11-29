@@ -83,6 +83,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 71, text: "Owner mobile number" },
   { n: 72, text: "Drop files to upload" },
   { n: 73, text: "Mouse pointer everywhere" },
+  { n: 74, text: "Real glass everywhere" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;

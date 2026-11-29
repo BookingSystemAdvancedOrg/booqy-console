@@ -1,0 +1,199 @@
+/* Booqy liquid glass: tokens and element rules (port of @booqy/brand
+   styles/liquid-glass.css, driven by liquidGlass.ts). No blur anywhere: the
+   backdrop stays sharp and a thick rounded bezel bends it.
+
+   Every paint rule here sits in :where() (zero weight), so the console's own
+   rules win where they set a state on purpose (a chosen chip, a hover). The
+   surfaces themselves no longer set background, box-shadow or
+   backdrop-filter; this sheet does.
+
+   Console notes:
+   - The specular rim is drawn from four 1.5 px inset highlights, no 1 px ring
+     (the no-edges rule, edgesGone.test.ts, allows no ring or 1 px line).
+   - [data-glass] keeps the element's own text colour (the console sets ink
+     per surface: the smoked sign-in panel, the top bar). */
+
+:root {
+  /* Lens (read by liquidGlass.ts per element; variants override). Stronger
+     than the prototype (owner 2026-11-29): wider bezel, larger shift at the
+     rim, a visible RGB fringe, the centre still sharp. */
+  --lg-bezel: 30px;          /* width of the curved rim that bends the backdrop */
+  --lg-refract: 12px;        /* max shift at the rim, px (capped at 0.42 x bezel) */
+  --lg-chroma: 0.12;         /* R/B scale offset: RGB fringes at the rim */
+  --lg-sat: 1.3;             /* saturation of what is seen through the glass */
+  --lg-veil: #fdfaf6;        /* centre tint colour (behind text) */
+  --lg-veil-center: 0.5;     /* centre tint alpha */
+  --lg-veil-rim: 0.04;       /* rim tint alpha (rim stays clear) */
+
+  /* Element paint. */
+  --lg-base: rgb(255 255 255 / 0.03);
+  --lg-flat: rgb(253 250 246 / 0.72);   /* no lens: over content in WebKit, before JS */
+  --lg-solid: #fbf8f3;                  /* reduced transparency */
+  --lg-rim:
+    inset 0 1.5px 0 0 rgb(255 255 255 / 0.9),
+    inset 0 -1.5px 0 0 rgb(255 255 255 / 0.32),
+    inset 1.5px 0 0 0 rgb(255 255 255 / 0.3),
+    inset -1.5px 0 0 0 rgb(255 255 255 / 0.3);
+  --lg-chroma-rim:
+    inset 2px 0 0 -1px rgb(255 70 70 / 0.24),
+    inset -2px 0 0 -1px rgb(70 150 255 / 0.26);
+  --lg-shadow: 0 18px 40px -18px rgb(26 18 14 / 0.45), 0 3px 10px -4px rgb(26 18 14 / 0.22);
+  /* Scrims behind dialogs: plain tint, never glass, never blur. */
+  --lg-scrim: rgb(26 18 14 / 0.38);
+}
+
+:root[data-theme='dark'] {
+  --lg-veil: #1a120e;
+  --lg-veil-center: 0.52;
+  --lg-veil-rim: 0.06;
+  --lg-base: rgb(255 240 225 / 0.02);
+  --lg-flat: rgb(26 18 14 / 0.7);
+  --lg-solid: #241915;
+  --lg-rim:
+    inset 0 1.5px 0 0 rgb(255 240 225 / 0.46),
+    inset 0 -1.5px 0 0 rgb(255 240 225 / 0.1),
+    inset 1.5px 0 0 0 rgb(255 240 225 / 0.12),
+    inset -1.5px 0 0 0 rgb(255 240 225 / 0.12);
+  --lg-shadow: 0 18px 44px -16px rgb(0 0 0 / 0.7), 0 3px 10px -4px rgb(0 0 0 / 0.45);
+  --lg-scrim: rgb(0 0 0 / 0.55);
+}
+
+/* Variants: how much the glass bends and how much tint sits behind text. */
+:where([data-glass='panel']) { --lg-bezel: 44px; --lg-refract: 18px; --lg-veil-center: 0.58; --lg-veil-rim: 0.2; }
+:where([data-glass='bar']) { --lg-bezel: 28px; --lg-refract: 11px; --lg-veil-center: 0.72; --lg-veil-rim: 0.22; }
+:where([data-glass='pop']) { --lg-bezel: 22px; --lg-refract: 9px; --lg-veil-center: 0.8; --lg-veil-rim: 0.34; --lg-chroma: 0.1; }
+/* control carries labels: centre veil .55 keeps 4.5:1 even over a busy or
+   dark wallpaper (measured 1.7:1 at .2 over stripes). */
+:where([data-glass='control']) { --lg-bezel: 16px; --lg-refract: 6.5px; --lg-veil-center: 0.58; --lg-veil-rim: 0.14; }
+/* clear: decorative surfaces only, never text or numbers. */
+:where([data-glass='clear']) { --lg-bezel: 48px; --lg-refract: 20px; --lg-veil-center: 0.06; --lg-veil-rim: 0; }
+:where(:root[data-theme='dark'] [data-glass='pop']) { --lg-veil-center: 0.82; --lg-veil-rim: 0.42; }
+/* Dark controls over a white receipt or a tan ribbon: light labels measured
+   3.5:1 at .58 (the help launcher). */
+:where(:root[data-theme='dark'] [data-glass='control']) { --lg-veil-center: 0.72; }
+/* Dark panels over light content measured 4.2:1 at .58. */
+:where(:root[data-theme='dark'] [data-glass='panel']) { --lg-veil-center: 0.68; }
+/* Small surfaces get a shadow to scale: the panel shadow turned pills into
+   smudges (a 40 px soft halo around a 40 px pill reads as blur). */
+:where([data-glass='control']) { --lg-shadow: 0 4px 10px -6px rgb(26 18 14 / 0.4), 0 1px 2px rgb(26 18 14 / 0.12); }
+:where(:root[data-theme='dark'] [data-glass='control']) { --lg-shadow: 0 4px 10px -6px rgb(0 0 0 / 0.6), 0 1px 2px rgb(0 0 0 / 0.3); }
+:where([data-glass='pop']) { --lg-shadow: 0 12px 28px -14px rgb(26 18 14 / 0.45), 0 2px 6px -3px rgb(26 18 14 / 0.2); }
+:where(:root[data-theme='dark'] [data-glass='pop']) { --lg-shadow: 0 12px 28px -12px rgb(0 0 0 / 0.65), 0 2px 6px -3px rgb(0 0 0 / 0.4); }
+
+/* Every glass element. --lg-paint and --lg-box are the element's paint per
+   mode; injected surfaces (the update toasts) read them too. Position is set
+   by the element's own rule (fixed, sticky, absolute); liquidGlass.ts makes
+   static ones relative. Before the engine runs (first paint) this is flat
+   glass, never blur. */
+:where([data-glass]) {
+  --lg-paint: var(--lg-flat);
+  --lg-box: var(--lg-rim), var(--lg-chroma-rim), var(--lg-shadow);
+  isolation: isolate;
+  background: var(--lg-paint);
+  box-shadow: var(--lg-box);
+}
+
+/* Chromium + desktop app: the lens bends the real backdrop (any content). */
+:where(html[data-lg='backdrop'] [data-glass]) {
+  --lg-paint: var(--lg-base);
+  --lg-box: var(--lg-rim), var(--lg-shadow);
+  -webkit-backdrop-filter: var(--lg-filter, saturate(1.2));
+  backdrop-filter: var(--lg-filter, saturate(1.2));
+}
+
+/* Sliced lens (big and tall surfaces): the pieces carry the filters. The
+   element itself must not have a backdrop-filter, or it becomes the backdrop
+   root of its pieces and they see nothing behind it. */
+:where(html[data-lg] [data-lg-shape='sliced']) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* WebKit/Firefox over the wallpaper: a viewport-aligned copy of the
+   wallpaper inside the element, bent by filter: url(). */
+:where(html[data-lg='mirror'] [data-lg-el='mirror']) {
+  --lg-paint: var(--lg-base);
+  --lg-box: var(--lg-rim), var(--lg-shadow);
+}
+.lg-lens,
+.lg-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.lg-lens { z-index: -1; }
+.lg-clip { overflow: hidden; contain: paint; }
+.lg-lens--sliced { overflow: visible; }
+.lg-p { position: absolute; pointer-events: none; }
+.lg-p--tl, .lg-p--tr, .lg-p--bl, .lg-p--br { width: var(--lg-k); height: var(--lg-k); }
+.lg-p--tl { left: 0; top: 0; border-radius: inherit; border-top-right-radius: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.lg-p--tr { right: 0; top: 0; border-radius: inherit; border-top-left-radius: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.lg-p--bl { left: 0; bottom: 0; border-radius: inherit; border-top-left-radius: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.lg-p--br { right: 0; bottom: 0; border-radius: inherit; border-top-left-radius: 0; border-top-right-radius: 0; border-bottom-left-radius: 0; }
+.lg-p--t, .lg-p--b { left: var(--lg-k); right: var(--lg-k); height: var(--lg-k); }
+.lg-p--t { top: 0; }
+.lg-p--b { bottom: 0; }
+/* Middle row: clamped to the visible band by liquidGlass.ts (--lg-y0 / --lg-y1). */
+.lg-p--l, .lg-p--r { top: var(--lg-y0, var(--lg-k)); bottom: var(--lg-y1, var(--lg-k)); }
+.lg-p--l { left: 0; width: var(--lg-k); }
+.lg-p--r { right: 0; width: var(--lg-k); }
+/* Centre: plain veil, never clamped (it has no filter). */
+.lg-p--c { left: var(--lg-k); right: var(--lg-k); top: var(--lg-k); bottom: var(--lg-k); }
+.lg-p .lg-clip { border-radius: inherit; }
+/* Mirror (WebKit): the centre carries its own unfiltered wallpaper copy
+   under the veil, so it is opaque and reaches 2 px over the top and bottom
+   rim pieces. That hides the edge row of their filter output (a dark
+   hairline across the panel at a fractional position). */
+[data-lg-el='mirror'] > .lg-lens--sliced > .lg-p--c { z-index: 1; top: calc(var(--lg-k) - 2px); bottom: calc(var(--lg-k) - 2px); background: none !important; }
+/* The side strips likewise carry an unfiltered copy under their veil ramp
+   (the corners show a copy too, so the seam rows match) and reach 2 px over
+   the corners. */
+[data-lg-el='mirror'] > .lg-lens--sliced > .lg-p--l,
+[data-lg-el='mirror'] > .lg-lens--sliced > .lg-p--r { z-index: 1; top: calc(var(--lg-y0, var(--lg-k)) - 2px); bottom: calc(var(--lg-y1, var(--lg-k)) - 2px); }
+/* The top and bottom edges reach 1 px into the corners: at a fractional
+   panel position WebKit left a dark hairline where both filters end. */
+[data-lg-el='mirror'] > .lg-lens--sliced > .lg-p--t,
+[data-lg-el='mirror'] > .lg-lens--sliced > .lg-p--b { left: calc(var(--lg-k) - 1px); right: calc(var(--lg-k) - 1px); }
+.lg-veil { position: absolute; inset: 0; pointer-events: none; }
+.lg-wall {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--lg-vw, 100vw);
+  height: var(--lg-vh, 100lvh);
+  background: var(--wallpaper);
+  /* Glass that sits on a scrim (dialogs) sets --lg-wall-tint to the scrim
+     colour so the mirrored wallpaper is dimmed like the real one. */
+  box-shadow: inset 0 0 0 100vmax var(--lg-wall-tint, transparent);
+  /* No will-change / 3D transform: a composited child escapes the parent's
+     SVG filter in WebKit and the lens paints nothing. */
+}
+
+/* WebKit/Firefox over scrolling content, and anything the frame governor
+   turned flat on a slow GPU: clear tinted glass, rim and RGB edge, no lens
+   and no blur. */
+:where(html[data-lg] [data-glass][data-lg-el='flat']) {
+  --lg-paint: var(--lg-flat);
+  --lg-box: var(--lg-rim), var(--lg-chroma-rim), var(--lg-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Reduced transparency: solid material, same rim and shadow. */
+:where(html[data-lg='off'] [data-glass]) {
+  --lg-paint: var(--lg-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :where([data-glass], html[data-lg] [data-glass]) {
+    --lg-paint: var(--lg-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .lg-lens { display: none; }
+}
+
+.lg-scrim { background: var(--lg-scrim); }
+:where([data-glass-on='scrim']) { --lg-wall-tint: var(--lg-scrim); }

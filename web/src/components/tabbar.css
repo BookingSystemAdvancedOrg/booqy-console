@@ -13,13 +13,9 @@
     display: flex; align-items: center; justify-content: space-around;
     height: var(--tabbar-h); max-width: 520px; margin: 0 auto; padding: 0 6px;
     border-radius: var(--r-pill, 999px);
-    background: var(--liquid-sheen), var(--glass-pop);
-    box-shadow: var(--liquid-edge), var(--elev-3);
-    -webkit-backdrop-filter: blur(var(--blur-pop)) saturate(1.7);
-    backdrop-filter: blur(var(--blur-pop)) saturate(1.7);
+    /* real glass over the page (glass/consoleGlass.ts: bar) */
     transition: transform var(--dur-slow) var(--ease-out), opacity var(--dur-base) var(--ease-out), visibility 0s;
   }
-  .glass-refract .tabbar { backdrop-filter: url(#booqy-glass) blur(var(--blur-pop)) saturate(1.7); }
 
   /* steps aside for the on-screen keyboard and for anything that takes over the screen */
   html.kb-open .tabbar,
@@ -106,18 +102,15 @@
     max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior: contain;
     padding: 6px 12px calc(12px + env(safe-area-inset-bottom, 0px));
     border-radius: 28px 28px 0 0;
-    /* denser than a modal: it covers the page and must read on its own (WebKit draws no blur behind it here) */
-    background: var(--liquid-sheen), rgb(var(--bq-snow-rgb) / 0.985);
-    box-shadow: var(--liquid-edge), var(--elev-3);
-    -webkit-backdrop-filter: blur(var(--blur-pop)) saturate(1.7);
-    backdrop-filter: blur(var(--blur-pop)) saturate(1.7);
+    /* real glass (glass/consoleGlass.ts: pop), denser than a menu: it covers
+       the page and must read on its own (flat glass in Safari) */
+    --lg-veil-center: 0.9; --lg-veil-rim: 0.5; --lg-flat: rgb(var(--bq-snow-rgb) / 0.94);
     color: var(--ink);
     touch-action: none;
     animation: ws-up var(--dur-slow) var(--ease-out) backwards;
     transition: transform 260ms var(--ease-out);
   }
-  :root[data-theme="dark"] .ws-sheet { background: var(--liquid-sheen), rgb(36 25 19 / 0.985); }
-  .glass-refract .ws-sheet { backdrop-filter: url(#booqy-glass) blur(var(--blur-pop)) saturate(1.7); }
+  :root[data-theme="dark"] .ws-sheet { --lg-flat: rgb(36 25 19 / 0.94); }
   .ws-sheet.is-dragging { transition: none; }
   /* leaving: from the current offset, faster than it came (WorkspaceSheet.leave) */
   .ws-layer[data-closing] { pointer-events: none; }
@@ -168,8 +161,5 @@
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) {
   .tabbar, .tabbar__item, .tabbar__item::before, .ws-row, .ws-sheet, .tabbar__you .avatar { transition: none !important; }
   .ws-sheet, .ws-scrim { animation: none; }
-}
-@media (max-width: 760px) and (prefers-reduced-transparency: reduce) {
-  .tabbar, .ws-sheet, .glass-refract .tabbar, .glass-refract .ws-sheet { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--paper); }
 }
 @media print { .tabbar, .ws-layer { display: none; } }

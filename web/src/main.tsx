@@ -13,7 +13,7 @@ import { BusyBar } from "./components/BusyBar";
 import { confirmLeave, discardUnsaved, hasUnsaved, restoreUnsaved } from "./components/save";
 import { installGlide } from "./glide";
 import { installDropGuard } from "./components/useFileDrop";
-import { installGlassFilter } from "./glassFilter";
+import { installConsoleGlass } from "./glass/consoleGlass";
 import { installDesktopGlass } from "./desktopGlass";
 import { syncBackdropImage } from "./backdropStore";
 import { MyAvatar } from "./components/MyAvatar";
@@ -26,6 +26,8 @@ import { installPwa, showPhoneInstallNav } from "./pwa";
 import "@booqy/brand/styles.css";
 import "./styles.css";
 import "./ds.css";
+// Real glass (owner 2026-11-29): tokens and rules for glass/liquidGlass.ts, after the surfaces.
+import "./glass/liquid-glass.css";
 import "./phoneTables.css";
 import "./phoneTargets.css";
 // Last: every edge transparent (no-edges rule, see the file).
@@ -76,7 +78,7 @@ function preloadPages() {
 installPress();
 installGlide();
 installDropGuard();
-installGlassFilter();
+installConsoleGlass();
 installDesktopGlass();
 // Installable on phones: service worker and the install button (built app only).
 if (import.meta.env.PROD) installPwa();
@@ -232,6 +234,8 @@ function Shell() {
       {/* A dirty form asks before any top bar link takes the operator away.
           Phones show only the logo here; the links are in the bottom bar (TabBar). */}
       <header className="topbar" onClickCapture={(e) => { if ((e.target as HTMLElement).closest("a[href]") && !confirmLeave()) e.preventDefault(); }}>
+        {/* The side menu scrolls inside this, so the glass lens on the header stays put (ds.css). */}
+        <div className="topbar__scroll">
         <Link to="/" className="brand" aria-label="Booqy Console - customers"><Logo className="brand__logo" /><span className="brand__app">Console</span></Link>
         {IS_DEV && <span className="env">dev</span>}
         <PaletteTrigger />
@@ -264,6 +268,7 @@ function Shell() {
           {SHOW_DOWNLOAD && <Link to="/settings#desktop-app" className="btn btn--ghost topbar__settings" data-help="nav:/settings#desktop-app"><Icon name="download" />Download app</Link>}
           {SHOW_INSTALL && <Link to="/settings#desktop-app" className="btn btn--ghost topbar__settings" data-help="nav:/settings#desktop-app"><Icon name="download" />Install app</Link>}
           <button className="btn btn--ghost" title={user.email ? `Signed in as ${user.email}` : undefined} onClick={() => setConfirmSignOut(true)}><Icon name="logout" />Sign out</button>
+        </div>
         </div>
       </header>
       <TabBar

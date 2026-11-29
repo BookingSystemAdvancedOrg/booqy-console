@@ -53,10 +53,9 @@ const CSS = `
 .booqy-update{position:fixed;z-index:2147483000;left:50%;bottom:max(16px,env(safe-area-inset-bottom));
 transform:translateX(-50%);display:flex;align-items:center;gap:12px;overflow:hidden;isolation:isolate;
 width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 10px 10px 18px;
-border-radius:16px;border:1px solid var(--glass-edge,rgba(253,250,246,.55));
-background:var(--glass-pop,rgba(251,250,246,.74));color:var(--ink,#1c1918);
--webkit-backdrop-filter:blur(20px) saturate(1.5);backdrop-filter:blur(20px) saturate(1.5);
-box-shadow:0 14px 34px -12px rgba(28,25,24,.45),inset 0 1px 0 transparent;
+border-radius:16px;
+background:var(--lg-paint,rgba(251,250,246,.94));color:var(--ink,#1c1918);
+box-shadow:var(--lg-box,0 14px 34px -12px rgba(28,25,24,.45));
 font:600 0.95rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;animation:booqy-update-in .42s cubic-bezier(.16,1,.3,1)}
 .booqy-update__text{flex:1 1 auto;position:relative}
 .booqy-update__news{display:block;margin-top:7px;max-width:26rem}
@@ -91,14 +90,13 @@ background:radial-gradient(120% 160% at 100% 50%,rgba(158,29,38,.38),transparent
 .booqy-update.is-done .booqy-update__glow{opacity:1}
 .booqy-update.is-done{animation:booqy-update-pop .42s cubic-bezier(.16,1,.3,1)}
 .booqy-curtain{position:fixed;inset:0;z-index:2147482999;pointer-events:none;opacity:0;
-background:rgba(246,241,234,.38);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);transition:opacity .38s ease-out}
+background:rgba(246,241,234,.5);transition:opacity .38s ease-out}
 .booqy-curtain.is-on{opacity:1}
 .booqy-updated{position:fixed;z-index:2147483000;left:50%;bottom:max(16px,env(safe-area-inset-bottom));
 transform:translateX(-50%);display:flex;align-items:center;gap:10px;box-sizing:border-box;padding:10px 18px 10px 12px;
-border-radius:999px;border:1px solid var(--glass-edge,rgba(253,250,246,.55));
-background:var(--glass-pop,rgba(251,250,246,.74));color:var(--ink,#1c1918);pointer-events:none;
--webkit-backdrop-filter:blur(20px) saturate(1.5);backdrop-filter:blur(20px) saturate(1.5);
-box-shadow:0 14px 34px -12px rgba(28,25,24,.45),inset 0 1px 0 transparent;
+border-radius:999px;
+background:var(--lg-paint,rgba(251,250,246,.94));color:var(--ink,#1c1918);pointer-events:none;
+box-shadow:var(--lg-box,0 14px 34px -12px rgba(28,25,24,.45));
 font:700 0.95rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;
 animation:booqy-update-in .42s cubic-bezier(.16,1,.3,1),booqy-updated-out .4s ease-in 1.1s forwards}
 .booqy-updated__badge{position:relative;width:26px;height:26px;border-radius:999px;background:#350001;flex:none;
@@ -108,8 +106,8 @@ animation:booqy-updated-badge .5s cubic-bezier(.34,1.56,.64,1)}
 .booqy-updated__leg--b{left:9.6px;top:16.6px;width:10.5px;transform:rotate(-50deg) scaleX(0);animation:booqy-tick-b .22s ease-out .33s forwards}
 .booqy-updated__spark{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:999px;opacity:0;
 animation:booqy-spark .7s cubic-bezier(.16,1,.3,1) .22s forwards}
-[data-theme="dark"] .booqy-update,[data-theme="dark"] .booqy-updated{background:var(--glass-pop,rgba(31,22,18,.78));color:#f6ece9;
-border-color:var(--glass-edge,rgba(246,236,233,.16));box-shadow:0 14px 34px -12px rgba(0,0,0,.7),inset 0 1px 0 transparent}
+[data-theme="dark"] .booqy-update,[data-theme="dark"] .booqy-updated{background:var(--lg-paint,rgba(31,22,18,.92));color:#f6ece9;
+box-shadow:var(--lg-box,0 14px 34px -12px rgba(0,0,0,.7))}
 [data-theme="dark"] .booqy-update__btn{background:#fbfaf6;color:#1c1918}
 [data-theme="dark"] .booqy-update__btn:hover{background:#f6ece9}
 [data-theme="dark"] .booqy-update__btn--ghost{background:rgba(246,236,233,.1);color:inherit}
@@ -118,7 +116,7 @@ border-color:var(--glass-edge,rgba(246,236,233,.16));box-shadow:0 14px 34px -12p
 [data-theme="dark"] .booqy-update__item--more{background:transparent;box-shadow:none}
 [data-theme="dark"] .booqy-update__fill{background:linear-gradient(90deg,rgba(158,29,38,.18),rgba(158,29,38,.45) 70%,rgba(196,60,66,.62))}
 [data-theme="dark"] .booqy-update__glow{background:radial-gradient(120% 160% at 100% 50%,rgba(214,92,96,.5),transparent 60%)}
-[data-theme="dark"] .booqy-curtain{background:rgba(20,14,12,.42)}
+[data-theme="dark"] .booqy-curtain{background:rgba(20,14,12,.55)}
 [data-theme="dark"] .booqy-updated__badge{background:#f6ece9}
 [data-theme="dark"] .booqy-updated__leg{background:#350001}
 @media (prefers-reduced-motion:reduce){.booqy-update,.booqy-update.is-done,.booqy-updated,.booqy-updated__badge{animation:none}
@@ -339,6 +337,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return node
 }
 
+/** Real glass (glass/liquidGlass.ts bends what is behind the toast), no blur. */
+function glass<T extends HTMLElement>(node: T): T {
+  node.dataset.glass = 'pop'
+  node.dataset.glassOver = 'content'
+  return node
+}
+
 function button(className: string, text: string, onClick: () => void): HTMLButtonElement {
   const b = el('button', className, text)
   b.type = 'button'
@@ -351,7 +356,7 @@ type NoticeDeps = Pick<UpdateNoticeOptions, 'hasUnsaved' | 'discardUnsaved' | 'r
 function showNotice(labels: UpdateNoticeLabels, deps: NoticeDeps, onDismiss: () => void, news: WhatsNewEntry[] = []): void {
   if (document.querySelector('.booqy-update')) return
   injectStyle()
-  const box = el('div', 'booqy-update')
+  const box = glass(el('div', 'booqy-update'))
   box.setAttribute('role', 'status')
   box.setAttribute('aria-live', 'polite')
 
@@ -506,7 +511,7 @@ export function showUpdatedIfFlagged(labels: Pick<UpdateNoticeLabels, 'updated'>
   }
   if (!flagged) return false
   injectStyle()
-  const toast = el('div', 'booqy-updated')
+  const toast = glass(el('div', 'booqy-updated'))
   toast.setAttribute('role', 'status')
   toast.setAttribute('aria-live', 'polite')
   const badge = el('span', 'booqy-updated__badge')

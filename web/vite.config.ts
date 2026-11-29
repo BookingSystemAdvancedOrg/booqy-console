@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { helpCorpusPlugin } from "./scripts/help-corpus.mjs";
 import { devBadgePlugin, isDevBuild } from "./scripts/dev-badge.mjs";
+import { noBrandBlurPlugin } from "./scripts/no-blur.mjs";
 import { WHATS_NEW, latestN } from "./src/whatsNew.ts";
 
 /**
@@ -34,6 +35,8 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
+    // No CSS blur from the vendored brand sheet either (real glass, scripts/no-blur.mjs).
+    noBrandBlurPlugin(),
     helpCorpusPlugin(),
     whatsNewPlugin(),
     // DEV badge on the app icons, dev only: the dev server or a deploy with

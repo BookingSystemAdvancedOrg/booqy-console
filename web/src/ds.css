@@ -66,11 +66,11 @@
   --glass-modal: rgb(var(--bq-snow-rgb) / 0.86);
 
   /* Shared glass tokens (same names in admin, customer site and booqy.se):
-     tint, border, blur, the lit top edge and a denser tint behind body text
-     and tables (WCAG AA). */
+     tint, border, the lit top edge and a denser tint behind body text and
+     tables (WCAG AA). The glass surfaces themselves are lenses
+     (glass/liquid-glass.css); these tints are for what sits on them. */
   --glass-bg: var(--glass-main);
   --glass-border: transparent;
-  --glass-blur: var(--blur-main);
   --glass-highlight: rgb(var(--bq-snow-rgb) / 0.85);
   --glass-text-bg: rgb(var(--bq-snow-rgb) / 0.5);
   /* Everything that sits on a panel: cards, tables, fields, wells. */
@@ -92,11 +92,6 @@
   --field-inset: inset 0 2px 4px rgb(26 18 14 / 0.14), inset 0 -1px 0 transparent;
   --placeholder: #5f5751;
   --glass-well: rgb(246 241 234 / 0.36);
-  --glass-saturate: 1.6;
-  --blur-main: 18px;
-  --blur-side: 22px;
-  --blur-pop: 24px;
-  --blur-modal: 28px;
   --dim: rgba(26, 18, 14, 0.38);
 
   --dur-fast: var(--bq-duration-fast, 160ms);
@@ -154,22 +149,8 @@
 
 
 /* --- the shell ------------------------------------------------------------ */
-.topbar {
-  background: var(--glass-side);
-  box-shadow: var(--glass-edge), var(--elev-2);
-  -webkit-backdrop-filter: blur(var(--blur-side)) saturate(1.5);
-  backdrop-filter: blur(var(--blur-side)) saturate(1.5);
-}
-.main {
-  box-shadow: var(--glass-edge), var(--elev-2);
-}
-@media (min-width: 768px) {
-  .main {
-    background: var(--glass-main);
-    -webkit-backdrop-filter: blur(var(--blur-main)) saturate(1.4);
-    backdrop-filter: blur(var(--blur-main)) saturate(1.4);
-  }
-}
+/* The top bar and the main panel are real glass (glass/consoleGlass.ts: bar
+   and panel); their paint comes from glass/liquid-glass.css. */
 .topbar__nav a {
   display: flex;
   align-items: center;
@@ -189,7 +170,8 @@
 .topbar .palette-trigger { flex: 0 0 auto; }
 
 @media (min-width: 1024px) {
-  .topbar { padding: var(--space-6) var(--space-3) var(--space-4); }
+  .topbar { padding: 0; }
+  .topbar__scroll { padding: var(--space-6) var(--space-3) var(--space-4); }
   .topbar .palette-trigger { order: 0; margin: var(--space-5) var(--space-1) 0; width: auto; }
   .topbar .palette-trigger-text { flex: 1 1 auto; }
   .topbar__nav { margin-top: var(--space-4); }
@@ -510,10 +492,9 @@
   width: min(620px, 100%);
   max-height: min(560px, 76vh);
   border-radius: var(--radius-card);
-  background: var(--glass-modal);
-  box-shadow: var(--glass-edge), var(--elev-3);
-  -webkit-backdrop-filter: blur(var(--blur-modal)) saturate(1.6);
-  backdrop-filter: blur(var(--blur-modal)) saturate(1.6);
+  /* real glass over the scrim (glass/consoleGlass.ts: pop), dense enough
+     that the page behind never reads through the list */
+  --lg-veil-center: 0.9; --lg-veil-rim: 0.5;
   overflow: hidden;
   animation: palette-in 120ms var(--ease-out);
 }
@@ -662,12 +643,12 @@
 }
 
 
+/* The dialog is a ticket cut with a toothed edge (mask): opaque receipt
+   paper, no lens and no blur (owner 2026-11-29). */
 .modal__panel {
   margin: auto;
-  background: var(--glass-modal) var(--liquid-sheen);
-  box-shadow: var(--liquid-edge), var(--liquid-depth);
-  -webkit-backdrop-filter: blur(var(--blur-modal)) saturate(1.6);
-  backdrop-filter: blur(var(--blur-modal)) saturate(1.6);
+  background: var(--paper);
+  box-shadow: var(--liquid-edge);
 }
 
 @media (max-width: 600px) {
@@ -679,22 +660,14 @@
   .palette-foot { display: none; }
 }
 
-/* no blur, or less transparency wanted: solid surfaces */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topbar, .main, .modal__panel, .palette { background: var(--paper); }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .topbar, .main, .modal__panel, .palette { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
 @media (prefers-reduced-motion: reduce) {
   .palette, .palette-backdrop { animation: none; }
 }
 
 /* ============================================================================
-   See-through glass (2026-11-13). Glass layers are almost clear and blur what
-   is behind: the room (photo plus soft brown and wine blobs, styles.css) in a
-   browser, the operator's own desktop in the desktop app (html.is-desktop-glass,
-   desktopGlass.ts). At most three stacked blur layers; blur is never animated.
+   Real glass (owner 2026-11-29): the glass surfaces are lenses that bend the
+   sharp wallpaper behind them (glass/liquidGlass.ts, glass/liquid-glass.css),
+   in a browser and in the desktop app alike. No blur anywhere.
    ========================================================================== */
 
 /* Glass toggle: clear track, lit edge, raised knob. */
@@ -728,59 +701,7 @@
 .switch input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--glass-border), 0 0 0 3px var(--focus); }
 .switch input:disabled { opacity: 0.5; }
 
-/* --- desktop app: the desktop shows through ------------------------------- */
-/* A light tint and thin glass so the wallpaper reads (shapes and edges);
-   the cards carry the text on denser glass (AA). */
-html.is-desktop-glass {
-  --glass-main: rgb(var(--bq-snow-rgb) / 0.34);
-  --glass-side: rgb(var(--bq-snow-rgb) / 0.42);
-  --glass-surface: rgb(var(--bq-snow-rgb) / 0.5);
-  --glass-text-bg: rgb(var(--bq-snow-rgb) / 0.72);
-}
-html.is-desktop-glass[data-theme='dark'] {
-  --glass-main: rgba(26, 18, 14, 0.42);
-  --glass-side: rgba(30, 21, 16, 0.5);
-  --glass-surface: rgba(42, 29, 22, 0.52);
-  --glass-text-bg: rgba(26, 18, 14, 0.74);
-}
-/* Linux: no blur behind the window, the tint carries legibility alone. */
-html.is-desktop-glass[data-desktop-glass='tint'] {
-  --desk-veil: rgb(var(--bq-snow-rgb) / 0.55);
-  --glass-main: rgb(var(--bq-snow-rgb) / 0.86);
-  --glass-side: rgb(var(--bq-snow-rgb) / 0.9);
-  --glass-surface: rgb(var(--bq-snow-rgb) / 0.86);
-  --glass-text-bg: rgb(var(--bq-snow-rgb) / 0.9);
-}
-html.is-desktop-glass[data-desktop-glass='tint'][data-theme='dark'] {
-  --desk-veil: rgba(26, 18, 14, 0.6);
-  --glass-main: rgba(26, 18, 14, 0.88);
-  --glass-side: rgba(30, 21, 16, 0.9);
-  --glass-surface: rgba(42, 29, 22, 0.88);
-  --glass-text-bg: rgba(26, 18, 14, 0.9);
-}
-html.is-desktop-glass,
-html.is-desktop-glass body,
-html.is-desktop-glass .boot { background: transparent; }
-/* No photo, colour pools or veil behind the panels: whatever is behind the
-   window (other windows, the desktop) shows through the glass, live. */
-html.is-desktop-glass body::before { display: none; }
-html.is-desktop-glass[data-desktop-glass='tint'] body::before { display: block; background: linear-gradient(var(--desk-veil), var(--desk-veil)); }
-/* The OS already blurs the desktop; the page's own blur would only blur the
-   clear window. Modals and the palette keep theirs (they sit over content). */
-html.is-desktop-glass .topbar,
-html.is-desktop-glass .main,
-html.is-desktop-glass .auth__main {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-@media (min-width: 768px) {
-  html.is-desktop-glass .main { background: var(--glass-main); }
-}
 @media (prefers-reduced-transparency: reduce) {
-  html.is-desktop-glass,
-  html.is-desktop-glass body { background: var(--ox-800); }
-  html.is-desktop-glass .topbar,
-  html.is-desktop-glass .main { background: var(--paper); }
   .switch input::after { transition: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -788,8 +709,8 @@ html.is-desktop-glass .auth__main {
 }
 
 
-/* Less transparency wanted: the glass surfaces turn back into solid paper.
-   !important wins over the desktop app's tints above. */
+/* Less transparency wanted: the tints on the glass turn back into solid
+   paper (the glass itself turns solid in glass/liquid-glass.css). */
 @media (prefers-reduced-transparency: reduce) {
   :root {
     --glass-surface: var(--paper) !important;
@@ -799,21 +720,6 @@ html.is-desktop-glass .auth__main {
   }
 }
 
-
-/* Liquid refraction, Chromium and Electron only (glassFilter.ts sets
-   .glass-refract there). Safari keeps the plain -webkit- blur above. */
-.glass-refract .main,
-.glass-refract .topbar,
-.glass-refract .auth__main,
-.glass-refract .auth__brand {
-  backdrop-filter: url(#booqy-glass) blur(var(--blur-main)) saturate(1.7);
-}
-html.is-desktop-glass.glass-refract .main,
-html.is-desktop-glass.glass-refract .topbar,
-html.is-desktop-glass.glass-refract .auth__main { backdrop-filter: none; }
-@media (prefers-reduced-transparency: reduce) {
-  .glass-refract .main, .glass-refract .topbar, .glass-refract .auth__main, .glass-refract .auth__brand { backdrop-filter: none; }
-}
 
 /* Disabled fields look disabled: flat, a soft fill (no edges), dimmed. */
 .input:disabled, .input[readonly] { background: var(--wall-tint); border-style: dashed; box-shadow: none; }
@@ -912,25 +818,22 @@ input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], 
 }
 @media (prefers-reduced-motion: reduce) { .row-action { transition: none; } }
 
-/* Background: Colour (glassBackdrop.ts). A soft field in the chosen colour,
-   mixed towards the theme (light: paper, dark: espresso) so text on the glass
-   stays AA whatever colour is picked. The last layer is opaque, so in the
-   desktop app the system glass is covered completely. */
-html[data-glass-backdrop="colour"] body::before,
-html.is-desktop-glass[data-glass-backdrop="colour"] body::before {
-  display: block;
+/* Background: Colour (glassBackdrop.ts). A field in the chosen colour, mixed
+   towards the theme (light: paper, dark: espresso) so text on the glass stays
+   AA whatever colour is picked. It sets --wallpaper (styles.css), the one
+   source for the page behind the glass and the lens's own copy of it. */
+html[data-glass-backdrop="colour"] {
   --uc-base: color-mix(in srgb, var(--user-colour) 55%, #f6f1ea);
   --uc-hi: color-mix(in srgb, var(--uc-base) 65%, #fbfaf6);
   --uc-lo: color-mix(in srgb, var(--uc-base) 78%, #1a120e);
-  background:
+  --wallpaper:
     radial-gradient(42% 50% at 8% 12%, var(--uc-hi), transparent 72%),
     radial-gradient(38% 46% at 92% 88%, var(--uc-lo), transparent 72%),
     radial-gradient(30% 36% at 82% 8%, color-mix(in srgb, var(--user-colour) 55%, transparent), transparent 70%),
     radial-gradient(34% 40% at 30% 92%, color-mix(in srgb, var(--uc-base) 55%, var(--user-colour)), transparent 70%),
     linear-gradient(155deg, var(--uc-hi), var(--uc-base) 50%, var(--uc-lo));
 }
-html[data-glass-backdrop="colour"][data-theme="dark"] body::before,
-html.is-desktop-glass[data-glass-backdrop="colour"][data-theme="dark"] body::before {
+html[data-glass-backdrop="colour"][data-theme="dark"] {
   --uc-base: color-mix(in srgb, var(--user-colour) 50%, #1a120e);
   --uc-hi: color-mix(in srgb, var(--uc-base) 80%, #6b4a2e);
   --uc-lo: color-mix(in srgb, var(--uc-base) 70%, #0f0a08);
@@ -947,26 +850,22 @@ html.is-desktop-glass[data-glass-backdrop="colour"][data-theme="dark"] body::bef
 .backdrop-swatch { position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 999px; box-shadow: inset 0 0 0 1px transparent, inset 0 1px 0 transparent; color: var(--print); cursor: default; }
 .backdrop-swatch[aria-pressed="true"], .backdrop-swatch[data-selected="true"] { scale: 1.18; box-shadow: 0 6px 14px -4px rgb(26 18 14 / 0.55); }
 .backdrop-swatch:focus-visible, .backdrop-swatch--custom:has(input:focus-visible) { outline: none; box-shadow: 0 0 0 3px var(--field-ring); }
-.backdrop-swatch--brand { background: radial-gradient(60% 60% at 25% 25%, #a88462, transparent 70%), radial-gradient(60% 60% at 80% 80%, #350001, transparent 70%), #e8dccb; }
+/* Booqy's wallpaper in small: the sharp ribbons (assets/wallpaper-light.svg) */
+.backdrop-swatch--brand { background: url("./assets/wallpaper-light.svg") center / 240% auto no-repeat, #efe6da; }
+:root[data-theme="dark"] .backdrop-swatch--brand { background: url("./assets/wallpaper-dark.svg") center / 240% auto no-repeat, #1a120e; }
 .backdrop-swatch--custom { background: var(--glass-fill); font: 600 18px/1 var(--sans); }
 .backdrop-swatch--custom input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; opacity: 0; cursor: default; }
 @container (max-width: 520px) { .backdrop-setting, .backdrop-swatches { justify-items: start; justify-content: flex-start; } }
 
-/* Background: Your image. Until the picture is decoded Booqy's backdrop shows,
-   also in the desktop app (image-loading). Then the picture, under a light veil
-   in the theme's tone so text on the glass stays AA. */
-html.is-desktop-glass[data-glass-backdrop="image-loading"] body::before {
-  display: block;
-  background: var(--backdrop-blobs), url("./assets/backdrop.webp") center / cover no-repeat, var(--ox-800);
+/* Background: Your image. Until the picture is decoded Booqy's wallpaper
+   shows (image-loading keeps the default --wallpaper). Then the picture,
+   sharp, under a light veil in the theme's tone so text on the glass stays
+   AA; the dark veil stays in the dark value (contrast on the glass). */
+html[data-glass-backdrop="image"] {
+  --wallpaper: linear-gradient(rgb(246 241 234 / 0.28), rgb(246 241 234 / 0.28)), var(--user-image) center / cover no-repeat, var(--ox-800);
 }
-html[data-glass-backdrop="image"] body::before,
-html.is-desktop-glass[data-glass-backdrop="image"] body::before {
-  display: block;
-  background: linear-gradient(rgb(246 241 234 / 0.28), rgb(246 241 234 / 0.28)), var(--user-image) center / cover no-repeat, var(--ox-800);
-}
-html[data-glass-backdrop="image"][data-theme="dark"] body::before,
-html.is-desktop-glass[data-glass-backdrop="image"][data-theme="dark"] body::before {
-  background: linear-gradient(rgb(26 18 14 / 0.42), rgb(26 18 14 / 0.42)), var(--user-image) center / cover no-repeat, var(--ox-800);
+html[data-glass-backdrop="image"][data-theme="dark"] {
+  --wallpaper: linear-gradient(rgb(26 18 14 / 0.42), rgb(26 18 14 / 0.42)), var(--user-image) center / cover no-repeat, var(--ox-800);
 }
 
 
@@ -1107,10 +1006,7 @@ html.is-desktop-glass[data-glass-backdrop="image"][data-theme="dark"] body::befo
   padding: var(--space-1);
   padding-inline-end: calc(var(--bg-chip) + var(--space-2));
   border-radius: inherit;
-  background: var(--glass-pop) var(--liquid-sheen);
-  box-shadow: var(--liquid-edge);
-  -webkit-backdrop-filter: blur(var(--blur-pop)) saturate(1.5);
-  backdrop-filter: blur(var(--blur-pop)) saturate(1.5);
+  /* real glass over the picture (glass/consoleGlass.ts: pop) */
   pointer-events: auto;
 }
 .bg-menu .row-action {
@@ -1198,9 +1094,23 @@ html.is-desktop-glass[data-glass-backdrop="image"][data-theme="dark"] body::befo
 }
 .bg-preview-thumb {
   object-fit: cover;
-  filter: blur(14px);
-  transform: scale(1.06);
 }
+/* Until the full picture is decoded: the small one, sharp, under flat glass
+   (tint and lit rim, no blur) that breathes while it loads; then the glass
+   fades away and the full picture shows. */
+.bg-preview-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--lg-flat);
+  box-shadow: var(--lg-rim);
+  pointer-events: none;
+  transition: opacity 220ms var(--ease);
+  animation: skel-breathe 1.8s ease-in-out infinite;
+}
+.bg-preview-stage:has(.bg-preview-full.is-loaded)::after { opacity: 0; animation: none; }
+.bg-preview-stage .bg-preview-nav { z-index: 2; }
 .bg-preview-full {
   object-fit: contain;
   opacity: 0;
@@ -1345,14 +1255,12 @@ html.is-desktop-glass[data-glass-backdrop="image"][data-theme="dark"] body::befo
 .avatar-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--field-ring); }
 .operator-name__fallback { color: var(--print-2); font-weight: 500; }
 :root[data-theme="dark"] .operator-name__fallback { color: var(--on-ox-2); }
-.lightbox-overlay { position: fixed; inset: 0; z-index: 280; display: grid; place-items: center; padding: 24px; overflow-y: auto; background: rgb(26 18 14 / 0.36); -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2); animation: lightbox-fade 160ms var(--ease) both; }
+/* the scrim: a plain tint, no blur */
+.lightbox-overlay { position: fixed; inset: 0; z-index: 280; display: grid; place-items: center; padding: 24px; overflow-y: auto; background: var(--lg-scrim); animation: lightbox-fade 160ms var(--ease) both; }
 .lightbox {
   position: relative; display: grid; place-items: center; margin: auto; max-inline-size: 100%;
   padding: 40px 32px 28px; border-radius: var(--r-lg);
-  background: var(--glass-modal) var(--liquid-sheen);
-  box-shadow: var(--liquid-edge), var(--liquid-depth);
-  -webkit-backdrop-filter: blur(var(--blur-modal)) saturate(1.5);
-  backdrop-filter: blur(var(--blur-modal)) saturate(1.5);
+  /* real glass over the scrim (glass/consoleGlass.ts: pop) */
   /* grows from the avatar that opened it (--origin, set by AvatarLightbox) */
   transform-origin: var(--origin, 50% 50%);
   animation: lightbox-in 200ms var(--ease) both;
@@ -1376,7 +1284,6 @@ html.is-desktop-glass[data-glass-backdrop="image"][data-theme="dark"] body::befo
 @keyframes lightbox-fade { from { opacity: 0; } }
 @media (max-width: 600px) { .lightbox-overlay { padding: 12px; } .lightbox { padding: 36px 20px 20px; } }
 @media (prefers-reduced-motion: reduce) { .lightbox, .lightbox-overlay { animation: none; } .lightbox__close { transition: none; } }
-@media (prefers-reduced-transparency: reduce) { .lightbox { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 /* --- reduced motion: one safety net for everything (ux-motion #20) ------------- */
 /* The per-file blocks swap movement for fades or nothing; this catches the rest:
@@ -1424,8 +1331,6 @@ html.is-desktop-glass[data-glass-backdrop="image"][data-theme="dark"] body::befo
   padding: var(--space-2);
   border-radius: inherit;
   background: color-mix(in srgb, var(--surface) 90%, transparent);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
   color: var(--drop-accent);
   font: 600 13px/1.25 var(--sans);
   text-align: center;

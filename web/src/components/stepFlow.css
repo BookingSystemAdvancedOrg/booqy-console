@@ -3,17 +3,17 @@
 
 :root { --flow-spring: var(--ease-spring); }
 
-/* --- the progress bar: a glass pill under the top bar ---------------------------- */
+/* --- the progress bar: a real glass pill under the top bar (glass/consoleGlass.ts: bar) --- */
 .flow-progress {
   position: sticky; top: var(--flow-top, 84px); z-index: 4;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "track pct" "step step";
   align-items: center; gap: 8px 14px; margin: 0 0 22px; padding: 12px 18px;
-  border-radius: var(--r-lg); background: rgb(var(--bq-snow-rgb) / 0.96); box-shadow: var(--rim), var(--lift-sm);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+  border-radius: var(--r-lg);
   color: var(--print);
+  /* dense enough that the steps scrolling under it never read through */
+  --lg-veil-center: 0.9; --lg-veil-rim: 0.5; --lg-flat: rgb(var(--bq-snow-rgb) / 0.94);
 }
-/* opaque enough that the steps scrolling under it never read through */
-:root[data-theme="dark"] .flow-progress { background: rgb(36 25 19 / 0.97); }
+:root[data-theme="dark"] .flow-progress { --lg-flat: rgb(36 25 19 / 0.94); }
 @media (min-width: 768px) {
   .flow-progress { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "track pct step"; }
 }
@@ -57,9 +57,8 @@
 .info-tip__btn:hover, .info-tip__btn:focus-visible { color: var(--print); background: var(--glass-fill); }
 .info-tip__pop {
   position: fixed; left: 0; top: 0; z-index: 400; width: max-content; max-width: 320px;
-  padding: 10px 12px; border-radius: var(--r-md); background: var(--glass-pop, var(--paper)); color: var(--print);
-  box-shadow: var(--glass-edge, var(--rim)), 0 14px 30px -14px rgb(0 0 0 / 0.45);
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  /* real glass (glass/consoleGlass.ts: pop) */
+  padding: 10px 12px; border-radius: var(--r-md); color: var(--print);
   font: 500 13px/1.45 var(--sans); text-transform: none; letter-spacing: 0; text-align: left; white-space: normal;
   display: none; pointer-events: none;
 }
