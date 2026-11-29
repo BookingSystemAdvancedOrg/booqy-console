@@ -2,11 +2,9 @@ import { showDownloadNav } from './desktopDownloads'
 import { APP_HINT_KEY } from './storageRegistry'
 
 /**
- * Once, only in a desktop browser: a small note that the desktop app shows
- * the desktop and other windows through the glass. A web page cannot see
- * what is behind the browser (an OS security boundary), so the browser keeps
- * Booqy's backdrop instead. The note sits in the page flow (DesktopHint.tsx),
- * never floating over inputs or the menu.
+ * Once, only in a desktop browser: a small note that the console is also an
+ * app on the computer (its own window, in the Dock or taskbar). The note sits
+ * in the page flow (DesktopHint.tsx), never floating over inputs or the menu.
  */
 export const APP_HINT_HREF = '/settings#desktop-app'
 

@@ -1,5 +1,5 @@
 """The signed-in operator's background image library (the selected image is
-shown blurred behind the console's glass UI, on every device), at most
+shown sharp behind the console's glass UI, bent by its lenses, on every device), at most
 MAX_ITEMS images. Same contract as the admin app's /me/backdrops
 (application functions/user-backdrop):
 

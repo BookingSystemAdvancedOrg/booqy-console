@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 /**
  * While a page fetches its data: the page is already in place, built from
- * the same cards, tiles and tables as the real one, with blurry glass blocks
+ * the same cards, tiles and tables as the real one, with sharp glass blocks
  * where text, numbers and rows will land and a slow glass sheen over the
  * cards. When the data arrives it lands where the operator already sees the
  * boxes. Each page assembles its own skeleton from these parts, with its own
@@ -12,7 +12,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 type Size = number | string;
 
-/** One blurry glass block. */
+/** One sharp glass block. */
 export function SkelBlock({ w = "100%", h = 14, round, className = "", style }: {
   w?: Size; h?: Size; round?: boolean; className?: string; style?: CSSProperties;
 }) {

@@ -87,7 +87,7 @@
   /* the page's own lists: each row is its own glass card */
   .table-wrap:not(.table-wrap--inner):not(.card .table-wrap):not(.modal .table-wrap) {
     overflow: visible; border-radius: 0; background: none !important; box-shadow: none !important;
-    -webkit-backdrop-filter: none !important; backdrop-filter: none !important; animation: none;
+    animation: none;
   }
   .table-wrap:not(.table-wrap--inner):not(.card .table-wrap):not(.modal .table-wrap) > .table > tbody {
     display: flex; flex-direction: column; gap: 10px;

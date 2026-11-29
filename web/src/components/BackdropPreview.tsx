@@ -5,7 +5,7 @@ import { Modal } from './ui'
 /**
  * Preview of one of your pictures: a centred glass dialog with the whole
  * picture. Arrows and swipe move between pictures, Esc and a click outside
- * close. The thumbnail shows blurred until the full picture has loaded.
+ * close. The low-res thumbnail shows until the full picture has loaded.
  */
 export function BackdropPreview({
   items,

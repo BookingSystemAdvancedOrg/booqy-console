@@ -47,27 +47,20 @@ app and persist in the app's own profile. Data stays per environment: the dev
 build is "Booqy Console Dev" with its own app id and profile, so both can be
 installed side by side.
 
-## See-through glass window
+## Glass
 
-The window is translucent and the desktop behind it shows through, blurred:
+The window is an ordinary opaque window (`backgroundColor` from
+`desktop.config.json`, no macOS vibrancy and no Windows acrylic since
+2026-11-29). The web app paints its own sharp wallpaper and every glass
+surface is a real lens that bends it (`web/src/glass/liquidGlass.ts`):
+Electron is Chromium, so the app gets the full lens (`backdrop-filter:
+url(#lg-...)`), the same as in Chrome. No blur anywhere, also not from the
+operating system. Reduced transparency (macOS "Reduce transparency",
+`prefers-reduced-transparency`) gives solid surfaces.
 
-| Platform | How | Notes |
-| --- | --- | --- |
-| macOS | `vibrancy: 'under-window'`, `visualEffectState: 'active'`, clear background | Native blur of everything behind the window, also when it is not focused. |
-| Windows 11 22H2+ | `backgroundMaterial: 'acrylic'`, clear background | Acrylic blurs the desktop. Windows 10 and older 11 builds get the normal solid window. |
-| Linux | `transparent: true`, clear background | No reliable native blur: the page lays a dense tint behind all text instead. |
-
-The shell adds `BooqyGlass/<vibrancy|acrylic|tint|none>` to the user agent;
-the web app reads it and puts `is-desktop-glass` (and `data-desktop-glass`) on
-`<html>`, makes every layer from `html` and `body` down to the app shell
-transparent (no brand photo, colour pools or veil in the desktop app: the
-panels themselves are the glass) and gives each panel a low tint, dense
-enough for WCAG AA. Other windows behind the app show through live, blurred.
-macOS fixes the blur strength of its materials: colours and large shapes
-behind read clearly, small text behind does not. In a browser nothing changes. macOS "Reduce
-transparency", `prefers-reduced-transparency`, or `BOOQY_GLASS=off npm start`
-give the solid window. The native material follows the app's own light/dark
-theme (the shell reads `data-theme` on `<html>`, it never writes to the page).
+Older installed shells still announce `BooqyGlass/<mode>` in the user agent
+and open a see-through window; the page covers it with its wallpaper, so they
+look the same until they update.
 
 ## Build locally
 

@@ -1,9 +1,15 @@
 /**
- * See-through desktop window. Booqy's desktop shell (desktop/main.cjs) adds
- * "BooqyGlass/<mode>" to the user agent when the window is translucent:
- * vibrancy (macOS), acrylic (Windows 11) or tint (Linux, no blur). <html>
- * then gets is-desktop-glass and data-desktop-glass=<mode>, and the CSS makes
- * the page clear so the desktop shows through. In a browser nothing happens.
+ * The desktop app's window (owner 2026-11-29). Booqy's desktop shell
+ * (desktop/main.cjs) opens an ordinary opaque window: no macOS vibrancy and
+ * no Windows acrylic, so nothing behind the window is blurred by the system.
+ * The page paints its own sharp wallpaper and the glass is real lenses that
+ * bend it (glass/liquidGlass.ts); Electron is Chromium, so the app gets the
+ * full lens, the same as in Chrome.
+ *
+ * Older installed shells still add "BooqyGlass/<mode>" to the user agent and
+ * open a see-through window. The page no longer goes transparent for them:
+ * the wallpaper covers the window, so they look like the new one until they
+ * update. desktopGlassMode only reports what such a shell asked for.
  */
 import { installGlassBackdrop } from './glassBackdrop'
 
@@ -14,7 +20,8 @@ export function desktopGlassMode(userAgent: string): DesktopGlass | null {
   return m ? (m[1] as DesktopGlass) : null
 }
 
-export function installDesktopGlass(): DesktopGlass | null {
+/** Background behind the glass, and cleanup of what the old see-through window left behind. */
+export function installDesktopGlass(): void {
   installGlassBackdrop()
   // The removed Background setting kept a picture here; clean it up.
   try {
@@ -22,12 +29,8 @@ export function installDesktopGlass(): DesktopGlass | null {
   } catch {
     // no storage, nothing to clean
   }
-  if (typeof document === 'undefined' || typeof navigator === 'undefined') return null
-  const mode = desktopGlassMode(navigator.userAgent)
-  // In a browser the shell shows a tip about the app once (DesktopHint.tsx).
-  if (!mode) return null
+  if (typeof document === 'undefined') return
   const root = document.documentElement
-  root.classList.add('is-desktop-glass')
-  root.dataset.desktopGlass = mode
-  return mode
+  root.classList.remove('is-desktop-glass')
+  delete root.dataset.desktopGlass
 }

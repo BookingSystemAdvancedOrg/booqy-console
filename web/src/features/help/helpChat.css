@@ -1,4 +1,4 @@
-/* Ask Booqy (HelpChat.tsx): glass on the popover layer (ds.css), tokens for everything, so light and dark follow data-theme. */
+/* Ask Booqy (HelpChat.tsx): real glass on the popover layer (glass/consoleGlass.ts: control and pop), tokens for everything, so light and dark follow data-theme. */
 
 .help-launcher {
   position: fixed;
@@ -12,10 +12,6 @@
   padding: 0 var(--space-5) 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-pill);
-  background: var(--glass-pop);
-  box-shadow: var(--glass-edge), var(--elev-2);
-  -webkit-backdrop-filter: blur(var(--blur-pop)) saturate(1.5);
-  backdrop-filter: blur(var(--blur-pop)) saturate(1.5);
   font: var(--fw-strong) var(--fs-sm) / 1 var(--font);
   color: var(--ink);
   cursor: default;
@@ -44,7 +40,6 @@
 
 .help-launcher:not(.is-away):hover {
   transform: translateY(-1px);
-  box-shadow: var(--glass-edge), var(--elev-3);
 }
 
 .help-launcher:focus-visible,
@@ -66,16 +61,15 @@
   width: min(420px, calc(100vw - 2 * var(--shell-gap)));
   height: min(680px, calc(100dvh - 2 * var(--shell-gap)));
   border-radius: var(--radius-panel);
-  background: var(--glass-pop);
-  box-shadow: var(--glass-edge), var(--elev-3);
-  -webkit-backdrop-filter: blur(var(--blur-pop)) saturate(1.6);
-  backdrop-filter: blur(var(--blur-pop)) saturate(1.6);
   color: var(--ink);
+  /* real glass (glass/consoleGlass.ts: pop), dense: on phones it covers the page */
+  --lg-veil-center: 0.92; --lg-veil-rim: 0.5; --lg-flat: rgb(var(--bq-snow-rgb) / 0.95);
   overflow: hidden;
   /* grows out of the launcher in the bottom right corner (ux-motion #11) */
   transform-origin: 100% 100%;
   animation: help-in 240ms var(--ease-out);
 }
+:root[data-theme="dark"] .help-panel { --lg-flat: rgb(36 25 19 / 0.95); }
 .help-panel[data-closing] {
   animation: none;
   opacity: 0;
@@ -325,7 +319,10 @@
     height: 100dvh;
     border-radius: 0;
     padding-bottom: env(safe-area-inset-bottom, 0px);
+    /* full screen over the page: nearly solid glass, the page must not read through */
+    --lg-veil-center: 0.97; --lg-veil-rim: 0.8; --lg-flat: rgb(var(--bq-snow-rgb) / 0.97);
   }
+  :root[data-theme="dark"] .help-panel { --lg-flat: rgb(36 25 19 / 0.97); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -342,21 +339,6 @@
   }
 }
 
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .help-panel,
-  .help-launcher {
-    background: var(--glass-surface);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .help-panel,
-  .help-launcher {
-    background: var(--glass-surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
 
 @media print {
   .help-panel,
@@ -366,7 +348,7 @@
 }
 
 /* What the assistant points at: a soft glow that fades (spotlight.ts). No
-   frame: the ring is transparent, only the blurred glow shows. */
+   frame: the ring is transparent, only the soft glow shows. */
 .help-spotlight {
   position: relative;
   z-index: 5;

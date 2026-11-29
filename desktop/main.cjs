@@ -1,11 +1,11 @@
 // Booqys skrivbordsskal (Electron). Fönstret visar den deployade webbappen
 // (dev eller prod) på dess riktiga https-adress, så inloggning, cookies,
 // CORS och CloudFronts CSP fungerar exakt som i webbläsaren. Skalet lägger
-// bara till fönster (genomskinligt glas), meny och spärrar: ingen Node i
+// bara till fönster, meny och spärrar: ingen Node i
 // sidan, ingen egen preload, inga hemligheter. Se README.md i den här mappen.
 'use strict'
 
-const { app, BrowserWindow, Menu, dialog, nativeTheme, net, session, shell, systemPreferences } = require('electron')
+const { app, BrowserWindow, Menu, dialog, net, session, shell, systemPreferences } = require('electron')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -104,83 +104,13 @@ const secureWebPreferences = {
   spellcheck: true,
 }
 
-// ---- Genomskinligt fönster (glas) ----------------------------------------
-// Skrivbordet bakom fönstret syns igenom, mjukt suddigt:
-// - macOS: systemets vibrancy (under-window), alltid aktiv.
-// - Windows 11 22H2 och senare: akryl. Äldre Windows: helt fönster.
-// - Linux: ingen pålitlig oskärpa, så ett genomskinligt fönster där webbsidan
-//   lägger en tät ton bakom texten.
-// Webbsidan får läget i user agent (BooqyGlass/<läge>) och sätter då
-// .is-desktop-glass på <html>. Minskad genomskinlighet i systemet eller
-// BOOQY_GLASS=off ger det vanliga, hela fönstret.
-function glassMode() {
-  if (process.env.BOOQY_GLASS === 'off') return 'none'
-  if (nativeTheme.prefersReducedTransparency) return 'none'
-  if (process.platform === 'darwin') return 'vibrancy'
-  if (process.platform === 'win32') {
-    const build = Number(os.release().split('.')[2] ?? 0)
-    return build >= 22621 ? 'acrylic' : 'none'
-  }
-  if (process.platform === 'linux') return 'tint'
-  return 'none'
-}
-const GLASS = glassMode()
-const CLEAR = '#00000000'
-
-function glassWindowOptions() {
-  if (GLASS === 'vibrancy') {
-    return { vibrancy: 'under-window', visualEffectState: 'active', backgroundColor: CLEAR }
-  }
-  if (GLASS === 'acrylic') return { backgroundMaterial: 'acrylic', backgroundColor: CLEAR }
-  if (GLASS === 'tint') return { transparent: true, backgroundColor: CLEAR }
+// ---- Fönstret ---------------------------------------------------------------
+// Ett vanligt, helt fönster (sedan 2026-11-29): ingen vibrancy på macOS och
+// ingen akryl på Windows, alltså ingen oskärpa från systemet. Webbappen målar
+// sin egen skarpa tapet och glaset är riktiga linser som böjer den
+// (web/src/glass/liquidGlass.ts); Electron är Chromium, så hela linsen gäller.
+function windowOptions() {
   return { backgroundColor: config.background }
-}
-
-// Systemets glas följer appens ljusa eller mörka läge (data-glass-theme på
-// <html>, annars data-theme), inte systemets, så att tonen och texten ovanpå
-// alltid passar ihop. Sidan håller data-glass-theme kvar på det gamla läget
-// tills svepet vid ett byte är klart (theme.ts). En
-// MutationObserver i sidan svarar så fort attributet byts, så glaset byter i
-// samma bildruta som sidan (förr var det en avläsning var 1,5 s, och då syntes
-// den nya tonen en stund över det gamla glaset: grått, sedan ett ryck).
-// Läses bara, inget skrivs till sidan.
-const READ_THEME = `(document.documentElement.dataset.glassTheme || document.documentElement.dataset.theme || '')`
-const WAIT_FOR_THEME = `new Promise((resolve) => {
-  const el = document.documentElement
-  const read = () => el.dataset.glassTheme || el.dataset.theme || ''
-  const start = read()
-  const done = () => { o.disconnect(); clearTimeout(t); resolve(read()) }
-  const o = new MutationObserver(() => { if (read() !== start) done() })
-  o.observe(el, { attributes: true, attributeFilter: ['data-theme', 'data-glass-theme'] })
-  const t = setTimeout(done, 20000)
-})`
-function followPageTheme(win) {
-  if (GLASS !== 'vibrancy' && GLASS !== 'acrylic') return
-  const apply = (theme) => {
-    const next = theme === 'dark' ? 'dark' : theme === 'light' ? 'light' : 'system'
-    if (nativeTheme.themeSource !== next) nativeTheme.themeSource = next
-  }
-  const ready = () => !win.isDestroyed() && isAppUrl(win.webContents.getURL())
-  // Varje ny sidladdning startar en ny bevakning; en äldre slutar av sig själv.
-  let generation = 0
-  const watch = async () => {
-    const mine = ++generation
-    while (mine === generation && ready()) {
-      try {
-        const theme = await win.webContents.executeJavaScript(WAIT_FOR_THEME, false)
-        if (mine === generation) apply(theme)
-      } catch {
-        await new Promise((r) => setTimeout(r, 500))
-      }
-    }
-  }
-  win.webContents.on('did-finish-load', () => {
-    if (!ready()) return
-    win.webContents
-      .executeJavaScript(READ_THEME, false)
-      .then(apply, () => {})
-    void watch()
-  })
 }
 
 // ---- Fönstrets storlek och läge sparas mellan körningar -----------------
@@ -282,14 +212,13 @@ function createWindow() {
     show: false,
     title: APP_NAME,
     ...windowIcon(),
-    ...glassWindowOptions(),
+    ...windowOptions(),
     autoHideMenuBar: process.platform !== 'darwin',
     webPreferences: secureWebPreferences,
   })
   if (saved.maximized) win.maximize()
   win.once('ready-to-show', () => win.show())
   win.on('close', () => saveBounds(win))
-  followPageTheme(win)
 
   win.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
     // -3 = avbruten (t.ex. ny navigering), inget fel att visa.
@@ -382,7 +311,7 @@ function setUpPermissions() {
   ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
     return ALLOWED_PERMISSIONS.has(permission) && requestingOrigin === ORIGIN
   })
-  ses.setUserAgent(`${ses.getUserAgent()} BooqyDesktop/${app.getVersion()} BooqyGlass/${GLASS}`)
+  ses.setUserAgent(`${ses.getUserAgent()} BooqyDesktop/${app.getVersion()}`)
 }
 
 // ---- Meny på svenska ------------------------------------------------------

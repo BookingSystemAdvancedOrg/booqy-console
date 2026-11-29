@@ -20,7 +20,7 @@ export function DesktopHint({ where, onClose }: { where: "side" | "flow"; onClos
   return (
     <div className={`app-hint app-hint--${where}`}>
       <p className="app-hint__text">
-        Want to see your desktop through the glass?{" "}
+        Want Booqy Console as an app on your computer?{" "}
         <Link to={APP_HINT_HREF} onClick={onClose}>Download the app</Link>
       </p>
       <button type="button" className="app-hint__close" aria-label="Close" onClick={onClose}>

@@ -1,6 +1,6 @@
 /* Booqy Console: the same room as booqy.se, built for daily work.
-   A warm off-white room (a blurred backdrop) with the work on one large clear
-   glass panel; every record is still a thermal-paper receipt hanging from a
+   A warm off-white room (a sharp ribbon wallpaper) with the work on one large
+   clear glass panel (real glass: the lens bends the wallpaper); every record is still a thermal-paper receipt hanging from a
    short brown rail with a torn edge. Navigation is a floating glass pill, the
    active item and every primary button a dark espresso pill. Six browns:
    #1A120E #3A2418 #6B4A2E #A88462 #D5C4AE #4A4A46, plus off-white (no pure white, owner 2026-11-13).
@@ -231,7 +231,7 @@ a:hover { text-decoration-thickness: 2px; }
 }
 
 /* --- shell: the wall, the bar, the rail --------------------------------------- */
-.topbar { display: flex; align-items: center; gap: 18px; min-height: 60px; padding: 4px 24px 0; background: var(--ox-800); color: var(--on-ox); position: sticky; top: 0; z-index: 5; }
+.topbar { display: flex; align-items: center; gap: 18px; min-height: 60px; padding: 4px 24px 0; color: var(--on-ox); position: sticky; top: 0; z-index: 5; }
 .topbar::after {   /* the steel rail across the top of the wall */
   content: "";
   position: absolute;
@@ -446,8 +446,8 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 
 /* --- modal: a ticket dropped on the wall ----------------------------------------------- */
 .modal { position: fixed; inset: 0; z-index: 280; display: grid; place-items: center; padding: 16px; overflow-y: auto; animation: fade-in 160ms var(--ease) both;
-  /* one even tint and blur over the whole viewport */
-  background: rgb(26 18 14 / 0.36); -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2); }
+  /* one even tint over the whole viewport, no blur */
+  background: var(--lg-scrim); }
 .modal__panel { padding: 20px 22px calc(22px + var(--tooth-h)); width: min(640px, 100%); max-height: 90vh; overflow: auto; transform-origin: var(--origin, 50% 50%); animation: modal-in 220ms var(--ease) both;
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) var(--tooth-h) repeat-x, linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth-h) + 1px) no-repeat;
           mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) var(--tooth-h) repeat-x, linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth-h) + 1px) no-repeat; }
@@ -488,7 +488,7 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 
 /* --- login: the oxblood wall, the sign-in ticket on its rail ------------------------- */
 .auth { position: relative; min-height: 100vh; display: grid; grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.1fr); background: var(--ox-800); }
-.auth__brand { background: var(--ox-900); color: var(--on-ox); padding: 40px 48px; display: flex; flex-direction: column; justify-content: space-between; gap: 32px; position: relative; overflow: hidden; }
+.auth__brand { color: var(--on-ox); padding: 40px 48px; display: flex; flex-direction: column; justify-content: space-between; gap: 32px; position: relative; overflow: hidden; }
 .auth__logo .brand__logo { width: 104px; }
 .auth__lead { font: 860 clamp(28px, 2.6vw, 40px)/0.98 var(--sans); font-stretch: 125%; letter-spacing: -0.025em; margin: 0 0 14px; max-width: 13em; text-wrap: balance; }
 .auth__lead em { font-style: normal; color: #e3a3a8; }
@@ -496,8 +496,8 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 .auth__brand .env { align-self: flex-start; }
 .auth__main { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px; gap: 18px; }
 .auth__card { width: min(440px, 100%); animation: drop 420ms var(--ease) both; }
-/* sign-in slip: the rail sits on the hanger, the frosted glass itself is cut
-   in a zigzag (mask); no drop-shadow, it would show through the glass */
+/* sign-in slip: the rail sits on the hanger, the slip itself is opaque
+   receipt paper cut in a zigzag (mask), no lens and no blur */
 .auth__hang {
   width: min(440px, 100%);
   animation: drop 420ms var(--ease) both;
@@ -509,9 +509,8 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 }
 .auth__hang > .auth__card {
   width: 100%; animation: none;
-  background: var(--glass-surface) var(--liquid-sheen);
+  background: var(--paper);
   box-shadow: var(--liquid-edge);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
   padding-bottom: var(--tooth);
   -webkit-mask:
     conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) var(--tooth-h) repeat-x,
@@ -1002,7 +1001,6 @@ html.is-busy .btn:disabled { opacity: .85; }
   --r-pill: 9999px;
   --r-panel: 28px;
   --radius: var(--r-md);
-  --backdrop-veil: rgb(246 241 234 / 0);
   --sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --display: "Bricolage Grotesque", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --serif: Athelas, Newsreader, Georgia, serif;
@@ -1028,36 +1026,28 @@ html.is-busy .btn:disabled { opacity: .85; }
   --lift: 0 40px 80px -40px rgb(0 0 0 / 0.7), 0 2px 8px -3px rgb(0 0 0 / 0.4);
   --lift-sm: 0 14px 30px -20px rgb(0 0 0 / 0.6), 0 1px 3px rgb(0 0 0 / 0.3);
   --hang: 0 14px 18px rgb(0 0 0 / 0.5), 0 2px 3px rgb(0 0 0 / 0.35), 0 0 0 1px transparent;
-  --backdrop-veil: rgb(26 18 14 / 0.72);
   color-scheme: dark;
 }
 :root:not([data-theme="dark"]) .paper, :root:not([data-theme="dark"]) .card, :root:not([data-theme="dark"]) .table-wrap,
 :root:not([data-theme="dark"]) .modal__panel, :root:not([data-theme="dark"]) .submit-bar, :root:not([data-theme="dark"]) .auth__card,
 :root:not([data-theme="dark"]) .notice, :root:not([data-theme="dark"]) .printing { color-scheme: light; }
 
-/* the room behind everything: a blurred warm room, veiled at night */
+/* the room behind everything: a sharp wallpaper of brown and wine ribbons
+   (owner 2026-11-29: real glass needs something sharp to bend). --wallpaper is
+   the one source for the page behind the glass and the lens's own copy of it
+   (glass/liquid-glass.css .lg-wall); Background (glassBackdrop.ts) sets it.
+   A fixed layer one large viewport tall (100lvh, not inset: 0), so the copy
+   never drifts while the iPhone toolbar moves. */
 body { background: transparent; font-family: var(--sans); }
 :root {
-  /* Colour for the glass to bend: wine, bronze, tan and walnut pools. */
-  --backdrop-blobs:
-    radial-gradient(40% 48% at 6% 10%, rgb(53 0 1 / 0.66), transparent 72%),
-    radial-gradient(36% 42% at 94% 90%, rgb(107 74 46 / 0.66), transparent 72%),
-    radial-gradient(32% 36% at 84% 6%, rgb(168 132 98 / 0.72), transparent 70%),
-    radial-gradient(30% 34% at 28% 96%, rgb(58 36 24 / 0.55), transparent 70%),
-    radial-gradient(26% 30% at 66% 42%, rgb(158 29 38 / 0.36), transparent 70%),
-    radial-gradient(28% 32% at 40% 60%, rgb(168 132 98 / 0.42), transparent 70%);
+  --wallpaper: url("./assets/wallpaper-light.svg") center / cover no-repeat, #efe6da;
 }
 :root[data-theme="dark"] {
-  --backdrop-blobs:
-    radial-gradient(40% 48% at 6% 10%, rgb(158 29 38 / 0.5), transparent 72%),
-    radial-gradient(36% 42% at 94% 90%, rgb(168 132 98 / 0.4), transparent 72%),
-    radial-gradient(32% 36% at 84% 6%, rgb(107 74 46 / 0.6), transparent 70%),
-    radial-gradient(30% 34% at 28% 96%, rgb(53 0 1 / 0.6), transparent 70%),
-    radial-gradient(24% 28% at 56% 46%, rgb(213 196 174 / 0.16), transparent 70%);
+  --wallpaper: url("./assets/wallpaper-dark.svg") center / cover no-repeat, #1a120e;
 }
 body::before {
-  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: var(--backdrop-blobs), linear-gradient(var(--backdrop-veil), var(--backdrop-veil)), url("./assets/backdrop.webp") center / cover no-repeat, var(--ox-800);
+  content: ""; position: fixed; left: 0; top: 0; width: 100%; height: 100lvh; z-index: -1; pointer-events: none;
+  background: var(--wallpaper);
 }
 .boot { background: transparent; }
 ::selection { background: #a88462; color: #1a120e; }
@@ -1071,16 +1061,13 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 /* the cursor never changes (the arrow, always); the element under it answers */
 *, *::before, *::after { cursor: default !important; }
 
-/* navigation: a floating glass pill */
+/* navigation: a floating glass pill (real glass, glass/consoleGlass.ts: bar) */
 .topbar {
   position: sticky; top: 12px; z-index: 5;
   width: min(1320px, calc(100% - 32px)); margin: 12px auto 0; min-height: 0;
   padding: 8px 8px 8px 20px; border-radius: var(--r-pill);
-  background: rgb(var(--bq-snow-rgb) / 0.7); color: var(--on-ox);
-  box-shadow: var(--rim), var(--lift-sm);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6);
+  color: var(--on-ox);
 }
-:root[data-theme="dark"] .topbar { background: rgb(26 18 14 / 0.72); }
 /* the search field on a card: in the dark room the card is already paper-coloured, so the field takes the next shade */
 .topbar::after { display: none; }
 .brand, .brand__app { color: var(--on-ox); }
@@ -1100,17 +1087,15 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 .sound-toggle svg { width: 20px; height: 20px; }
 @media (max-width: 1200px) { .topbar { border-radius: var(--r-panel); padding: 10px 12px 8px 18px; } }
 
-/* the work sits on one large clear glass panel */
+/* the work sits on one large clear glass panel (real glass, a sliced lens
+   when it is tall: glass/consoleGlass.ts, panel) */
 .main {
   width: min(1320px, calc(100% - 32px)); max-width: none;
   margin: 18px auto 28px; padding: clamp(28px, 4vw, 52px) clamp(18px, 3.5vw, 48px) clamp(40px, 5vw, 64px);
-  border-radius: var(--r-panel); background: var(--glass-hi); box-shadow: var(--rim), var(--lift);
+  border-radius: var(--r-panel);
 }
 /* at least 112 px from the end of the page to the last content, so it scrolls clear of Ask Booqy (bottom right) */
 .main { padding-bottom: 100px; }
-@media (min-width: 768px) {
-  .main { background: var(--glass); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); }
-}
 .page-head .status { transform: rotate(-4deg); }
 :root:not([data-theme="dark"]) .page-head .status { --ok: #2c6a3f; --warn: #8a5a00; --ink-red: #9e1d26; }
 
@@ -1165,25 +1150,35 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 .notice { border-radius: var(--r-md); }
 .table tbody tr:hover td { background: var(--glass-fill); }
 
-/* modal: the room dims and blurs, the receipt drops in */
-:root[data-theme="dark"] .modal { background: rgb(0 0 0 / 0.6); }
+/* modal: the room dims (a plain tint, --lg-scrim), the receipt drops in */
 
-/* the save bar: glass at the bottom of the panel */
-.submit-bar { border-top: 0; border-radius: var(--r-lg); margin-top: 12px; background: var(--glass-modal) var(--liquid-sheen); box-shadow: var(--liquid-edge), var(--liquid-depth); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
+/* the save bar: glass at the bottom of the panel (real glass, glass/consoleGlass.ts: bar) */
+.submit-bar { border-top: 0; border-radius: var(--r-lg); margin-top: 12px; }
 .submit-bar .notice { background: var(--glass-surface); }
 
 /* sign-in: the room, the dark moment beside it is smoked glass */
 .auth { background: transparent; gap: clamp(12px, 2vw, 24px); padding: clamp(12px, 2vw, 24px); }
 .auth__brand {
-  border-radius: var(--r-panel); background: rgb(26 18 14 / 0.66) var(--liquid-sheen-dark); color: #f6f1ea;
-  -webkit-backdrop-filter: blur(28px) saturate(1.7); backdrop-filter: blur(28px) saturate(1.7);
-  box-shadow: var(--liquid-edge-dark), var(--liquid-depth);
+  border-radius: var(--r-panel); color: #f6f1ea;
   --on-ox: #f6f1ea; --on-ox-2: #d5c4ae; --on-ox-3: #a88462;
+  /* smoked glass in both themes: the lens with an espresso veil */
+  --lg-veil: #1a120e; --lg-veil-center: 0.74; --lg-veil-rim: 0.36;
+  --lg-flat: rgb(26 18 14 / 0.8); --lg-solid: #1a120e; --lg-base: rgb(26 18 14 / 0.04);
+  --lg-rim: inset 0 1.5px 0 0 rgb(255 240 225 / 0.42), inset 0 -1.5px 0 0 rgb(255 240 225 / 0.1), inset 1.5px 0 0 0 rgb(255 240 225 / 0.12), inset -1.5px 0 0 0 rgb(255 240 225 / 0.12);
 }
 .auth__lead em { color: #d5c4ae; }
 .auth__brand .env { color: #d5c4ae; }
-.auth__main { border-radius: var(--r-panel); background: var(--glass-main) var(--liquid-sheen); box-shadow: var(--liquid-edge), var(--liquid-depth);
-  -webkit-backdrop-filter: blur(var(--blur-main)) saturate(1.7); backdrop-filter: blur(var(--blur-main)) saturate(1.7); }
+/* the label sits in the bezel over the ribbons: the lighter ink keeps 4.5:1
+   on the espresso veil (#a88462 measured 2.6:1 in light) */
+.auth__brand .brand__app { color: var(--on-ox-2); }
+.auth__main { border-radius: var(--r-panel); }
+/* the footer line sits on the glass over the ribbons: #6b4a2e measured 2.7:1
+   in light where a wine ribbon passes behind the veil, #a88462 3.5:1 in dark */
+.auth__foot { color: #3a2618; }
+:root[data-theme="dark"] .auth__foot { color: var(--on-ox-2); }
+/* secondary ink on the light main panel (subtitles, counts): #4a4a46 measured
+   3.4:1 where a wine ribbon passes behind the veil */
+:root:not([data-theme="dark"]) .main { --fg-2: #35302b; }
 
 /* charts: brown instead of red where red only decorated */
 .chart__line { stroke: #a88462; }
@@ -1252,17 +1247,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   }
 }
 
-/* no backdrop-filter, or reduced transparency: solid surfaces */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topbar, .main, .auth__main, .submit-bar { background: var(--ox-800); }
-  .auth__brand { background: #1a120e; }
-  .auth__hang > .auth__card { background: var(--paper); }
-}
+/* reduced transparency: the glass turns solid (glass/liquid-glass.css) */
 @media (prefers-reduced-transparency: reduce) {
-  body::before { background: var(--ox-800); }
-  .topbar, .main, .auth__main, .submit-bar { background: var(--ox-800); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .auth__brand { background: #1a120e; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .auth__hang > .auth__card { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
   :root { --ground: var(--ox-800); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1335,6 +1321,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 
 /* --- the shell: a floating glass side menu from 1,024 px ------------------ */
 .topbar__heading { display: none; }
+/* below 1,024 px the wrapper is not a box: its children lay out in the bar */
+.topbar__scroll { display: contents; }
 @media (min-width: 1024px) {
   .app { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 14px; padding: 12px; align-items: start; }
   .app > :not(.topbar) { grid-column: 2; }
@@ -1343,10 +1331,16 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
     position: sticky; top: 12px;
     width: auto; height: calc(100svh - 24px); margin: 0;
     flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0;
-    padding: 24px 12px 14px; border-radius: var(--r-panel);
+    padding: 0; border-radius: var(--r-panel);
+  }
+  /* the menu scrolls inside the glass, not the glass itself: the lens (a
+     sliced one, cheap while the page scrolls) stays on the header */
+  .topbar__scroll {
+    display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0;
+    flex: 1 1 auto; min-height: 0; padding: 24px 12px 14px; border-radius: inherit;
     overflow-y: auto; scrollbar-width: none;
   }
-  .topbar::-webkit-scrollbar { display: none; }
+  .topbar__scroll::-webkit-scrollbar { display: none; }
   .topbar .brand { padding: 0 12px; }
   .topbar .env { align-self: flex-start; margin: 12px 12px 0; }
   .topbar__nav { order: 0; flex-direction: column; flex-wrap: nowrap; width: auto; margin: 22px 0 0; gap: 2px; }
@@ -1393,7 +1387,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 :root[data-theme="dark"] .tabs { background: rgb(var(--bq-snow-rgb) / 0.06); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.4), inset 0 0 0 1px transparent; }
 :root[data-theme="dark"] .tab { color: #d5c4ae; }
 
-/* --- cards: frosted glass on the panel's glass, no rail, no torn edge ------- */
+/* --- cards: tinted sheets on the panel's glass (no blur), no rail, no torn edge --- */
 .card, .table-wrap, .kpi {
   border-radius: var(--r-lg);
   background: var(--glass-text-bg) var(--liquid-sheen);
@@ -1488,19 +1482,17 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 
 /* pick-one controls glide (src/glide.ts): a slim glass bar and one espresso
    pill that slides and stretches to the chosen option, like the tabs on
-   booqy.se. The bar is frosted glass with a lit top edge; on Chromium the
-   "booqy-glass" filter (src/glassFilter.ts) bends what is behind it. Dark
-   mode: dark glass and a light pill. The pages' own chosen-state fills are
+   booqy.se. The bar is real glass (glass/liquidGlass.ts bends what is
+   behind it) with a lit rim. Dark mode: dark glass and a light pill. The pages' own chosen-state fills are
    switched off here (hence !important), or two pills would show while it glides. */
 [data-glide] { position: relative; isolation: isolate; }
 [data-glide="track"] {
   flex-wrap: nowrap !important; gap: 2px !important; width: fit-content; max-width: 100%;
   margin-top: 0; padding: 3px !important; overflow-x: auto; scrollbar-width: none;
-  border: 0 !important; border-radius: var(--r-pill) !important; background: rgb(var(--bq-snow-rgb) / 0.42) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(1.5); backdrop-filter: blur(10px) saturate(1.5);
-  box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, 0 6px 16px -12px rgb(58 36 24 / 0.35) !important;
+  border: 0 !important; border-radius: var(--r-pill) !important;
+  /* real glass (glass/consoleGlass.ts: control); the pages' own fills are off */
+  background: var(--lg-paint) !important; box-shadow: var(--lg-box) !important;
 }
-.glass-refract [data-glide="track"] { backdrop-filter: url(#booqy-glass) blur(10px) saturate(1.5); }
 [data-glide="track"]::-webkit-scrollbar { display: none; }
 [data-glide] > :is(button, a) {
   position: relative; flex: none; min-height: 32px; margin: 0; padding: 0 14px;
@@ -1526,18 +1518,11 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   transition: translate 240ms var(--ease-io), width 240ms var(--ease-io),
     height 240ms var(--ease-io), opacity 150ms var(--ease);
 }
-:root[data-theme="dark"] [data-glide="track"] {
-  background: rgb(var(--bq-snow-rgb) / 0.06) !important;
-  box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, 0 6px 16px -12px rgb(0 0 0 / 0.6) !important;
-}
 :root[data-theme="dark"] [data-glide] > :is(button, a) { color: #d5c4ae !important; }
 :root[data-theme="dark"] [data-glide] > :is(button, a):is(.tab--on, .chip--on, [aria-pressed="true"], [aria-selected="true"]) { color: #1a120e !important; }
 :root[data-theme="dark"] [data-glide]::before { background: linear-gradient(180deg, var(--bq-snow), #efe7dc); box-shadow: inset 0 1px 0 transparent, 0 4px 10px -6px rgb(0 0 0 / 0.6); }
 @media (prefers-reduced-motion: reduce) {
   [data-glide][data-glide-placed]::before { transition: opacity 150ms linear; }
-}
-@media (prefers-reduced-transparency: reduce) {
-  [data-glide="track"], .glass-refract [data-glide="track"] { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--glass-surface) !important; }
 }
 /* the page tabs (a customer has up to 11) wrap onto a second row on laptops
    instead of hiding the last ones (Suspend or offboard) behind a sideways scroll.
@@ -1551,15 +1536,10 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 }
 
 /* Payments filter row (PaymentsView): one even row of slim pills, 38 px
-   tall. The month is a glass bar like the status bar beside it, arrows inside
+   tall. The month is a real glass bar like the status bar beside it, arrows inside
    and the month as words; the search is a pearl pill with a magnifier. */
 .finance-toolbar { align-items: center; gap: 12px; }
-.month-pick {
-  gap: 2px; height: 38px; padding: 3px; border-radius: var(--r-pill); background: rgb(var(--bq-snow-rgb) / 0.42);
-  -webkit-backdrop-filter: blur(10px) saturate(1.5); backdrop-filter: blur(10px) saturate(1.5);
-  box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, 0 6px 16px -12px rgb(58 36 24 / 0.35);
-}
-.glass-refract .month-pick { backdrop-filter: url(#booqy-glass) blur(10px) saturate(1.5); }
+.month-pick { gap: 2px; height: 38px; padding: 3px; border-radius: var(--r-pill); }
 .month-pick__step {
   flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
   background: transparent; color: #3a2418; font: 600 18px/1 var(--sans); transition: background-color 200ms var(--ease);
@@ -1571,7 +1551,6 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 .month-pick__label:focus-within { outline: 2px solid #1a120e; outline-offset: 1px; }
 .month-pick__native { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; }
 .month-pick__native::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
-:root[data-theme="dark"] .month-pick { background: rgb(var(--bq-snow-rgb) / 0.06); box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent; }
 :root[data-theme="dark"] .month-pick__step, :root[data-theme="dark"] .month-pick__label { color: #d5c4ae; }
 :root[data-theme="dark"] .month-pick__step:hover:not(:disabled), :root[data-theme="dark"] .month-pick__label:hover { background: rgb(213 196 174 / 0.12); }
 :root[data-theme="dark"] .month-pick__label:focus-within { outline-color: #d5c4ae; }
@@ -1593,55 +1572,42 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 }
 
 /* Glass chips (.chips--plain, the Website period): no track and no glide,
-   each option is its own clear glass pill that switches on a click. Glass the
-   booqy.se way: on Chromium the backdrop is bent by the "booqy-glass" filter
-   (src/glassFilter.ts) under a light blur; elsewhere a plain frosted blur. A
-   1 px lit top edge gives the pill thickness. The chosen one is smoked
-   espresso glass (cream glass at night), so it stays obvious. */
+   each option is its own clear glass pill that switches on a click. Real
+   glass (glass/consoleGlass.ts: control): the lens bends what is behind the
+   pill, a lit rim gives it thickness. The chosen one is smoked espresso
+   (cream at night), so it stays obvious. */
 .chips--plain { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips--plain .chip {
   min-height: 40px; padding: 0 18px; border: 0; font: 600 14px/1 var(--sans); color: #1a120e;
-  background: rgb(var(--bq-snow-rgb) / 0.34);
-  -webkit-backdrop-filter: blur(8px) saturate(1.4); backdrop-filter: blur(8px) saturate(1.4);
-  box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, 0 6px 18px -10px rgb(58 36 24 / 0.35);
+  background: var(--lg-paint); box-shadow: var(--lg-box);
   transition: none;
 }
-.glass-refract .chips--plain .chip { backdrop-filter: url(#booqy-glass) blur(8px) saturate(1.4); }
-.chips--plain .chip:not(.chip--on):hover {
-  background: rgb(var(--bq-snow-rgb) / 0.55); border: 0;
-  box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, 0 8px 20px -10px rgb(58 36 24 / 0.4);
-}
+/* hover: a little more milk on the glass (paints over the lens) */
+.chips--plain .chip:not(.chip--on):hover { background: linear-gradient(rgb(var(--bq-snow-rgb) / 0.24), rgb(var(--bq-snow-rgb) / 0.24)), var(--lg-paint); border: 0; }
 .chips--plain .chip--on, .chips--plain .chip--on:hover {
   background: rgb(26 18 14 / 0.84); color: var(--bq-snow);
   box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, 0 10px 22px -12px rgb(26 18 14 / 0.6);
 }
-:root[data-theme="dark"] .chips--plain .chip {
-  color: #f6f1ea; background: rgb(var(--bq-snow-rgb) / 0.06);
-  box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, 0 6px 18px -10px rgb(0 0 0 / 0.6);
-}
-:root[data-theme="dark"] .chips--plain .chip:not(.chip--on):hover {
-  background: rgb(var(--bq-snow-rgb) / 0.11);
-  box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, 0 8px 20px -10px rgb(0 0 0 / 0.6);
-}
+:root[data-theme="dark"] .chips--plain .chip { color: #f6f1ea; }
+:root[data-theme="dark"] .chips--plain .chip:not(.chip--on):hover { background: linear-gradient(rgb(var(--bq-snow-rgb) / 0.08), rgb(var(--bq-snow-rgb) / 0.08)), var(--lg-paint); }
 :root[data-theme="dark"] .chips--plain .chip--on, :root[data-theme="dark"] .chips--plain .chip--on:hover {
   background: rgb(246 241 234 / 0.9); color: #1a120e;
   box-shadow: inset 0 1px 0 transparent, 0 10px 22px -12px rgb(0 0 0 / 0.7);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .chips--plain .chip, .glass-refract .chips--plain .chip { -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .chips--plain .chip:not(.chip--on) { background: var(--bq-snow); }
-  :root[data-theme="dark"] .chips--plain .chip:not(.chip--on) { background: #2a1d16; }
   .chips--plain .chip--on { background: #1a120e; }
   :root[data-theme="dark"] .chips--plain .chip--on { background: #f6f1ea; }
 }
 
-/* Skeletons (src/components/Skeleton.tsx): blurry glass blocks in the real
-   cards while a page loads, the same look as Booqy Admin. */
+/* Skeletons (src/components/Skeleton.tsx): soft rounded blocks in the real
+   cards while a page loads, the same look as Booqy Admin. Sharp, no blur: a
+   tint with a lit top edge. */
 .skel { display: flex; flex-direction: column; gap: 22px; }
 .skel > .card, .skel > .table-wrap, .skel > .kpis, .skel .charts > .card { margin-bottom: 0; }
 .skel-block {
   display: block; flex: none; max-width: 100%; border: 0; border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--print) 10%, transparent); filter: blur(4px);
+  background: color-mix(in srgb, var(--print) 9%, transparent);
+  box-shadow: inset 0 1.5px 0 0 rgb(var(--bq-snow-rgb) / 0.55);
   animation: skel-breathe 1.8s ease-in-out infinite;
 }
 :root[data-theme="dark"] .skel-block { background: rgb(246 241 234 / 0.12); }
@@ -1783,15 +1749,9 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   mix-blend-mode: normal;
 }
 
-/* During the switch (switchTheme) nothing fades: no transitions on background,
-   tint or blur, so no in-between frame turns grey. */
+/* During the switch (switchTheme) nothing fades: no transitions on background
+   or tint, so no in-between frame turns grey. */
 .theme-switching, .theme-switching *, .theme-switching *::before, .theme-switching *::after { transition: none !important; }
-/* Desktop app: during the sweep the new frame has a dense backing in roughly the
-   new glass colour (switchTheme in theme.ts). Once the shell has switched the
-   glass the backing fades out, so the live glass takes over without a snap. */
-html.is-desktop-glass { transition: background-color 200ms cubic-bezier(0.2, 0, 0, 1); }
-html.is-desktop-glass.theme-settling[data-theme="light"], html.is-desktop-glass[data-theme="light"]::view-transition-new(root) { background-color: rgb(236 232 227); }
-html.is-desktop-glass.theme-settling[data-theme="dark"], html.is-desktop-glass[data-theme="dark"]::view-transition-new(root) { background-color: rgb(40 33 29); }
 
 /* The Free plan: its badge and its period fields (Plan tab, New customer). */
 .status--free { color: var(--ok); }
