@@ -5,6 +5,7 @@ import type { OutboxMessage, OutboxSummary } from "../types";
 import { RefreshButton } from "../components/save";
 import { SkelCard, SkelPage, SkelTable } from "../components/Skeleton";
 import { rowAction } from "../components/rowLink";
+import { emailPreviewDoc } from "../emailPreview";
 import { RowButton } from "../components/RowButton";
 import { InfoTip } from "../components/StepFlow";
 import { usePagedList } from "../paging";
@@ -53,7 +54,7 @@ function MessageView({ id, onClose }: { id: string; onClose: () => void }) {
         {showHtml ? (
           // Sandboxed with no permissions: no scripts, no forms, no navigation,
           // no access to this page - the email is shown, nothing in it runs.
-          <iframe className="outbox-html" title="Email" sandbox="" srcDoc={m.html ?? ""} />
+          <iframe className="outbox-html" title="Email" sandbox="" srcDoc={emailPreviewDoc(m.html ?? "")} />
         ) : (
           <pre className="outbox-text">{m.text}</pre>
         )}

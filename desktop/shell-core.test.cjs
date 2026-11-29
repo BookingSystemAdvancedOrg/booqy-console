@@ -27,6 +27,11 @@ test('offline page text is readable on the light background', () => {
   assert.ok(contrast(link[1], link[2]) >= 4.5, 'the retry link is readable')
 })
 
+test('offline page keeps the pointer an arrow, also over the retry link', () => {
+  const html = offlineHtml({ appName: 'Booqy Console', background: config.background, startUrl: 'https://admin.dev.booqy.se/' })
+  assert.match(html, /\*,\*::before,\*::after\{cursor:default!important\}/)
+})
+
 test('offline page has a readable dark variant', () => {
   const html = offlineHtml({ appName: 'Booqy Console', background: config.background, startUrl: 'https://admin.dev.booqy.se/' })
   const dark = html.match(/prefers-color-scheme:dark\)\{body\{background:(#[0-9a-f]{6});color:(#[0-9a-f]{6})/i)

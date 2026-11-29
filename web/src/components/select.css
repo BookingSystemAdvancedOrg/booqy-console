@@ -40,7 +40,7 @@
 }
 .select-option.is-active { background: var(--slip); color: var(--on-slip); }
 .select-option[aria-selected="true"] { font-weight: 600; }
-.select-option[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.select-option[aria-disabled="true"] { opacity: 0.5; }
 .select-option__label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .select-option__check { flex: none; }
 .select-group + .select-group, .select-option + .select-group { margin-top: 4px; }

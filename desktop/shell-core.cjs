@@ -13,6 +13,7 @@ function offlineHtml({ appName, background, startUrl }) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>${esc(appName)}</title><style>
 :root{color-scheme:light dark}
+*,*::before,*::after{cursor:default!important}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:${background};color:#1c1918;
 font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:26rem;padding:2rem;text-align:center}

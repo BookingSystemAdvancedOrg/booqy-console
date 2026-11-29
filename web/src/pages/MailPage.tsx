@@ -10,6 +10,7 @@ import OutboxPage from "./OutboxPage";
 import { RefreshButton, SaveBar, SaveButton, confirmLeave, useDirty } from "../components/save";
 import { SkelBlock, SkelCard, SkelLines, SkelPage, SkelTable } from "../components/Skeleton";
 import { rowAction } from "../components/rowLink";
+import { emailPreviewDoc } from "../emailPreview";
 import { RowButton } from "../components/RowButton";
 import { helpSlug } from "../features/help/helpId";
 import { Select } from "../components/Select";
@@ -56,7 +57,7 @@ function Preview({ html, title, error }: { html: string | null; title: string; e
         <p className="mail-preview__hint">As the owner sees it</p>
         {/* A failed preview says so (the frame would otherwise keep the last render, or a skeleton, without a word). */}
         <ErrorNotice error={error} />
-        {html ? <iframe className="mail-preview__frame" title="Email preview" sandbox="" srcDoc={html} /> : !error && <SkelLines n={8} />}
+        {html ? <iframe className="mail-preview__frame" title="Email preview" sandbox="" srcDoc={emailPreviewDoc(html)} /> : !error && <SkelLines n={8} />}
       </div>
     </div>
   );
