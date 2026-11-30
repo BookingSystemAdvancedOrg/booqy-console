@@ -38,10 +38,6 @@
   opacity: 1;
 }
 
-.help-launcher:not(.is-away):hover {
-  transform: translateY(-1px);
-}
-
 .help-launcher:focus-visible,
 .help-icon-btn:focus-visible,
 .help-chip:focus-visible,

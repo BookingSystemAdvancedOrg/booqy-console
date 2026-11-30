@@ -75,8 +75,8 @@
 :where(:root[data-theme='dark'] [data-glass='panel']) { --lg-veil-center: 0.68; }
 /* Small surfaces get a shadow to scale: the panel shadow turned pills into
    smudges (a 40 px soft halo around a 40 px pill reads as blur). */
-:where([data-glass='control']) { --lg-shadow: 0 4px 10px -6px rgb(26 18 14 / 0.4), 0 1px 2px rgb(26 18 14 / 0.12); }
-:where(:root[data-theme='dark'] [data-glass='control']) { --lg-shadow: 0 4px 10px -6px rgb(0 0 0 / 0.6), 0 1px 2px rgb(0 0 0 / 0.3); }
+:where([data-glass='control']) { --lg-shadow: 0 0 0 0 transparent; }
+:where(:root[data-theme='dark'] [data-glass='control']) { --lg-shadow: 0 0 0 0 transparent; }
 :where([data-glass='pop']) { --lg-shadow: 0 12px 28px -14px rgb(26 18 14 / 0.45), 0 2px 6px -3px rgb(26 18 14 / 0.2); }
 :where(:root[data-theme='dark'] [data-glass='pop']) { --lg-shadow: 0 12px 28px -12px rgb(0 0 0 / 0.65), 0 2px 6px -3px rgb(0 0 0 / 0.4); }
 

@@ -290,12 +290,12 @@ a:hover { text-decoration-thickness: 2px; }
 
 /* --- controls: the reversed print block ---------------------------------------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; border: 1.5px solid var(--fg-line); background: transparent; color: var(--fg); padding: 0 14px; border-radius: var(--r-md); font: 700 14px/1 var(--sans); font-stretch: 112%; letter-spacing: 0.01em; cursor: default; text-decoration: none; transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease), box-shadow 160ms var(--ease); }
-.btn:hover:not(:disabled) { border-color: var(--fg); transform: translateY(-1px); }
+.btn:hover:not(:disabled) { border-color: var(--fg); }
 .btn:active:not(:disabled) { transform: translateY(0); }
 /* disabled: still readable (print-2 on paper-2), just not inviting */
 .btn:disabled { color: var(--print-2); background: var(--glass-fill); border-color: var(--paper-line); box-shadow: none; }
-.btn--primary { background: var(--print); color: var(--paper); border-color: var(--print); box-shadow: 0 2px 6px -2px rgb(0 0 0 / 0.35); }
-.btn--primary:hover:not(:disabled) { background: var(--print-hover); border-color: var(--print-hover); box-shadow: 0 6px 14px -6px rgb(0 0 0 / 0.5); }
+.btn--primary { background: var(--print); color: var(--paper); border-color: var(--print); box-shadow: none; }
+.btn--primary:hover:not(:disabled) { background: var(--print-hover); border-color: var(--print-hover); box-shadow: none; }
 .btn--primary:active:not(:disabled) { box-shadow: none; }
 .btn--danger { background: var(--ink-red); color: var(--paper); border-color: var(--ink-red); }
 .btn--danger:hover:not(:disabled) { background: var(--ink-red-hover); border-color: var(--ink-red-hover); }
@@ -945,9 +945,7 @@ html.is-busy .btn:disabled { opacity: .85; }
 .save { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0; }
 .save-hint { font: 500 11px/1.2 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-red); }
 .save-hint:not(:empty) { margin-left: 12px; }
-.save-btn--dirty { box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--ink-red) 70%, transparent); animation: save-pulse 2.4s var(--ease) 3; }
-.save-btn--dirty:disabled { box-shadow: none; animation: none; }   /* not ready to save yet (a required field): no call to action */
-.save-btn--dirty:hover:not(:disabled) { box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--ink-red) 75%, transparent); }
+.save-btn--dirty:disabled { box-shadow: none; }   /* not ready to save yet (a required field): no call to action */
 .save-btn__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-red); box-shadow: 0 0 0 1.5px transparent; flex: none; }
 .btn--danger .save-btn__dot { background: var(--paper); }
 .save-btn--done, .save-btn--done:disabled { background: var(--ok); border-color: var(--ok); color: var(--paper); cursor: default; animation: save-pop 420ms var(--ease) both; }
@@ -962,7 +960,6 @@ html.is-busy .btn:disabled { opacity: .85; }
 .saved-stamp { display: inline-flex; align-items: center; gap: 5px; font: 600 11px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ok); animation: save-pop 420ms var(--ease) both; }
 /* drop stays first in the list, so adding and removing the flash never replays it */
 .card--saved { animation: drop-in 260ms var(--ease) both, save-flash 1.4s var(--ease) both; }
-@keyframes save-pulse { 0%, 100% { box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--ink-red) 70%, transparent); } 50% { box-shadow: 0 8px 24px -4px color-mix(in srgb, var(--ink-red) 45%, transparent); } }
 @keyframes save-pop { 0% { transform: scale(0.94); } 60% { transform: scale(1.03); } 100% { transform: scale(1); } }
 @keyframes save-flash { 0%, 20% { background-color: var(--notice-ok-bg); } 100% { background-color: var(--paper); } }
 @media (prefers-reduced-motion: reduce) {
@@ -1110,9 +1107,9 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 
 /* buttons: pills; the main one is dark espresso */
 .btn { border-radius: var(--r-pill); min-height: 42px; padding: 0 18px; font: 600 14px/1 var(--sans); font-stretch: 100%; letter-spacing: 0; transition: background-color 180ms var(--ease), border-color 180ms var(--ease), color 180ms var(--ease), translate 180ms var(--ease), box-shadow 180ms var(--ease); }
-.btn:hover:not(:disabled) { transform: none; translate: 0 -2px; border-color: var(--fg); }
-.btn--primary { background: #1a120e; border-color: #1a120e; color: var(--bq-snow); box-shadow: 0 10px 24px -14px rgb(26 18 14 / 0.7); }
-.btn--primary:hover:not(:disabled) { background: #3a2418; border-color: #3a2418; box-shadow: 0 16px 30px -14px rgb(26 18 14 / 0.75); }
+.btn:hover:not(:disabled) { transform: none; translate: none; border-color: var(--fg); }
+.btn--primary { background: #1a120e; border-color: #1a120e; color: var(--bq-snow); box-shadow: none; }
+.btn--primary:hover:not(:disabled) { background: #3a2418; border-color: #3a2418; box-shadow: none; }
 :root[data-theme="dark"] .btn--primary { background: #f6f1ea; border-color: #f6f1ea; color: #1a120e; }
 :root[data-theme="dark"] .btn--primary:hover:not(:disabled) { background: var(--bq-snow); border-color: var(--bq-snow); }
 .btn--small { min-height: 32px; padding: 0 12px; font-size: 12.5px; }
@@ -1276,8 +1273,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 @container (max-width: 520px) { .setting-row { grid-template-columns: minmax(0, 1fr); } .setting-row > :last-child { justify-self: start; } }
 .setting-row:last-child { border-bottom: 0; }
 .setting-toggle { width: auto; height: auto; min-height: 42px; display: inline-flex; gap: 8px; padding: 0 18px; border-radius: var(--r-pill); background: var(--glass-fill); box-shadow: inset 0 0 0 1px transparent; color: var(--print); font: 600 14px/1 var(--sans); transition: background-color 180ms var(--ease), color 180ms var(--ease), translate 180ms var(--ease); }
-.setting-toggle:hover { translate: 0 -2px; background: var(--glass-fill); color: var(--print); }
-.setting-toggle[aria-pressed="true"], .setting-toggle[aria-pressed="true"]:hover { background: #1a120e; color: var(--bq-snow); box-shadow: 0 10px 24px -14px rgb(26 18 14 / 0.7); }
+.setting-toggle:hover { translate: none; background: var(--glass-fill); color: var(--print); }
+.setting-toggle[aria-pressed="true"], .setting-toggle[aria-pressed="true"]:hover { background: #1a120e; color: var(--bq-snow); box-shadow: none; }
 :root[data-theme="dark"] .setting-toggle[aria-pressed="true"], :root[data-theme="dark"] .setting-toggle[aria-pressed="true"]:hover { background: #f6f1ea; color: #1a120e; }
 .topbar__settings.active { background: #1a120e; border-color: #1a120e; color: var(--bq-snow); }
 :root[data-theme="dark"] .topbar__settings.active { background: #f6f1ea; border-color: #f6f1ea; color: #1a120e; }
@@ -1299,16 +1296,16 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   --card-shadow-hi: 0 1px 2px rgb(58 36 24 / 0.08), 0 22px 44px -24px rgb(58 36 24 / 0.55);
   --lacquer: linear-gradient(180deg, #4a3226 0%, #241812 48%, #120c09 100%);
   --lacquer-hi: linear-gradient(180deg, #5c3f30 0%, #2e1f17 48%, #1a120e 100%);
-  --lacquer-rim: inset 0 1px 0 transparent, 0 8px 20px -12px rgb(26 18 14 / 0.6);
+  --lacquer-rim: inset 0 1px 0 transparent;
   --pearl: linear-gradient(180deg, rgb(var(--bq-snow-rgb) / 0.96), rgb(var(--bq-snow-rgb) / 0.66));
-  --pearl-rim: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, 0 6px 14px -12px rgb(58 36 24 / 0.5);
+  --pearl-rim: inset 0 1px 0 transparent, inset 0 0 0 1px transparent;
 }
 :root[data-theme="dark"] {
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 34px -22px rgb(0 0 0 / 0.8);
   --card-shadow-hi: 0 1px 2px rgb(0 0 0 / 0.35), 0 22px 44px -24px rgb(0 0 0 / 0.85);
   --lacquer: linear-gradient(180deg, var(--bq-snow) 0%, #f3ede5 100%);
   --lacquer-hi: linear-gradient(180deg, var(--bq-snow) 0%, #f8f4ee 100%);
-  --lacquer-rim: inset 0 1px 0 transparent, 0 8px 20px -12px rgb(0 0 0 / 0.6);
+  --lacquer-rim: inset 0 1px 0 transparent;
   --pearl: linear-gradient(180deg, rgb(var(--bq-snow-rgb) / 0.1), rgb(var(--bq-snow-rgb) / 0.03));
   --pearl-rim: inset 0 1px 0 transparent, inset 0 0 0 1px transparent;
 }
@@ -1359,7 +1356,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 .setting-toggle[aria-pressed="true"], .setting-toggle[aria-pressed="true"]:hover {
   background: var(--lacquer); border-color: transparent; color: var(--bq-snow); box-shadow: var(--lacquer-rim);
 }
-.btn--primary:hover:not(:disabled) { background: var(--lacquer-hi); border-color: transparent; box-shadow: var(--lacquer-rim), 0 18px 30px -16px rgb(26 18 14 / 0.6); }
+.btn--primary:hover:not(:disabled) { background: var(--lacquer-hi); border-color: transparent; box-shadow: var(--lacquer-rim); }
 :root[data-theme="dark"] .topbar__nav a.active, :root[data-theme="dark"] .topbar__nav a.active:hover, :root[data-theme="dark"] .topbar__settings.active,
 :root[data-theme="dark"] .btn--primary, :root[data-theme="dark"] .chip--on, :root[data-theme="dark"] .chip--on:hover,
 :root[data-theme="dark"] .tab--on, :root[data-theme="dark"] .tab--on:hover,
@@ -1377,7 +1374,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   background: var(--pearl); border-color: transparent; box-shadow: var(--pearl-rim);
 }
 .btn:not(.btn--primary):not(.btn--ghost):not(.btn--danger):hover:not(:disabled), .chip:not(.chip--on):hover {
-  border-color: transparent; box-shadow: var(--pearl-rim), 0 12px 22px -16px rgb(58 36 24 / 0.6);
+  border-color: transparent; box-shadow: var(--pearl-rim);
 }
 
 /* tabs: a glass track, the chosen tab lacquered */
@@ -1509,7 +1506,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   content: ""; position: absolute; z-index: -1; top: 0; left: 0;
   width: var(--glide-w, 0); height: var(--glide-h, 0); translate: var(--glide-x, 0) var(--glide-y, 0);
   border-radius: var(--r-pill); background: linear-gradient(180deg, #3a2418, #1a120e);
-  box-shadow: inset 0 1px 0 transparent, 0 4px 10px -6px rgb(26 18 14 / 0.6);
+  box-shadow: inset 0 1px 0 transparent;
   opacity: 0; pointer-events: none; will-change: translate, width;
 }
 [data-glide][data-glide-on]::before { opacity: 1; }
@@ -1520,7 +1517,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 }
 :root[data-theme="dark"] [data-glide] > :is(button, a) { color: #d5c4ae !important; }
 :root[data-theme="dark"] [data-glide] > :is(button, a):is(.tab--on, .chip--on, [aria-pressed="true"], [aria-selected="true"]) { color: #1a120e !important; }
-:root[data-theme="dark"] [data-glide]::before { background: linear-gradient(180deg, var(--bq-snow), #efe7dc); box-shadow: inset 0 1px 0 transparent, 0 4px 10px -6px rgb(0 0 0 / 0.6); }
+:root[data-theme="dark"] [data-glide]::before { background: linear-gradient(180deg, var(--bq-snow), #efe7dc); box-shadow: inset 0 1px 0 transparent; }
 @media (prefers-reduced-motion: reduce) {
   [data-glide][data-glide-placed]::before { transition: opacity 150ms linear; }
 }
@@ -1586,13 +1583,13 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 .chips--plain .chip:not(.chip--on):hover { background: linear-gradient(rgb(var(--bq-snow-rgb) / 0.24), rgb(var(--bq-snow-rgb) / 0.24)), var(--lg-paint); border: 0; }
 .chips--plain .chip--on, .chips--plain .chip--on:hover {
   background: rgb(26 18 14 / 0.84); color: var(--bq-snow);
-  box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, 0 10px 22px -12px rgb(26 18 14 / 0.6);
+  box-shadow: inset 0 1px 0 transparent, inset 0 0 0 1px transparent;
 }
 :root[data-theme="dark"] .chips--plain .chip { color: #f6f1ea; }
 :root[data-theme="dark"] .chips--plain .chip:not(.chip--on):hover { background: linear-gradient(rgb(var(--bq-snow-rgb) / 0.08), rgb(var(--bq-snow-rgb) / 0.08)), var(--lg-paint); }
 :root[data-theme="dark"] .chips--plain .chip--on, :root[data-theme="dark"] .chips--plain .chip--on:hover {
   background: rgb(246 241 234 / 0.9); color: #1a120e;
-  box-shadow: inset 0 1px 0 transparent, 0 10px 22px -12px rgb(0 0 0 / 0.7);
+  box-shadow: inset 0 1px 0 transparent;
 }
 @media (prefers-reduced-transparency: reduce) {
   .chips--plain .chip--on { background: #1a120e; }
@@ -1676,7 +1673,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   height: 22px;
   border-radius: 50%;
   background: var(--bq-snow);
-  box-shadow: 0 1px 4px rgba(26, 18, 14, 0.35), inset 0 0 0 1px transparent;
+  box-shadow: inset 0 0 0 1px transparent;
 }
 
 .sound-volume input[type="range"]::-moz-range-thumb {
@@ -1685,7 +1682,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   border: 0;
   border-radius: 50%;
   background: var(--bq-snow);
-  box-shadow: 0 1px 4px rgba(26, 18, 14, 0.35), inset 0 0 0 1px transparent;
+  box-shadow: inset 0 0 0 1px transparent;
 }
 
 .sound-volume input[type="range"]:focus-visible {
