@@ -19,11 +19,25 @@ _API = "https://api.stripe.com"
 _key_cache: dict = {}
 
 
+def key_mode_allowed(key, environment: str | None = None) -> bool:
+    """Live in prod (ENVIRONMENT exactly "prod"), the sandbox everywhere else
+    (as application shared/stripe_mode.py): dev never moves real money and
+    prod never takes test payments."""
+    environment = env("ENVIRONMENT", "") if environment is None else environment
+    prefixes = ("sk_live_", "rk_live_") if environment == "prod" else ("sk_test_", "rk_test_")
+    return isinstance(key, str) and key.startswith(prefixes)
+
+
 def _api_key() -> str:
     arn = env("STRIPE_SECRET_ARN")
     if arn not in _key_cache:
         secret = client("secretsmanager").get_secret_value(SecretId=arn)["SecretString"]
-        _key_cache[arn] = json.loads(secret)["apiKey"]
+        key = json.loads(secret)["apiKey"]
+        if not key_mode_allowed(key):
+            # Never the key itself in the message.
+            raise ApiError(503, "stripe_wrong_mode", "Booqy's error: the platform Stripe key is in the wrong mode for "
+                                                      "this environment. Report it to Booqy.")
+        _key_cache[arn] = key
     return _key_cache[arn]
 
 

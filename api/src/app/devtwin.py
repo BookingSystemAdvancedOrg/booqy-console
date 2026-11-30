@@ -72,7 +72,12 @@ MAX_RUNS = 4
 LOCKED = ("offboarding", "offboarded", "purged")
 STEPS = ("features", "owner", "notifications", "stripe", "location", "details", "menu", "layout", "catering", "giftCards", "waitlist",
          "events", "legal", "printers", "staff", "dpa", "google", "phone")
-REFRESH_ALL_MAX = 50                        # twins one "Refresh all dev twins" queues
+REFRESH_ALL_MAX = 50                        # twins one "Refresh all dev twins" (or one sweep) queues
+# Bump when a deploy adds or changes seed steps: the hourly sweep (dev only,
+# infrastructure platform-tenants twin_sweep schedule) then seeds every twin
+# once more by itself, so older twins catch up with no button press.
+SEED_VERSION = 2
+SWEEP_ACTOR = "dev-twin-sweep"
 STALE_MINUTES = 10                          # a queued or running seed older than this died (Lambda max 300 s)
 BUSY = ("queued", "running")
 # The admin's functions keep a tenant row for 60 s per container (application
@@ -442,6 +447,60 @@ def refresh_all(req) -> tuple[int, dict]:
     return 202, {"queued": queued, "skipped": skipped}
 
 
+def sweep_reason(t: dict) -> str | None:
+    """Why the sweep seeds this twin now, or None. Never re-seeds a twin
+    that is set up at this SEED_VERSION, so a developer's changes stay
+    (a partial run waits for the next version or a Refresh)."""
+    state = t.get("devTwin") if isinstance(t.get("devTwin"), dict) else {}
+    if not state:
+        return "never seeded"
+    if busy(state):
+        return None
+    stripe = t.get("stripe") if isinstance(t.get("stripe"), dict) else {}
+    shared = env("DEV_TWIN_STRIPE_ACCOUNT_ID", "")
+    if shared and (stripe.get("accountId") != shared or not stripe.get("chargesEnabled")):
+        return "not on the shared Stripe test account"
+    if state.get("status") == "failed" or (state.get("status") in ("queued", "running")):
+        return f"last seed {state.get('status')}"          # a dead run (busy() said stale)
+    try:
+        version = int(state.get("seedVersion") or 0)
+    except (TypeError, ValueError):
+        version = 0
+    if version < SEED_VERSION:
+        return f"seed version {version} < {SEED_VERSION}"
+    return None
+
+
+def sweep(function_arn: str | None) -> dict:
+    """{"twinTask": {"sweep": true}} (dev only, EventBridge Scheduler hourly):
+    backfills every twin that is not set up at this SEED_VERSION or not on
+    the shared Stripe TEST-mode account, through the same seed as Refresh.
+    Twins only, never dev test customers; active ones (an onboarding one is
+    seeded by its mirror)."""
+    if not enabled() or not function_arn:
+        return {"status": "off"}
+    tenants = query_all(TableName=tenant_table(), IndexName="GSI1", KeyConditionExpression="GSI1PK = :t",
+                        ExpressionAttributeValues={":t": {"S": "TENANT"}})
+    queued, skipped = [], []
+    for t in sorted(tenants, key=lambda r: r.get("slug") or ""):
+        if not is_twin(t) or t.get("siteKind") == "test" or t.get("status") != "active":
+            continue
+        # GSI1 is a projection: read the row itself before deciding.
+        full = get_profile(t["tenantId"], required=False) or {}
+        reason = sweep_reason(full) if full else None
+        if not reason:
+            continue
+        slug = full.get("slug") or t["tenantId"]
+        if len(queued) >= REFRESH_ALL_MAX:
+            skipped.append({"slug": slug, "reason": "next sweep"})
+        elif kick(t["tenantId"], SWEEP_ACTOR, function_arn) is None:
+            skipped.append({"slug": slug, "reason": "already running"})
+        else:
+            write_audit(t["tenantId"], "dev_twin_requested", SWEEP_ACTOR, {"sweep": reason})
+            queued.append({"slug": slug, "reason": reason})
+    return {"status": "swept", "queued": queued, "skipped": skipped}
+
+
 def _twin_only(profile: dict) -> None:
     if profile.get("siteKind") == "test":
         raise ApiError(409, "not_a_twin", "This is a dev test customer: it lives in dev only and has no twin. "
@@ -471,10 +530,13 @@ def start_content(req) -> tuple[int, dict]:
 
 
 def twin_task(event: dict, context) -> dict:
-    """{"twinTask": {tenantId, requestedBy, run}}: the seed itself (async)."""
+    """{"twinTask": {tenantId, requestedBy, run}}: the seed itself (async);
+    {"twinTask": {"sweep": true}}: the hourly backfill (sweep)."""
     if not enabled():
         return {"status": "off"}
     task = event.get("twinTask") if isinstance(event.get("twinTask"), dict) else {}
+    if task.get("sweep") is True:
+        return sweep(getattr(context, "invoked_function_arn", None))
     tenant_id = task.get("tenantId")
     if not isinstance(tenant_id, str) or not tenant_id:
         return {"status": "invalid"}
@@ -567,7 +629,7 @@ class Seeder:
                 self.state["steps"][step] = {"ok": False, "note": str(e)[:300]}
             _save(self.tenant_id, self.state)
         failed = [s for s, r in self.state["steps"].items() if not r["ok"]]
-        self.state.update(status="partial" if failed else "ready", finishedAt=now_iso())
+        self.state.update(status="partial" if failed else "ready", finishedAt=now_iso(), seedVersion=SEED_VERSION)
         _save(self.tenant_id, self.state)
         write_audit(self.tenant_id, "dev_twin_seeded", OPERATOR, {"status": self.state["status"], "failed": failed})
         return {"status": self.state["status"], "failed": failed}

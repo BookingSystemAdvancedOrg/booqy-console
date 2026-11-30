@@ -170,6 +170,34 @@ tenant profile (`devTwin`: status queued, running, ready, partial or failed,
 one line per step) and on the card in the dev console. A failed step does
 not stop the others; fix the cause and press Refresh.
 
+## Hourly sweep: older twins catch up by themselves
+
+Every hour in dev (infrastructure `compute/lambda/platform-tenants`
+`dev_twin_sweep` schedule, `{"twinTask": {"sweep": true}}`, the existing
+scheduler role; never in prod) `devtwin.sweep` seeds each active twin that
+was never seeded, whose last seed failed or died, whose seed is older than
+`SEED_VERSION`, or that is not on the shared Stripe TEST-mode account (for
+example a twin created before twins existed, still on its own unfinished
+account). A twin set up at the current version, `partial` included, is left
+alone, so a developer's changes stay until the next version. Bump
+`SEED_VERSION` in a deploy that adds or changes seed steps: every twin then
+gets them within the hour with no button press. Dev test customers are never
+touched.
+
+## Stripe: sandbox in dev, live in prod
+
+Dev runs on Booqy's Stripe sandbox only, prod on live only, checked three
+times: Terraform refuses a `stripe_secret_key` or `stripe_publishable_key`
+of the other mode (and a `dev_twin_stripe_account_id` in prod); the
+application's Stripe client and tenant-account (`shared/stripe_mode.py`) and
+this console (`stripe_connect.key_mode_allowed`) refuse a secret key of the
+other mode at runtime (ENVIRONMENT exactly `prod` = live, anything else or
+none = test); `/site-config` and booqy.json never serve a publishable key of
+the other mode. A twin's site on its `dev` branch reads the dev API, so it
+gets `pk_test_` and the shared test account; `main` reads prod's API: the
+restaurant's own live account after its own Kom igång, nothing done by
+Booqy.
+
 ## Refresh all dev twins
 
 After a deploy that adds seed steps, press **Refresh all dev twins** on any

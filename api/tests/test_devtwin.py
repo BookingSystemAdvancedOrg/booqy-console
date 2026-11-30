@@ -1052,3 +1052,75 @@ def test_an_older_twins_owner_login_gets_a_fiction_mobile_number(twin, tenant, a
     row = aws["ddb"].get_item(TableName="dev-user", Key=key)["Item"]
     assert row["phone"]["S"] == devtwin.OWNER_PHONE
     assert "mobile number" in _profile(tenant)["devTwin"]["steps"]["owner"]["note"]
+
+
+# ------------------------------------------------------- the hourly sweep
+def _sweep():
+    return devtwin.twin_task({"twinTask": {"sweep": True}}, Ctx())
+
+
+def test_sweep_backfills_a_twin_that_was_never_seeded_or_is_off_the_shared_stripe_account(twin, tenant, aws):
+    # never seeded
+    body = _sweep()
+    assert body["status"] == "swept" and body["queued"] == [{"slug": "pizzeria-roma", "reason": "never seeded"}]
+    assert [t["tenantId"] for t in twin.self_invokes] == [tenant]
+    assert twin.self_invokes[0]["requestedBy"] == "dev-twin-sweep"
+    # a queued run is not queued again
+    assert _sweep()["queued"] == []
+    # the seed marks itself with the current version: nothing more to do
+    _seed(tenant)
+    assert _profile(tenant)["devTwin"]["seedVersion"] == devtwin.SEED_VERSION
+    twin.self_invokes.clear()
+    assert _sweep()["queued"] == [] and twin.self_invokes == []
+    # the twin kept its own (unfinished) Stripe account: seeded again
+    _set(aws, tenant, stripe={"accountId": "acct_own_unfinished", "chargesEnabled": False})
+    assert _sweep()["queued"] == [{"slug": "pizzeria-roma", "reason": "not on the shared Stripe test account"}]
+
+
+def test_sweep_reseeds_older_seed_versions_and_failed_runs_but_not_a_partial_one(twin, tenant, aws):
+    stripe = {"accountId": "acct_test_shared", "chargesEnabled": True}
+    _set(aws, tenant, stripe=stripe, devTwin={"status": "ready", "steps": {}})          # before versions
+    assert _sweep()["queued"][0]["reason"] == f"seed version 0 < {devtwin.SEED_VERSION}"
+    _set(aws, tenant, devTwin={"status": "failed", "steps": {}, "seedVersion": devtwin.SEED_VERSION})
+    assert _sweep()["queued"][0]["reason"] == "last seed failed"
+    # partial at this version: a developer's twin is left alone until the next version or a Refresh
+    _set(aws, tenant, devTwin={"status": "partial", "steps": {}, "seedVersion": devtwin.SEED_VERSION})
+    assert _sweep()["queued"] == []
+
+
+def test_sweep_leaves_test_customers_and_onboarding_twins_alone_and_never_runs_in_prod(twin, tenant, aws, monkeypatch):
+    _set(aws, tenant, siteKind="test")
+    _unset(aws, tenant, "twinOf")
+    assert _sweep()["queued"] == [] and twin.self_invokes == []
+    _set(aws, tenant, siteKind="prod-link", status="provisioning")
+    assert _sweep()["queued"] == []
+    _set(aws, tenant, status="active")
+    monkeypatch.setenv("ENVIRONMENT", "prod")
+    assert _sweep() == {"status": "off"} and twin.self_invokes == []
+
+
+@pytest.mark.parametrize("environment,key,ok", [
+    ("dev", "sk_test_1", True), ("dev", "rk_test_1", True), ("dev", "sk_live_1", False), ("dev", "rk_live_1", False),
+    ("prod", "sk_live_1", True), ("prod", "rk_live_1", True), ("prod", "sk_test_1", False), ("", "sk_live_1", False),
+])
+def test_the_console_only_uses_this_environments_stripe_mode(aws, monkeypatch, environment, key, ok):
+    from app import stripe_connect
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    assert stripe_connect.key_mode_allowed(key) is ok
+    stripe_connect._key_cache.clear()
+    monkeypatch.setenv("STRIPE_SECRET_ARN", "arn:aws:secretsmanager:eu-north-1:1:secret:stripe")
+
+    class SM:
+        @staticmethod
+        def get_secret_value(SecretId):
+            return {"SecretString": json.dumps({"apiKey": key})}
+    monkeypatch.setitem(core._clients, "secretsmanager", SM())
+    try:
+        if ok:
+            assert stripe_connect._api_key() == key
+        else:
+            with pytest.raises(core.ApiError) as err:
+                stripe_connect._api_key()
+            assert err.value.code == "stripe_wrong_mode" and key not in str(err.value)
+    finally:
+        stripe_connect._key_cache.clear()
