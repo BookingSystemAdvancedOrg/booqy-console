@@ -51,10 +51,10 @@
   .tabbar__new::before {
     inset: 0; opacity: 1; transform: none;
     background: var(--lacquer);
-    box-shadow: var(--lacquer-rim), 0 0 0 4px transparent, 0 14px 26px -12px rgb(26 18 14 / 0.65);
+    box-shadow: var(--lacquer-rim), 0 0 0 4px transparent;
   }
   .tabbar__new .icon { stroke-width: 2.2; }
-  .tabbar__new.active::before { box-shadow: var(--lacquer-rim), 0 0 14px 4px var(--focus), 0 14px 26px -12px rgb(26 18 14 / 0.65); }
+  .tabbar__new.active::before { box-shadow: var(--lacquer-rim); }
 
   /* the avatar: a ring when one of its pages is open */
   .tabbar__you .avatar { width: 32px; height: 32px; box-shadow: 0 0 0 1.5px transparent; transition: box-shadow 200ms var(--ease-out); }
