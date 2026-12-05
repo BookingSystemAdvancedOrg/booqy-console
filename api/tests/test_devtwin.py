@@ -632,6 +632,24 @@ def test_public_content_follows_prod_and_secrets_never_cross(twin, prod, tenant)
     assert all(not r.startswith(("/tenant", "/platform")) for r in prod["reads"])
 
 
+def test_closed_periods_reach_the_twin_in_the_stored_form(twin, prod, tenant):
+    closed = [{"opensAt": "17:00", "closesAt": "22:00"}]
+    prod["answers"]["/site-config?host=pizzeria-roma.booqy.se"] = {**PROD_SITE, "locations": [{
+        **PROD_SITE["locations"][0], "specialDays": [
+            {"date": "2026-12-06", "kind": "hours", "intervals": [{"opensAt": "11:00", "closesAt": "17:00"}],
+             "closedIntervals": closed, "note": "Privatfest"},
+            {"date": "2026-12-07", "kind": "closed", "closedIntervals": closed},
+            {"date": "2026-12-31", "kind": "hours", "intervals": [{"opensAt": "18:00", "closesAt": "23:30"}]}]}]}
+    _seed(tenant)
+    assert _copy(tenant) == {"status": "ready", "failed": []}
+    assert twin.location["specialDays"] == [
+        {"date": "2026-12-06", "kind": "closed_hours", "intervals": closed, "note": "Privatfest"},
+        {"date": "2026-12-07", "kind": "closed"},
+        {"date": "2026-12-31", "kind": "hours", "intervals": [{"opensAt": "18:00", "closesAt": "23:30"}]}]
+    writes = len(twin.calls)
+    assert _copy(tenant)["status"] == "ready" and twin.calls[writes:] == []
+
+
 def test_copying_again_changes_nothing_until_prod_changes(twin, prod, tenant):
     _seed(tenant)
     _copy(tenant)

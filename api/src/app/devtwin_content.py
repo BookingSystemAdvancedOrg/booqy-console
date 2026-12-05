@@ -128,7 +128,7 @@ class ContentCopy(Seeder):
                                     "maxPartySizeOnline") if src.get(k) not in (None, "")}
         if src.get("gracePeriodMinutes") is not None:
             want["gracePeriodHours"] = round(float(src["gracePeriodMinutes"]) / 60, 6)
-        want["specialDays"] = [{k: d[k] for k in SPECIAL_DAY_FIELDS if k in d} for d in src.get("specialDays") or []]
+        want["specialDays"] = [_stored_day(d) for d in src.get("specialDays") or []]
         for key, fields in (("guarantee", GUARANTEE_FIELDS), ("ordering", ORDERING_FIELDS)):
             if isinstance(src.get(key), dict):
                 want[key] = {k: src[key][k] for k in fields if k in src[key]}
@@ -328,6 +328,16 @@ def _set_serving(want: dict, availability: dict | None, name: str, too_varied: l
         too_varied.append(name)
         return
     want["serving"] = [{"days": d, "from": start, "to": end} for (start, end), d in days.items()]
+
+
+def _stored_day(day: dict) -> dict:
+    """A public special day in the form the admin saves. Prod publishes
+    "Stängt vissa tider" as hours with the remaining open intervals plus
+    closedIntervals (the closed periods); a day with nothing left open arrives
+    as closed and stays closed."""
+    if day.get("kind") == "hours" and day.get("closedIntervals"):
+        day = {**day, "kind": "closed_hours", "intervals": day["closedIntervals"]}
+    return {k: day[k] for k in SPECIAL_DAY_FIELDS if k in day}
 
 
 def _plain(value):
