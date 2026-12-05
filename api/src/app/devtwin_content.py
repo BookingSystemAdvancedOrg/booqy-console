@@ -12,7 +12,8 @@ Started by prod (Tenant.SetupCompleted -> site-repo twinContent -> the site
 task "content") or by "Copy public content now" on the twin in Booqy Console
 Dev. Written through the admin's own functions as the twin's owner, like the
 seed. The twin then mirrors prod's public content: dishes and categories by
-name (a dish prod doesn't have is removed), the location's hours, special
+name (a dish prod doesn't have is removed; their text and serving hours
+included), the location's hours, special
 days and booking rules, and prod's active layout (published and activated
 again only when prod's changed). Progress: PROFILE.devTwinContent."""
 
@@ -34,6 +35,8 @@ MENU_ROUTE = "/locations/{locationId}/menu/{proxy+}"
 ELEMENT_ROUTE = "/locations/{locationId}/layout-elements/{proxy+}"
 IMAGE_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "avif": "image/avif"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+SERVING_MAX = 6                      # periods per dish or category (application shared/menu.py)
 
 
 def _save(tenant_id: str, state: dict) -> None:
@@ -137,12 +140,17 @@ class ContentCopy(Seeder):
 
     # -- menu -------------------------------------------------------------
     def copy_menu(self) -> str | None:
-        menu = prod_public(self.prod_path("/menu"))
+        # Every active dish: without the parameter, dishes outside their hours are
+        # left out and the copy would remove them from the twin.
+        menu = prod_public(self.prod_path("/menu?includeUnavailable=true"))
         if not menu:
             raise StepFailed("Prod has no public menu yet.")
         prod_items = [i for i in menu.get("items") or [] if i.get("name")]
         prod_cats = menu.get("categories") or []
         prod_cat_name = {c["categoryId"]: c["name"] for c in prod_cats}
+        prod_cat_hours = {c["categoryId"]: c.get("availability") for c in prod_cats}
+        too_varied: list[str] = []          # hours that don't fit in SERVING_MAX periods
+        extras = {c["name"]: _category_extras(c, too_varied) for c in prod_cats}
         names = [c["name"] for c in prod_cats]
         _, cats = self.call("get-menu", "GET", self.loc_path("/menu/categories"), MENU_ROUTE)
         twin_cats = list(cats.get("categories") or [])
@@ -160,8 +168,15 @@ class ContentCopy(Seeder):
             want.update(name=item["name"], active=True, alcohol=bool(item.get("alcohol")),
                         category=cat_id.get(prod_cat_name.get(item.get("category"), ""), next(iter(cat_id.values()))),
                         imageKey=self._photo(item.get("imageKey")))
+            if "availability" in item:       # a prod API without it leaves the twin's hours alone
+                hours = item["availability"]
+                # Public hours are the effective ones: equal to the category's = no own serving.
+                own = None if hours == prod_cat_hours.get(item.get("category")) else hours
+                _set_serving(want, own, item["name"], too_varied)
             mine = twin_items.get(item["name"])
             if not mine:
+                if want.get("serving") is None:
+                    want.pop("serving", None)
                 self.call("manage-menu", "POST", self.loc_path("/menu/items"), MENU_ROUTE, want)
                 added += 1
                 continue
@@ -174,17 +189,25 @@ class ContentCopy(Seeder):
             if name not in prod_names:
                 self.call("manage-menu", "DELETE", self.loc_path(f"/menu/items/{mine['menuItemId']}"), MENU_ROUTE)
                 removed += 1
-        ordered = [{"categoryId": cat_id[n], "name": n} for n in names if n in cat_id]
-        if ordered and [c["name"] for c in cats.get("categories") or []] != names:
+        current = {c["name"]: c for c in cats.get("categories") or []}
+        ordered = [{**current[n], **extras[n]} for n in names if n in current]
+        reorder = list(current) != names
+        retext = any(_plain(current[n].get(k)) != _plain(v) for n in names if n in current
+                     for k, v in extras[n].items())
+        if ordered and (reorder or retext):
             self._put_categories(ordered, cats)
-            notes.append("category order")
+            notes += [w for w, on in (("category order", reorder), ("category text and hours", retext)) if on]
         counts = [f"{n} {w}" for n, w in ((added, "added"), (changed, "changed"), (removed, "removed")) if n]
         if counts:
             notes.insert(0, "dishes " + ", ".join(counts))
+        if too_varied:
+            notes.append("hours too varied to copy, set them on the twin: " + ", ".join(too_varied))
         return "; ".join(notes) or None
 
     def _put_categories(self, entries: list[dict], current: dict) -> dict:
-        body = {"categories": [{k: c[k] for k in ("categoryId", "name") if k in c} for c in entries],
+        # A description or serving left out is kept by manage-menu; null clears it.
+        keys = ("categoryId", "name", "course", "description", "serving")
+        body = {"categories": [{k: c[k] for k in keys if k in c} for c in entries],
                 "version": current.get("version", 0)}
         status, out = self.call("manage-menu", "PUT", self.loc_path("/menu/categories"), MENU_ROUTE, body,
                                 ok=(200, 409))
@@ -278,6 +301,33 @@ class ContentCopy(Seeder):
             raise StepFailed(f"Prod's layout was published (version {version}) but not activated: {out.get('code')}")
         self.state["layoutHash"] = digest
         return f"{len(elements)} elements; {note}"
+
+
+def _category_extras(category: dict, too_varied: list[str]) -> dict:
+    """The text and hours to write on the twin's category; only what prod sends."""
+    out: dict = {}
+    if "description" in category:
+        out["description"] = category["description"]
+    if "availability" in category:
+        _set_serving(out, category["availability"], category["name"], too_varied)
+    return out
+
+
+def _set_serving(want: dict, availability: dict | None, name: str, too_varied: list[str]) -> None:
+    """Public availability (BusinessHours, null = always) back to ``serving``
+    periods: weekdays (1 = Monday) with an identical interval share one. Hours
+    that don't fit leave ``serving`` out, so the twin's stay."""
+    if availability is None:
+        want["serving"] = None
+        return
+    days: dict = {}
+    for number, day in enumerate(WEEKDAYS, 1):
+        for interval in availability.get(day) or []:
+            days.setdefault((interval["opensAt"], interval["closesAt"]), []).append(number)
+    if not 0 < len(days) <= SERVING_MAX:
+        too_varied.append(name)
+        return
+    want["serving"] = [{"days": d, "from": start, "to": end} for (start, end), d in days.items()]
 
 
 def _plain(value):

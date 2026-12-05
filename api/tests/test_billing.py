@@ -688,10 +688,13 @@ def _legacy(aws, tenant_id, **fields):
                            UpdateExpression="REMOVE billing.#c, billing.paidThrough", ExpressionAttributeNames={"#c": "cycle"})
 
 
-def test_switch_closing_invoice_has_no_gap_and_no_overlap(finance, stripe, aws, tenant):
+def test_switch_closing_invoice_has_no_gap_and_no_overlap(finance, stripe, aws, tenant, monkeypatch):
     from datetime import date
+    from app import billing
     from app.billing import run_invoicing
     from app.handler import handler
+    # the handler's dry run uses the clock: freeze it in November
+    monkeypatch.setattr(billing, "_today", lambda: date(2026, 11, 14))
     _activate(aws, tenant)
     _start(tenant, startDate="2026-08-01")
     _legacy(aws, tenant, lastInvoicedPeriodEnd="2026-10-24",

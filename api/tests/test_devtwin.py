@@ -82,8 +82,13 @@ class FakeAdmin:
                 return 200, item
             if path.endswith("/categories"):
                 assert body["version"] == self.categories["version"]
-                cats = [{"categoryId": c.get("categoryId") or f"c{i}", "name": c["name"]}
-                        for i, c in enumerate(body["categories"])]
+                old = {c["categoryId"]: c for c in self.categories["categories"]}
+                cats = []
+                for i, c in enumerate(body["categories"]):       # text and hours: absent keeps, null clears
+                    cid = c.get("categoryId") or f"c{i}"
+                    row = {**old.get(cid, {}), **c, "categoryId": cid}
+                    cats.append({k: v for k, v in row.items()
+                                 if v is not None and (k != "course" or "course" in c)})
                 self.categories = {"categories": cats, "version": body["version"] + 1}
                 return 200, self.categories
             assert body["category"] in {c["categoryId"] for c in self.categories["categories"]}
@@ -555,6 +560,8 @@ PROD_MENU = {"categories": [{"categoryId": "pc1", "name": "Pizza"}, {"categoryId
                   "alcohol": False, "allergens": ["gluten", "milk"], "options": []},
                  {"menuItemId": "pm2", "name": "Äppelmust", "description": "Från Skåne.", "price": 49,
                   "category": "pc2", "imageKey": None, "alcohol": False, "allergens": [], "options": []}]}
+MENU_PATH = f"/locations/{PROD_LOC}/menu?includeUnavailable=true"
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 PROD_LAYOUT = {"floors": [{"floorId": "p-floor", "name": "Matsal", "level": 0}], "elements": [
     {"elementId": "p-wall", "type": "wall", "floorId": "p-floor", "x": 0, "y": 0, "z": -5, "width": 12, "height": 1.8,
      "depth": 0.2, "rotationY": 0},
@@ -569,7 +576,7 @@ def prod(twin, monkeypatch):
     from app import devtwin_content
     monkeypatch.setenv("DEV_TWIN_PROD_API_URL", "https://prod.example")
     monkeypatch.setenv("DEV_TWIN_PROD_IMAGE_URL", "https://images.prod.example")
-    answers = {"/site-config?host=pizzeria-roma.booqy.se": PROD_SITE, f"/locations/{PROD_LOC}/menu": PROD_MENU,
+    answers = {"/site-config?host=pizzeria-roma.booqy.se": PROD_SITE, MENU_PATH: PROD_MENU,
                f"/locations/{PROD_LOC}/layout/active": PROD_LAYOUT}
     reads, transfers = [], []
     fake = lambda path, **_: reads.append(path) or json.loads(json.dumps(answers.get(path)))   # noqa: E731
@@ -631,10 +638,78 @@ def test_copying_again_changes_nothing_until_prod_changes(twin, prod, tenant):
     writes, uploads, versions = len(twin.calls), twin.uploads, len(twin.versions)
     assert _copy(tenant)["status"] == "ready"
     assert twin.calls[writes:] == [] and twin.uploads == uploads and len(twin.versions) == versions
-    prod["answers"][f"/locations/{PROD_LOC}/menu"]["items"][1]["price"] = 55
+    prod["answers"][MENU_PATH]["items"][1]["price"] = 55
     _copy(tenant)
     assert [c for c in twin.calls[writes:] if c[0] == "manage-menu"] and twin.uploads == uploads
     assert next(i for i in twin.items if i["name"] == "Äppelmust")["price"] == 55
+
+
+def _week(**days):
+    return {d: [{"opensAt": a, "closesAt": b} for a, b in days.get(d, [])] for d in WEEKDAYS}
+
+
+def _with_hours(prod):
+    """PROD_MENU as a prod API with category text and availability sends it."""
+    menu = prod["answers"][MENU_PATH] = json.loads(json.dumps(PROD_MENU))
+    lunch = _week(monday=[("11:00", "14:30")], tuesday=[("11:00", "14:30")],
+                  friday=[("11:00", "14:30"), ("22:00", "02:00")])
+    pizza, drinks = menu["categories"]
+    pizza.update(description="Dryck ingår", availability=lunch)
+    drinks.update(description=None, availability=None)
+    marg, must = menu["items"]
+    marg.update(availability=lunch, availableNow=False)                          # the category's hours
+    must.update(availability=_week(saturday=[("12:00", "00:00")]), availableNow=False)   # its own
+    return menu
+
+
+LUNCH_SERVING = [{"days": [1, 2, 5], "from": "11:00", "to": "14:30"}, {"days": [5], "from": "22:00", "to": "02:00"}]
+
+
+def test_category_text_and_serving_hours_are_copied(twin, prod, tenant):
+    _seed(tenant)
+    menu = _with_hours(prod)
+    assert _copy(tenant) == {"status": "ready", "failed": []}
+    assert MENU_PATH in prod["reads"]
+    cats = {c["name"]: c for c in twin.categories["categories"]}
+    assert cats["Pizza"]["description"] == "Dryck ingår" and cats["Pizza"]["serving"] == LUNCH_SERVING
+    assert "description" not in cats["Drycker"] and "serving" not in cats["Drycker"]
+    items = {i["name"]: i for i in twin.items}
+    assert "serving" not in items["Margherita"]                  # follows its category
+    assert items["Äppelmust"]["serving"] == [{"days": [6], "from": "12:00", "to": "00:00"}]
+    # unchanged prod: nothing written
+    writes = len(twin.calls)
+    assert _copy(tenant)["status"] == "ready" and twin.calls[writes:] == []
+    # cleared in prod: cleared on the twin
+    menu["categories"][0].update(description=None, availability=None)
+    for item in menu["items"]:
+        item["availability"] = None
+    assert _copy(tenant)["status"] == "ready"
+    pizza = twin.categories["categories"][0]
+    assert "description" not in pizza and "serving" not in pizza
+    assert next(i for i in twin.items if i["name"] == "Äppelmust")["serving"] is None
+    assert "category text and hours" in _profile(tenant)["devTwinContent"]["steps"]["menu"]["note"]
+
+
+def test_a_prod_api_without_hours_leaves_the_twins_alone(twin, prod, tenant):
+    _seed(tenant)
+    _copy(tenant)
+    pizza = twin.categories["categories"][0]
+    pizza.update(description="Egen text", serving=LUNCH_SERVING)
+    marg = next(i for i in twin.items if i["name"] == "Margherita")
+    marg["serving"] = LUNCH_SERVING
+    writes = len(twin.calls)
+    assert _copy(tenant)["status"] == "ready" and twin.calls[writes:] == []
+    assert twin.categories["categories"][0]["description"] == "Egen text" and marg["serving"] == LUNCH_SERVING
+
+
+def test_hours_that_dont_fit_in_six_periods_are_named_not_copied(twin, prod, tenant):
+    _seed(tenant)
+    menu = _with_hours(prod)
+    menu["items"][1]["availability"] = _week(**{d: [(f"1{n}:00", "23:00")]
+                                               for n, d in enumerate(WEEKDAYS)})
+    assert _copy(tenant)["status"] == "ready"
+    assert "serving" not in next(i for i in twin.items if i["name"] == "Äppelmust")
+    assert "set them on the twin: Äppelmust" in _profile(tenant)["devTwinContent"]["steps"]["menu"]["note"]
 
 
 def test_nothing_is_copied_from_another_prod_customer(twin, prod, tenant):
