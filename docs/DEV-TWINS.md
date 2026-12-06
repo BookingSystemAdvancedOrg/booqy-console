@@ -91,8 +91,21 @@ functions as the twin's owner:
 |---|---|---|
 | source | checks prod's restaurant is this twin's (`twinOf`) | |
 | location | name, address, hours, avvikande dagar, booking length, late guests, max party online, card guarantee and ordering policy | phone number, email, Stripe |
-| menu | categories in prod's order, dishes by name (text, price, allergens, options, alcohol, photo); a dish prod lacks is removed | |
+| menu | categories in prod's order (text under the heading, serving hours), dishes by name (text, price, allergens, options, alcohol, photo, own serving hours); a dish prod lacks is removed | |
 | layout | prod's active layout with the twin's own ids, published and activated (again only when prod's changed) | bookings |
+
+A "Stängt vissa tider" day is public as `hours` (the remaining open times)
+with `closedIntervals`: the twin gets it as `closed_hours` with the closed
+periods. A day with nothing left open is public as `closed` and stays closed.
+
+The menu is read with `?includeUnavailable=true`, so dishes outside their
+serving hours are copied too. The public `availability` is the effective
+hours: it is turned back into serving periods (weekdays with the same
+interval share one), and a dish whose hours equal its category's gets none
+of its own. Hours needing more than 6 periods are named in the step's note
+and the twin's stay. A prod API without these fields changes no text or
+hours on the twin (and, as it leaves out dishes outside their hours, those
+are removed from the twin until the next copy within them).
 
 Photos are downloaded from prod's CDN and uploaded through the twin's own
 presigned URL (pre-signed-url), once per photo. Progress is
