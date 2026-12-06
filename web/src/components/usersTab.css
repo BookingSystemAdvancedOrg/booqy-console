@@ -1,14 +1,14 @@
-/* Customer page, Users tab: the list gets the whole width, the invite form sits
-   below it, and beside it only on a truly wide screen. */
+/* Customer page, Users tab: the list gets the whole width. */
 .users-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-items: start; }
-.users-layout > .card, .users-invite, .users-invite > .card { min-width: 0; margin-bottom: 0; }
-@media (min-width: 641px) and (max-width: 1799px) {
-  /* the form below: two fields across */
-  .users-invite form.stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .users-invite form.stack > :not(.field) { grid-column: 1 / -1; }
+.users-layout > .card { min-width: 0; margin-bottom: 0; }
+
+/* Invite dialog: two fields across, the rest full width. */
+@media (min-width: 641px) {
+  .users-invite-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .users-invite-form > :not(.field) { grid-column: 1 / -1; }
 }
-@media (min-width: 1800px) {
-  .users-layout:has(> .users-invite) { grid-template-columns: minmax(0, 1fr) 400px; }
+@media (max-width: 640px) {
+  .users-invite-btn { min-height: 44px; }
 }
 
 /* the day and the number stay on one line */

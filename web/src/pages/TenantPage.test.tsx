@@ -187,7 +187,8 @@ describe("Customer page Users tab: every account", () => {
   it("invites staff with location, phone and the group's permissions", async () => {
     mocks.createUser.mockReset().mockResolvedValue({ user: users[2] });
     await openUsers();
-    const card = screen.getByRole("heading", { name: "Invite a user" }).closest("section")!;
+    await userEvent.click(screen.getByRole("button", { name: "Invite user" }));
+    const card = screen.getByRole("dialog");
     const inputs = card.querySelectorAll<HTMLInputElement>("input.input");
     await userEvent.type(inputs[0], "Sam");
     await userEvent.type(inputs[1], "sam@roma.se");

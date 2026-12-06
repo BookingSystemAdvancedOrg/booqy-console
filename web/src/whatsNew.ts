@@ -87,6 +87,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 75, text: "Flat buttons" },
   { n: 76, text: "Customer Booqy access" },
   { n: 77, text: "Users and emails" },
+  { n: 78, text: "Invite user button" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;

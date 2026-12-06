@@ -88,6 +88,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
   const row = useAction();
   const [editing, setEditing] = useState<TenantUser | null>(null);
   const [removing, setRemoving] = useState<TenantUser | null>(null);
+  const [inviting, setInviting] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const locked = tenant.status === "offboarding" || tenant.status === "offboarded";
   const users = list.data?.users;
@@ -103,7 +104,9 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
 
   return (
     <div className="users-layout">
-      <Card title="Sign-in accounts" info="Owners have every area of the admin app. Staff work at one location and open the areas ticked for them. The restaurant's owners can also manage staff in the admin app (Personal).">
+      <Card title="Sign-in accounts"
+            actions={!locked && <button type="button" className="btn btn--primary users-invite-btn" onClick={() => { setDone(null); setInviting(true); }}>Invite user</button>}
+            info="Owners have every area of the admin app. Staff work at one location and open the areas ticked for them. The restaurant's owners can also manage staff in the admin app (Personal).">
         <ErrorNotice error={list.error} onRetry={() => void retry()} />
         <ErrorNotice error={row.error} />
         {done && <Notice kind="ok">{done}</Notice>}
@@ -173,7 +176,10 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
         </div>
         )}
       </Card>
-      {!locked && <div className="users-invite"><InviteCard tenant={tenant} locations={locations} access={access} onInvited={(msg) => { setDone(msg); reload(); }} /></div>}
+      {inviting && !locked && (
+        <InviteUser tenant={tenant} locations={locations} access={access} onClose={() => setInviting(false)}
+                    onInvited={(msg) => { setInviting(false); setDone(msg); reload(); }} />
+      )}
       {editing && (
         <EditUser tenant={tenant} user={editing} locations={locations} access={access}
                   lastOwner={editing.role === "owner_user" && (editing.status ?? "active") === "active" && activeOwners <= 1}
@@ -216,9 +222,12 @@ function Permissions({ tenant, access, value, onChange, saved }: {
   );
 }
 
-function InviteCard({ tenant, locations, access, onInvited }: {
-  tenant: Tenant; locations: Location[]; access: StaffAccess | null; onInvited: (msg: string) => void;
+function InviteUser({ tenant, locations, access, onClose, onInvited }: {
+  tenant: Tenant; locations: Location[]; access: StaffAccess | null; onClose: () => void; onInvited: (msg: string) => void;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  // The first field (Role) takes focus when the dialog opens.
+  useEffect(() => { formRef.current?.querySelector<HTMLElement>("button[role=combobox], input")?.focus(); }, []);
   const empty = { role: "staff_user" as UserRole, name: "", email: "", phone: "", locationId: locations.length === 1 ? locations[0].locationId : "" };
   const [f, setF] = useState(empty);
   const [areas, setAreas] = useState<string[] | null>(null);
@@ -234,16 +243,12 @@ function InviteCard({ tenant, locations, access, onInvited }: {
       ? { role: f.role, name: f.name.trim(), email: f.email.trim(), phone: f.phone, locationId: f.locationId,
           ...(access && areas ? { access: accessInput(access, areas) } : {}) }
       : { role: f.role, name: f.name.trim(), email: f.email.trim(), ...(f.phone ? { phone: f.phone } : {}) };
-    if (await a.run(() => api.createUser(tenant.tenantId, body))) {
-      onInvited(`Invite sent to ${f.email.trim()}.`);
-      setF(empty);
-      setAreas(null);
-    }
+    if (await a.run(() => api.createUser(tenant.tenantId, body))) onInvited(`Invite sent to ${f.email.trim()}.`);
   };
   const ready = f.name.trim() && f.email.trim() && (!staff || (f.phone && f.locationId));
   return (
-    <Card title="Invite a user">
-      <form noValidate onSubmit={submit} className="stack">
+    <Modal title="Invite user" onClose={onClose}>
+      <form ref={formRef} noValidate onSubmit={submit} className="stack users-invite-form">
         <ErrorNotice error={a.error && !Object.keys(a.fields).length ? a.error : null} />
         <Field label="Role" required error={a.fields.role}>
           <Select value={f.role} onChange={(v) => setF({ ...f, role: v as UserRole })} options={ROLE_OPTIONS} aria-label="Role" />
@@ -266,9 +271,11 @@ function InviteCard({ tenant, locations, access, onInvited }: {
         </>}
         <SaveBar label="Send invite" busy={a.busy} busyLabel="Inviting…" done={a.done} doneLabel="Invite sent"
                  dirty={dirty.dirty} disabled={!ready} failed={!!a.error}
-                 onDiscard={() => { setF(dirty.base.f); setAreas(null); a.setError(null); }} />
+                 onDiscard={() => { setF(dirty.base.f); setAreas(null); a.setError(null); }}>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
+        </SaveBar>
       </form>
-    </Card>
+    </Modal>
   );
 }
 
