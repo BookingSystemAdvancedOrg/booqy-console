@@ -63,6 +63,7 @@ describe("TabBar (phones)", () => {
     expect(at("/outbox")).toEqual(["Inbox"]);
     expect(at("/tenants/new")).toEqual(["New customer"]);
     expect(at("/finance")).toEqual(["Finance"]);
+    expect(at("/costs")).toEqual(["Workspace"]);
     expect(at("/operators")).toEqual(["Workspace"]);
     expect(at("/website")).toEqual(["Workspace"]);
     expect(at("/settings")).toEqual(["Workspace"]);
@@ -82,7 +83,7 @@ describe("TabBar (phones)", () => {
     expect(you).toHaveAttribute("aria-expanded", "true");
     const sheet = screen.getByRole("dialog", { name: "Workspace" });
     const names = [...sheet.querySelectorAll<HTMLElement>("a, button")].map((e) => e.textContent?.trim());
-    expect(names).toEqual(["annaMy profile", "Operators", "Website", "Settings", "Search", "Install app", "Sign out"]);
+    expect(names).toEqual(["annaMy profile", "AWS costs", "Operators", "Website", "Settings", "Search", "Install app", "Sign out"]);
     expect(document.querySelector(".main, .tabbar")?.hasAttribute("inert")).toBe(true);
     fireEvent.click(within(sheet).getByRole("button", { name: "Sign out" }));
     expect(onSignOut).toHaveBeenCalledOnce();

@@ -828,6 +828,37 @@
       }
     },
     {
+      "id": "aws-costs",
+      "route": "/costs",
+      "title": "Monthly AWS cost report",
+      "audience": "all",
+      "keywords": [
+        "visma",
+        "sie file",
+        "bookkeeping",
+        "cost report",
+        "monthly report",
+        "aws invoice",
+        "google drive"
+      ],
+      "answer": "AWS costs shows what last month's AWS bill came to and gives you the files for the bookkeeping: a SIE file for Visma, a PDF and a CSV. The report PDF can also go to Google Drive by itself every month.",
+      "steps": [
+        "Open AWS costs in the menu (on a phone, press your picture first).",
+        "Pick the month. Type the amount on the AWS invoice in kronor if you want the files to match it exactly.",
+        "Press Download for Visma and import the file in Visma, then attach the PDF and the AWS invoice."
+      ],
+      "actions": [
+        {
+          "id": "aws-costs-open",
+          "label": "Open AWS costs",
+          "to": "/costs",
+          "highlight": [
+            "help:nav:/costs"
+          ]
+        }
+      ]
+    },
+    {
       "id": "finance-overview",
       "route": "/finance",
       "title": "Finance overview",

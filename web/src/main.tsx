@@ -38,6 +38,7 @@ import { SkelCard, SkelKpis, SkelPage, SkelShell } from "./components/Skeleton";
 import { HelpChat } from "./features/help/HelpChat";
 import { TabBar } from "./components/TabBar";
 import { badgeText, useUnseenNotices } from "./notices";
+import { CostReportPopup } from "./components/CostReportPopup";
 import { helpChatEnabled, openHelpChat } from "./features/help/chatState";
 
 // Each page loads when it is opened, so the first load only fetches the shell
@@ -49,6 +50,7 @@ const pages = {
   operators: () => import("./pages/OperatorsPage"),
   mail: () => import("./pages/MailPage"),
   finance: () => import("./pages/FinancePage"),
+  costs: () => import("./pages/CostsPage"),
   website: () => import("./pages/WebsitePage"),
   reports: () => import("./pages/ReportsPage"),
   notifications: () => import("./pages/NotificationsPage"),
@@ -61,6 +63,7 @@ const TenantPage = lazy(pages.tenant);
 const OperatorsPage = lazy(pages.operators);
 const MailPage = lazy(pages.mail);
 const FinancePage = lazy(pages.finance);
+const CostsPage = lazy(pages.costs);
 const WebsitePage = lazy(pages.website);
 const ReportsPage = lazy(pages.reports);
 const NotificationsPage = lazy(pages.notifications);
@@ -119,6 +122,7 @@ const NAV: { label: string; items: NavItem[] }[] = [
   ] },
   { label: "Numbers", items: [
     { to: "/finance", label: "Finance", icon: "chart" },
+    { to: "/costs", label: "AWS costs", icon: "receipt" },
     { to: "/website", label: "Website", icon: "globe" },
   ] },
 ];
@@ -283,6 +287,8 @@ function Shell() {
       />
       <ConsolePalette onSignOut={() => setConfirmSignOut(true)} />
       <HelpChat />
+      {/* From the 1st: last month's AWS cost report, first thing (only once signed in). */}
+      <CostReportPopup />
       {confirmSignOut && (
         <Modal title="Sign out?" onClose={() => setConfirmSignOut(false)}>
           <div className="stack">
@@ -305,6 +311,7 @@ function Shell() {
           <Route path="/operators" element={<OperatorsPage me={user.username} />} />
           <Route path="/mail" element={<MailPage />} />
           <Route path="/finance" element={<FinancePage />} />
+          <Route path="/costs" element={<CostsPage />} />
           <Route path="/website" element={<WebsitePage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />

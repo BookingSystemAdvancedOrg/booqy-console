@@ -6,7 +6,7 @@ their locations, owners, plan, Stripe connected account and domains.
 
 ```
 booqy-console/
-├── web/   React + Vite + TypeScript SPA (S3 + CloudFront, ops.<platform domain>)
+├── web/   React + Vite + TypeScript SPA (S3 + CloudFront, admin.<platform domain>)
 └── api/   platform-tenants Lambda (Python 3.13, container image) - every /platform/* route
 ```
 
@@ -129,6 +129,11 @@ not start is tried again daily - `api/src/app/billing.py`.
 | `POST /platform/finance/rebuild` | `{from, to}`: recompute a range (invokes finance-rollup, max 92 days) |
 | `POST /platform/finance/stripe-sync` | re-read every customer's invoices from Stripe into the ledger |
 | `GET /platform/outbox[?after=<id>]`, `GET /platform/outbox/{messageId}` | dev mail outbox: what the platform would have emailed (and a copy of each SMS), newest first; `{"enabled": false}` when off (always in production) |
+| `GET /platform/cost-report[?month=YYYY-MM]` | AWS costs: this environment's own AWS bill for a finished calendar month (Stockholm; default the previous one): `{environment, month, months, days, daysLoaded, state: ready\|preliminary\|waiting, usd: {costs, credits, vat, total}, rate: {usdSek, date}\|null, sek: {total, vat, net}\|null, services: [{name, usd}], popup}` (amounts are strings with 2 decimals) |
+| `POST /platform/cost-report/seen` | `{month, state}`: this operator has seen the pop-up; `state` is the one the pop-up showed (not the one at the time of the POST), so seen while "waiting" pops up once more when downloadable |
+| `GET /platform/cost-report/file?month&format=sie\|pdf\|csv[&totalSek]` | `{filename, contentType, base64, warning?}`; `totalSek` = the SEK total on the AWS invoice, replaces the estimate. 409 `report_not_ready`; SIE only: `nothing_to_book`, `no_rate` |
+| `GET /platform/cost-report/drive` | `{state: not_configured\|disconnected\|connected, lastUpload: {month, at, url, state}\|null, error: {code, message}\|null}` |
+| `POST /platform/cost-report/drive/connect`, `.../callback`, `.../disconnect`, `.../upload` | `{url}` of Google's consent page / `{code, state}` from the redirect to `/costs` / forget the token / `{month}`: Send now. The last three answer as the GET. 409 `drive_not_configured`, `drive_not_connected`, `drive_busy`, `report_not_ready`; 400 `drive_state_invalid`, `drive_permission_missing`; 502 `drive_access_lost`, `drive_client_invalid`, `drive_api_disabled`, `drive_storage_full`, `drive_unreachable`, `drive_failed` |
 
 Errors: `{"error": "<code>", "message": "...", "fields": {"field": "message"}}`.
 
@@ -156,6 +161,49 @@ months and then the plan and price after it) and the number of locations. The
 **Billing** tab starts, cancels and converts the agreement, shows the free
 period and the next invoice as it builds up, invoices pending periods,
 creates card links and lists the invoices.
+
+## AWS costs
+
+The monthly AWS cost report, for the bookkeeping in Visma
+(`api/src/app/cost_report.py`). Each console shows its own account's costs,
+from the `PLATFORM / COST#<day>` rows `finance-rollup` writes. A month is
+**waiting** until every day has a row, **preliminary** while the 1st (AWS
+books the tax there) or the last day was pulled before the 4th of the next
+month, then **ready**. Files: SIE 4 for Visma (one voucher dated the last day
+of the month: 6540 / 2641 / 2440, or with no tax from AWS the reverse charge
+6540 / 2440 and 2645 / 2614), a one-page PDF underlag and a CSV. SEK is an
+estimate at the Riksbank rate unless the AWS invoice total is typed in. The
+AWS invoice itself is the legal receipt: attach it in Visma.
+
+### Google Drive
+
+Every month the PDF goes to `Booqy cost reports/<YYYY>/<MM>/cost_report_AWS_<prod\|dev>.pdf`
+(`<MM>` = the month it covers) by itself (`api/src/app/drive.py`): EventBridge
+Scheduler runs `{"financeTask": "costReportUpload"}` daily; it uploads the
+previous month once it is downloadable, replaces the same file when a
+preliminary report is ready, catches up to three earlier months missed since
+Drive was connected, and emails the operators at most once a month when it
+fails. The scheduled PDF carries the SEK estimate.
+
+One-time setup:
+
+1. In one Google Cloud project: enable the **Google Drive API**.
+2. Consent screen: the only scope is `https://www.googleapis.com/auth/drive.file`
+   (Booqy sees only the files it created). **Internal** for a Google Workspace
+   account; if External, **publish** it, because refresh tokens of an app in
+   "Testing" expire after 7 days.
+3. Create **one** OAuth client, type *Web application*, with both consoles as
+   authorised redirect URIs: `https://admin.booqy.se/costs` (prod) and
+   `https://admin.dev.booqy.se/costs` (dev).
+   Prod and dev must share the project and be connected with the same Google
+   account, otherwise they can't see each other's folders and make two.
+4. Put `{"client_id": "...", "client_secret": "..."}` into each environment's
+   Drive secret in Secrets Manager (infrastructure repo, `docs/FINANCE.md`).
+5. In each console: **AWS costs**, **Connect Google Drive**.
+
+Disconnect forgets the token in that environment only; it is not revoked at
+Google (that would cut off the other environment too). To remove Booqy
+entirely, remove its access in the Google account.
 
 ## Local development
 

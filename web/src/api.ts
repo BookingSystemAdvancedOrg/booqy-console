@@ -3,6 +3,7 @@ import { withBusy } from "./busy";
 import { isQuiet, notifySaved } from "./live";
 import type { WebsiteOverview } from "./website";
 import type { HelpAnswer } from "./features/help/kb";
+import type { CostFile, CostFileFormat, CostReport, CostState, DriveStatus } from "./costReport";
 import type {
   BooqyAccessView, BooqyLogRow, BooqyOpened,
   DevTwin,
@@ -294,6 +295,23 @@ export const api = {
   financeStripeSync: () =>
     request<{ sync: { tenants: number; subscriptions: number; invoices: number; booked: number; errors: string[] } }>(
       "POST", "/platform/finance/stripe-sync", {}),
+
+  // AWS costs: the monthly report, its files and the copy to Google Drive (costReport.ts)
+  costReport: (month?: string) =>
+    request<CostReport>("GET", `/platform/cost-report${month ? `?month=${encodeURIComponent(month)}` : ""}`),
+  /** `state` is the one the pop-up showed: seeing "being prepared" does not silence the finished report. */
+  costReportSeen: (month: string, state: CostState) => request<unknown>("POST", "/platform/cost-report/seen", { month, state }),
+  costReportFile: (month: string, format: CostFileFormat, totalSek?: string) => {
+    const q = new URLSearchParams({ month, format });
+    if (totalSek) q.set("totalSek", totalSek);
+    return request<CostFile>("GET", `/platform/cost-report/file?${q}`);
+  },
+  costDrive: () => request<DriveStatus>("GET", "/platform/cost-report/drive"),
+  costDriveConnect: () => request<{ url: string }>("POST", "/platform/cost-report/drive/connect", {}),
+  costDriveCallback: (body: { code: string; state: string }) =>
+    request<DriveStatus>("POST", "/platform/cost-report/drive/callback", body),
+  costDriveDisconnect: () => request<DriveStatus>("POST", "/platform/cost-report/drive/disconnect", {}),
+  costDriveUpload: (month: string) => request<DriveStatus>("POST", "/platform/cost-report/drive/upload", { month }),
 
   operators: () => request<OperatorList>("GET", "/platform/operators")
     .then((r) => ({ operators: r.operators, canChangeEmail: r.canChangeEmail === true })),

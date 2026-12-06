@@ -1,0 +1,479 @@
+"""The monthly cost report PDF in the company's Google Drive:
+
+    Booqy cost reports / <YYYY> / <MM> / cost_report_AWS_<environment>.pdf
+
+<YYYY>/<MM> is the month the report covers. Prod and dev write their own file
+into the same folders, so both must use the same Google Cloud project (with
+the drive.file scope an app only sees what it created itself) and the same
+Google account.
+
+OAuth 2.0 web client, scope drive.file only, offline access, PKCE. The secret
+COST_REPORT_DRIVE_SECRET_ARN holds {client_id, client_secret} (filled in by
+the owner) and refresh_token (written here on connect). Neither is ever
+logged or returned. The redirect URI is PLATFORM_ADMIN_APP_URL (the console's
+own address, https://admin.<platform domain>) + "/costs".
+
+Rows in the finance table (item level only):
+    COSTREPORT / OAUTH#<sub>     the operator's pending sign-in: hash of the
+                                 state (single use, 10 minutes), PKCE verifier
+    COSTREPORT / DRIVE           connectedSince, folders (ids), lastUpload,
+                                 error, alertedMonth, busyUntil
+    COSTREPORT / UPLOAD#<month>  fileId, url, state, at
+
+EventBridge Scheduler runs {"financeTask": "costReportUpload"} daily: the
+previous month, and the three before it back to the month before Drive was
+first connected, as soon as they are downloadable, and once more when a
+preliminary one is ready. The same file is replaced, never duplicated. A
+failure emails the operators (ALERT_TOPIC_ARN) once per calendar month and
+shows on the console's card.
+
+Routes:
+    GET  /platform/cost-report/drive
+    POST /platform/cost-report/drive/connect     -> {url}
+    POST /platform/cost-report/drive/callback    {code, state}
+    POST /platform/cost-report/drive/disconnect
+    POST /platform/cost-report/drive/upload      {month}
+"""
+
+import base64
+import hashlib
+import json
+import secrets
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from botocore.exceptions import BotoCoreError, ClientError
+
+from . import cost_report as reports
+from .core import ApiError, client, env, from_ddb, log, now_iso, to_ddb, to_ddb_value
+
+SCOPE = "https://www.googleapis.com/auth/drive.file"
+AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+FILES_URL = "https://www.googleapis.com/drive/v3/files"
+UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
+FOLDER_TYPE = "application/vnd.google-apps.folder"
+ROOT_FOLDER = "Booqy cost reports"
+STATE_SECONDS = 600
+BUSY_SECONDS = 330              # outlives the function's 300 s timeout; released when an upload ends
+LOOKBACK_MONTHS = 3             # earlier than the previous month
+HTTP_TIMEOUT = 8                # API Gateway cuts a request at 29 s
+
+# code -> what happened and who does what
+ERRORS = {
+    "drive_access_lost": "Google no longer lets Booqy in. Press Disconnect, then Connect Google Drive again.",
+    "drive_client_invalid": "Google doesn't accept the client ID or secret. The account owner checks them in "
+                            "AWS Secrets Manager.",
+    "drive_api_disabled": "The Google Drive API is switched off. The account owner enables it in the Google Cloud "
+                          "project, then press Send now.",
+    "drive_storage_full": "Google Drive is full. Free up space in the Google account, then press Send now.",
+    "drive_unreachable": "Google didn't answer. Booqy tries again tomorrow, or press Send now later.",
+    "drive_failed": "Booqy's fault: the upload to Google Drive failed. Booqy tries again tomorrow.",
+}
+
+
+class DriveError(Exception):
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(f"{code} {detail}".strip())
+        self.code, self.detail = code, detail
+
+
+# --- configuration -----------------------------------------------------------------
+
+def _secret_arn() -> str:
+    return env("COST_REPORT_DRIVE_SECRET_ARN", "")
+
+
+def _redirect_uri() -> str:
+    base = env("PLATFORM_ADMIN_APP_URL", "").rstrip("/")
+    return f"{base}/costs" if base else ""
+
+
+def _secret() -> dict | None:
+    """The secret's content, or None while Drive isn't set up (no ARN, no
+    console address, or the owner hasn't filled in the client yet)."""
+    if not _secret_arn() or not _redirect_uri():
+        return None
+    sm = client("secretsmanager")
+    try:
+        raw = sm.get_secret_value(SecretId=_secret_arn()).get("SecretString") or ""
+    except sm.exceptions.ResourceNotFoundException:      # created empty: no value yet
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        log.warning("the Drive secret is not JSON")
+        return None
+    if not isinstance(value, dict) or not value.get("client_id") or not value.get("client_secret"):
+        return None
+    return value
+
+
+def _configured() -> dict:
+    secret = _secret()
+    if secret is None:
+        raise ApiError(409, "drive_not_configured", "Google Drive isn't set up yet. The account owner adds the Google "
+                                                    "client ID and secret in AWS Secrets Manager.")
+    return secret
+
+
+def _save_secret(value: dict) -> None:
+    client("secretsmanager").put_secret_value(SecretId=_secret_arn(), SecretString=json.dumps(value))
+
+
+# --- rows --------------------------------------------------------------------------
+
+def _key(sk: str) -> dict:
+    return {"PK": {"S": reports.PK}, "SK": {"S": sk}}
+
+
+def _get(sk: str) -> dict:
+    return from_ddb(client("dynamodb").get_item(TableName=reports.finance_table(), Key=_key(sk),
+                                                ConsistentRead=True).get("Item")) or {}
+
+
+def _set(sk: str, values: dict, once: dict | None = None, remove: tuple = ()) -> None:
+    """SET values (and `once` only where missing), REMOVE the others."""
+    names, bound, sets = {}, {}, []
+    for i, (name, value) in enumerate([*values.items(), *(once or {}).items()]):
+        names[f"#s{i}"], bound[f":s{i}"] = name, to_ddb_value(value)
+        sets.append(f"#s{i} = :s{i}" if i < len(values) else f"#s{i} = if_not_exists(#s{i}, :s{i})")
+    for i, name in enumerate(remove):
+        names[f"#r{i}"] = name
+    parts = ([f"SET {', '.join(sets)}"] if sets else []) + \
+            ([f"REMOVE {', '.join(f'#r{i}' for i in range(len(remove)))}"] if remove else [])
+    kwargs = {"ExpressionAttributeValues": bound} if bound else {}
+    client("dynamodb").update_item(TableName=reports.finance_table(), Key=_key(sk), UpdateExpression=" ".join(parts),
+                                   ExpressionAttributeNames=names, **kwargs)
+
+
+def _claim(sk: str, update: str, condition: str, values: dict) -> bool:
+    ddb = client("dynamodb")
+    try:
+        ddb.update_item(TableName=reports.finance_table(), Key=_key(sk), UpdateExpression=update,
+                        ConditionExpression=condition,
+                        ExpressionAttributeValues={k: to_ddb_value(v) for k, v in values.items()})
+    except ddb.exceptions.ConditionalCheckFailedException:
+        return False
+    return True
+
+
+# --- Google ------------------------------------------------------------------------
+
+def _http(method: str, url: str, headers: dict, data: bytes | None = None) -> tuple[int, bytes]:
+    req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": "booqy-console", **headers})
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:  # noqa: S310 - fixed https hosts
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except (urllib.error.URLError, OSError) as e:
+        raise DriveError("drive_unreachable", str(e)[:200]) from e
+
+
+def _json(raw: bytes) -> dict:
+    try:
+        value = json.loads(raw or b"{}")
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _token(params: dict) -> dict:
+    status, raw = _http("POST", TOKEN_URL, {"Content-Type": "application/x-www-form-urlencoded"},
+                        urllib.parse.urlencode(params).encode("ascii"))
+    body = _json(raw)
+    if status == 200 and body.get("access_token"):
+        return body
+    reason = str(body.get("error") or status)[:60]       # an OAuth error code, never a token
+    if reason == "invalid_grant":
+        raise DriveError("drive_access_lost", reason)
+    if reason in ("invalid_client", "unauthorized_client"):
+        raise DriveError("drive_client_invalid", reason)
+    raise DriveError("drive_unreachable" if status >= 500 or status == 429 else "drive_failed", reason)
+
+
+def _api_error(status: int, raw: bytes) -> DriveError:
+    error = _json(raw).get("error")
+    error = error if isinstance(error, dict) else {}
+    reasons = {str(e.get("reason")) for e in error.get("errors") or [] if isinstance(e, dict)}
+    detail = f"{status} {' '.join(sorted(reasons))} {str(error.get('message') or '')[:200]}"
+    if status == 401:
+        return DriveError("drive_access_lost", detail)
+    if "storageQuotaExceeded" in reasons:
+        return DriveError("drive_storage_full", detail)
+    if "accessNotConfigured" in reasons:
+        return DriveError("drive_api_disabled", detail)
+    if status >= 500 or status == 429 or reasons & {"rateLimitExceeded", "userRateLimitExceeded"}:
+        return DriveError("drive_unreachable", detail)
+    return DriveError("drive_failed", detail)
+
+
+class Drive:
+    def __init__(self, access_token: str):
+        self._auth = {"Authorization": f"Bearer {access_token}"}
+
+    def _call(self, method: str, url: str, content_type: str | None = None, data: bytes | None = None,
+              missing_ok: bool = False) -> dict | None:
+        headers = {**self._auth, **({"Content-Type": content_type} if content_type else {})}
+        status, raw = _http(method, url, headers, data)
+        if status == 404 and missing_ok:
+            return None
+        if not 200 <= status < 300:
+            raise _api_error(status, raw)
+        return _json(raw)
+
+    def alive(self, file_id: str | None, parent: str | None = None) -> bool:
+        """Still there, not in the bin and (with a parent) not moved away."""
+        if not file_id:
+            return False
+        got = self._call("GET", f"{FILES_URL}/{urllib.parse.quote(file_id, safe='')}?fields=id,trashed,parents",
+                         missing_ok=True)
+        return bool(got) and not got.get("trashed") and (parent is None or parent in (got.get("parents") or []))
+
+    def find(self, name: str, parent: str | None, folder: bool) -> str | None:
+        """The oldest one of that name the app can see, so both environments agree on it."""
+        quoted = name.replace("\\", "\\\\").replace("'", "\\'")
+        query = f"name = '{quoted}' and trashed = false and mimeType {'=' if folder else '!='} '{FOLDER_TYPE}'"
+        if parent:
+            query += f" and '{parent}' in parents"
+        got = self._call("GET", f"{FILES_URL}?" + urllib.parse.urlencode(
+            {"q": query, "orderBy": "createdTime", "pageSize": 1, "fields": "files(id)"}))
+        files = got.get("files") or []
+        return files[0]["id"] if files else None
+
+    def folder(self, name: str, parent: str | None, known: str | None) -> str:
+        # The top folder may be moved anywhere; year and month stay inside it.
+        if self.alive(known, parent):
+            return known
+        found = self.find(name, parent, folder=True)
+        if found:
+            return found
+        metadata = {"name": name, "mimeType": FOLDER_TYPE, **({"parents": [parent]} if parent else {})}
+        return self._call("POST", f"{FILES_URL}?fields=id", "application/json",
+                          json.dumps(metadata).encode("utf-8"))["id"]
+
+    def put_pdf(self, name: str, parent: str, known: str | None, content: bytes) -> dict:
+        """Replaces the file's content, or creates it: {id, webViewLink}."""
+        file_id = known if self.alive(known, parent) else self.find(name, parent, folder=False)
+        if file_id:
+            return self._call("PATCH", f"{UPLOAD_URL}/{urllib.parse.quote(file_id, safe='')}"
+                                       "?uploadType=media&fields=id,webViewLink", "application/pdf", content)
+        boundary = f"booqy-{secrets.token_hex(16)}"
+        metadata = json.dumps({"name": name, "parents": [parent], "mimeType": "application/pdf"})
+        body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}\r\n"
+                f"--{boundary}\r\nContent-Type: application/pdf\r\n\r\n").encode("utf-8")
+        body += content + f"\r\n--{boundary}--\r\n".encode("ascii")
+        return self._call("POST", f"{UPLOAD_URL}?uploadType=multipart&fields=id,webViewLink",
+                          f"multipart/related; boundary={boundary}", body)
+
+
+def _send(secret: dict, report) -> None:
+    """Uploads (or replaces) the report's PDF and remembers where."""
+    token = _token({"grant_type": "refresh_token", "refresh_token": secret["refresh_token"],
+                    "client_id": secret["client_id"], "client_secret": secret["client_secret"]})
+    drive = Drive(token["access_token"])
+    year, number = report.month[:4], report.month[5:7]
+    folders = dict(_get("DRIVE").get("folders") or {})
+    root = folders["root"] = drive.folder(ROOT_FOLDER, None, folders.get("root"))
+    in_year = folders[year] = drive.folder(year, root, folders.get(year))
+    in_month = folders[report.month] = drive.folder(number, in_year, folders.get(report.month))
+    _set("DRIVE", {"folders": folders})
+    content, _odd = reports.pdf_bytes(report, reports.sek_of(report))
+    sk = f"UPLOAD#{report.month}"
+    file = drive.put_pdf(f"cost_report_AWS_{reports.environment()}.pdf", in_month, _get(sk).get("fileId"), content)
+    upload = {"month": report.month, "at": now_iso(), "state": report.state,
+              "url": file.get("webViewLink") or f"https://drive.google.com/file/d/{file['id']}/view"}
+    _set(sk, {**upload, "fileId": file["id"]})
+    _set("DRIVE", {"lastUpload": upload}, remove=("error",))
+
+
+def _record_error(error: DriveError) -> None:
+    log.warning("Google Drive upload failed: %s %s", error.code, error.detail)
+    _set("DRIVE", {"error": {"code": error.code, "at": now_iso()}})
+
+
+class _Busy:
+    """One upload at a time, so two never create the same folder or file."""
+
+    def __enter__(self) -> bool:
+        now = int(time.time())
+        self.held = _claim("DRIVE", "SET busyUntil = :until", "attribute_not_exists(busyUntil) OR busyUntil < :now",
+                           {":until": now + BUSY_SECONDS, ":now": now})
+        return self.held
+
+    def __exit__(self, *exc) -> None:
+        if self.held:
+            _set("DRIVE", {}, remove=("busyUntil",))
+
+
+# --- the daily task ------------------------------------------------------------------
+
+def _due_months(connected_since: str) -> list[str]:
+    """Oldest first: the previous month and up to three before it, none older
+    than the report that was current when Drive was first connected."""
+    previous = reports.previous_month()
+    floor = reports.shift(connected_since[:7], -1)
+    months = [reports.shift(previous, -back) for back in range(LOOKBACK_MONTHS, 0, -1)]
+    return [m for m in months if m >= floor] + [previous]
+
+
+def _alert(error: DriveError, month: str) -> None:
+    """At most one email to the operators per calendar month."""
+    topic = env("ALERT_TOPIC_ARN", "")
+    this_month = reports.today().isoformat()[:7]
+    if not topic or not _claim("DRIVE", "SET alertedMonth = :m",
+                               "attribute_not_exists(alertedMonth) OR alertedMonth <> :m", {":m": this_month}):
+        return
+    environment = reports.environment()
+    try:
+        client("sns").publish(
+            TopicArn=topic,
+            Subject=f"[{environment}] Booqy: AWS cost report not saved to Google Drive"[:100],
+            Message="\n".join([f"The AWS cost report for {month} ({environment}) did not reach Google Drive.", "",
+                               ERRORS[error.code], "",
+                               f"Booqy Console: {_redirect_uri()}",
+                               "Booqy tries again every day. This email comes at most once a month."]))
+    except (ClientError, BotoCoreError):
+        log.warning("Drive failure email not sent", exc_info=True)
+        _set("DRIVE", {}, remove=("alertedMonth",))
+
+
+def upload_task(event: dict) -> dict:
+    secret = _secret()
+    if secret is None:
+        return {"status": "not_configured"}
+    if not secret.get("refresh_token"):
+        return {"status": "disconnected"}
+    uploaded, failed, month = [], None, reports.previous_month()  # month: the one being worked on
+    with _Busy() as free:
+        if not free:
+            return {"status": "busy"}
+        try:
+            for month in _due_months(_get("DRIVE").get("connectedSince") or reports.today().isoformat()):
+                report = reports.load(month)
+                done = _get(f"UPLOAD#{month}").get("state")
+                if report.state == "waiting" or done in ("ready", report.state):
+                    continue
+                _send(secret, report)
+                uploaded.append(month)
+        except DriveError as e:
+            failed = e
+        except (KeyError, TypeError) as e:                   # an answer from Google without what it must hold
+            failed = DriveError("drive_failed", repr(e)[:200])
+        if failed:
+            _record_error(failed)
+            _alert(failed, month)
+            return {"status": "failed", "error": failed.code, "uploaded": uploaded}
+    return {"status": "done", "uploaded": uploaded}
+
+
+# --- routes ------------------------------------------------------------------------
+
+def status() -> dict:
+    secret = _secret()
+    if secret is None:
+        return {"state": "not_configured", "lastUpload": None, "error": None}
+    row = _get("DRIVE")
+    connected = bool(secret.get("refresh_token"))
+    last = row.get("lastUpload")
+    error = row.get("error") if connected else None
+    return {
+        "state": "connected" if connected else "disconnected",
+        "lastUpload": {k: last.get(k) for k in ("month", "at", "url", "state")} if last else None,
+        "error": {"code": error["code"], "message": ERRORS.get(error["code"], ERRORS["drive_failed"])}
+        if error else None,
+    }
+
+
+def get_status(req):
+    return 200, status()
+
+
+def connect(req):
+    sub = reports.operator_sub(req)
+    secret = _configured()
+    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
+    client("dynamodb").put_item(TableName=reports.finance_table(), Item=to_ddb({
+        "PK": reports.PK, "SK": f"OAUTH#{sub}", "stateHash": hashlib.sha256(state.encode()).hexdigest(),
+        "verifier": verifier, "expiresAt": int(time.time()) + STATE_SECONDS}))
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode("ascii")
+    return 200, {"url": f"{AUTH_URL}?" + urllib.parse.urlencode({
+        "client_id": secret["client_id"], "redirect_uri": _redirect_uri(), "response_type": "code", "scope": SCOPE,
+        "access_type": "offline", "prompt": "consent", "state": state, "code_challenge": challenge,
+        "code_challenge_method": "S256"})}
+
+
+def callback(req):
+    sub = reports.operator_sub(req)
+    secret = _configured()
+    code, state = (req.body or {}).get("code"), (req.body or {}).get("state")
+    expired = ApiError(400, "drive_state_invalid", "That Google sign-in is too old or was already used. "
+                                                   "Press Connect Google Drive again.")
+    if not isinstance(code, str) or not isinstance(state, str) or not 0 < len(code) <= 2048 or len(state) > 200:
+        raise expired
+    pending = _get(f"OAUTH#{sub}")
+    if not _claim(f"OAUTH#{sub}", "REMOVE stateHash", "stateHash = :h AND expiresAt > :now",
+                  {":h": hashlib.sha256(state.encode()).hexdigest(), ":now": int(time.time())}):
+        raise expired
+    try:
+        token = _token({"grant_type": "authorization_code", "code": code, "code_verifier": pending["verifier"],
+                        "client_id": secret["client_id"], "client_secret": secret["client_secret"],
+                        "redirect_uri": _redirect_uri()})
+    except DriveError as e:
+        log.warning("Google Drive connect failed: %s %s", e.code, e.detail)
+        if e.code == "drive_access_lost":       # here invalid_grant means the code was refused
+            raise expired from e
+        raise ApiError(502, e.code, ERRORS[e.code]) from e
+    if not token.get("refresh_token") or SCOPE not in str(token.get("scope", SCOPE)).split():
+        raise ApiError(400, "drive_permission_missing", "Google didn't give Booqy access to Drive. Press Connect "
+                                                        "Google Drive again and allow the access it asks for.")
+    _save_secret({**secret, "refresh_token": token["refresh_token"]})
+    _set("DRIVE", {}, once={"connectedSince": reports.today().isoformat()}, remove=("error",))
+    log.info(json.dumps({"drive": "connected", "actor": req.actor}))
+    return 200, status()
+
+
+def disconnect(req):
+    """Forgets the token. Not revoked at Google: that would also cut off the
+    other environment, which shares the Google project."""
+    secret = _configured()
+    if secret.get("refresh_token"):
+        _save_secret({k: v for k, v in secret.items() if k != "refresh_token"})
+        log.info(json.dumps({"drive": "disconnected", "actor": req.actor}))
+    _set("DRIVE", {}, remove=("error",))
+    return 200, status()
+
+
+def upload_now(req):
+    secret = _configured()
+    month = (req.body or {}).get("month")
+    if not month:
+        raise ApiError(400, "validation_failed", "Pick a month from the list.", fields={"month": "Pick a month."})
+    month = reports.finished_month(month)
+    if not secret.get("refresh_token"):
+        raise ApiError(409, "drive_not_connected", "Google Drive isn't connected. Press Connect Google Drive first.")
+    report = reports.downloadable(month)
+    with _Busy() as free:
+        if not free:
+            raise ApiError(409, "drive_busy", "An upload is already running. Try again in a few minutes.")
+        try:
+            try:
+                _send(secret, report)
+            except (KeyError, TypeError) as e:
+                raise DriveError("drive_failed", repr(e)[:200]) from e
+        except DriveError as e:
+            _record_error(e)
+            raise ApiError(502, e.code, ERRORS[e.code]) from e
+    return 200, status()
+
+
+ROUTES = {
+    "GET /platform/cost-report/drive": get_status,
+    "POST /platform/cost-report/drive/connect": connect,
+    "POST /platform/cost-report/drive/callback": callback,
+    "POST /platform/cost-report/drive/disconnect": disconnect,
+    "POST /platform/cost-report/drive/upload": upload_now,
+}

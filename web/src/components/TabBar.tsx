@@ -11,10 +11,10 @@ import { PHONE_NAV_QUERY, useKeyboardOpen, useMedia } from "./useKeyboardOpen";
 import "./tabbar.css";
 
 /** Slots that can be switched off (role gating); a hidden slot leaves no gap. */
-export type TabSlot = "customers" | "inbox" | "new" | "finance" | "operators" | "website" | "settings";
+export type TabSlot = "customers" | "inbox" | "new" | "finance" | "costs" | "operators" | "website" | "settings";
 
 /** The routes behind the Workspace (avatar) slot. */
-export const WORKSPACE_PATHS = ["/operators", "/website", "/settings"];
+export const WORKSPACE_PATHS = ["/costs", "/operators", "/website", "/settings"];
 /** Mail, Reports and Notifications are one Inbox slot. */
 export const INBOX_PATHS = ["/mail", "/reports", "/notifications", "/outbox"];
 
@@ -96,7 +96,7 @@ export function TabBar(props: {
 
   // The Workspace sheet lists what is left of it; with all three hidden only
   // the profile, Search and Sign out remain, so the avatar always stays.
-  const sheetHide = new Set(["operators", "website", "settings"].filter((s) => hide.has(s as TabSlot)));
+  const sheetHide = new Set(["costs", "operators", "website", "settings"].filter((s) => hide.has(s as TabSlot)));
 
   return (
     <>

@@ -1,0 +1,183 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, api } from "../api";
+import { browser } from "../costReport";
+import { costReport, drive, file } from "../test/costFixture";
+import { pick } from "../test/select";
+import CostsPage from "./CostsPage";
+
+function Where() {
+  const l = useLocation();
+  return <p data-testid="where">{l.pathname + l.search}</p>;
+}
+const show = (at = "/costs") => render(<StrictMode><MemoryRouter initialEntries={[at]}><CostsPage /><Where /></MemoryRouter></StrictMode>);
+const saved: string[] = [];
+const text = (el: Element) => el.textContent?.replace(/\s/g, " ");
+/** [shown, small underneath] of Costs, Credits and VAT. */
+const parts = () => ["Costs", "Credits", "VAT"].map((label) =>
+  [...screen.getByText(label, { selector: "dt" }).nextElementSibling!.children].map(text));
+
+describe("AWS costs page", () => {
+  let report: MockInstance<typeof api.costReport>;
+  let status: MockInstance<typeof api.costDrive>;
+  beforeEach(() => {
+    saved.length = 0;
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { if (this.download) saved.push(this.download); });
+    report = vi.spyOn(api, "costReport").mockImplementation(async (m) => costReport(m ? { month: m } : {}));
+    status = vi.spyOn(api, "costDrive").mockResolvedValue(drive());
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows the amount, the three figures, the state, the steps and the services folded away", async () => {
+    show();
+    expect(text(await screen.findByTestId("to-pay"))).toBe("15 139,89 kr");
+    expect(screen.getByText("Ready")).toBeInTheDocument();
+    expect(parts()).toEqual([["13 165,12 kr", "$1,250.00"], ["\u22121 053,21 kr", "-$100.00"], ["3 027,98 kr", "$287.50"]]);
+    expect(screen.getByText("In Visma import the file (SIE)")).toBeInTheDocument();
+    expect(screen.getByText("Services").closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByRole("combobox", { name: "Month" })).toHaveTextContent("November 2026");
+  });
+
+  it("downloads each format, with the typed invoice amount", async () => {
+    const get = vi.spyOn(api, "costReportFile").mockImplementation(async (_m, f) => file(f));
+    show();
+    fireEvent.change(await screen.findByLabelText("Amount on the AWS invoice (SEK)"), { target: { value: "15 200,50" } });
+    expect(text(screen.getByTestId("to-pay"))).toBe("15 200,50 kr");
+    expect(parts().map(([kr]) => kr)).toEqual(["13 217,83 kr", "\u22121 057,43 kr", "3 040,10 kr"]);
+    fireEvent.click(screen.getByRole("button", { name: "Download for Visma" }));
+    await waitFor(() => expect(saved).toEqual(["aws-2026-11.se"]));
+    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Download CSV" }));
+    await waitFor(() => expect(saved).toHaveLength(3));
+    expect(get.mock.calls).toEqual([["2026-11", "sie", "15200.50"], ["2026-11", "pdf", "15200.50"], ["2026-11", "csv", "15200.50"]]);
+  });
+
+  it("goes to the amount field when the amount is not a number", async () => {
+    const get = vi.spyOn(api, "costReportFile");
+    show();
+    const input = await screen.findByLabelText("Amount on the AWS invoice (SEK)");
+    fireEvent.change(input, { target: { value: "abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Download for Visma" }));
+    expect(screen.getByText("Write the amount like this: 12345,67.")).toBeInTheDocument();
+    expect(document.activeElement).toBe(input);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("says what to do when there is no rate", async () => {
+    vi.spyOn(api, "costReportFile").mockRejectedValue(new ApiError(409, "no_rate", "no_rate", { totalSek: "Type the SEK total on the AWS invoice." }));
+    report.mockResolvedValue(costReport({ rate: null, sek: null }));
+    show();
+    expect(text(await screen.findByTestId("to-pay"))).toBe("$1,437.50");
+    expect(parts()).toEqual([["$1,250.00"], ["-$100.00"], ["$287.50"]]);
+    fireEvent.click(screen.getByRole("button", { name: "Download for Visma" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No exchange rate. Type the amount from the AWS invoice, then download again.");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByText(/Type the amount from the AWS invoice/)).toHaveLength(1);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Amount on the AWS invoice (SEK)")));
+  });
+
+  it("another month is loaded from the dropdown and kept in the address", async () => {
+    show();
+    await screen.findByTestId("to-pay");
+    pick(screen.getByRole("combobox", { name: "Month" }), "October 2026");
+    await waitFor(() => expect(report).toHaveBeenCalledWith("2026-10"));
+    expect(screen.getByTestId("where")).toHaveTextContent("/costs?month=2026-10");
+  });
+
+  it("being prepared: no downloads and no amount field", async () => {
+    report.mockResolvedValue(costReport({ state: "waiting", daysLoaded: 12 }));
+    show();
+    expect(await screen.findByText("Being prepared")).toBeInTheDocument();
+    expect(screen.getByText("12 of 30 days loaded")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download for Visma" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Download PDF" })).toBeDisabled();
+    expect(screen.queryByLabelText("Amount on the AWS invoice (SEK)")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Send now" })).toBeDisabled();
+  });
+
+  it("nothing to book replaces the Visma button, the PDF stays", async () => {
+    report.mockResolvedValue(costReport({ state: "preliminary", usd: { costs: "5.00", credits: "-5.00", vat: "0.00", total: "0.00" }, sek: { total: "0.00", vat: "0.00", net: "0.00" } }));
+    show();
+    expect(await screen.findByText("Nothing to book this month")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download for Visma" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled();
+    expect(screen.getByText("Preliminary")).toBeInTheDocument();
+  });
+
+  describe("Google Drive", () => {
+    it("not set up says who acts", async () => {
+      status.mockResolvedValue(drive({ state: "not_configured", lastUpload: null }));
+      show();
+      expect(await screen.findByText("Not set up here. The account owner adds the Google client ID and secret.")).toBeInTheDocument();
+    });
+
+    it("connect leaves for Google", async () => {
+      status.mockResolvedValue(drive({ state: "disconnected", lastUpload: null }));
+      vi.spyOn(api, "costDriveConnect").mockResolvedValue({ url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" });
+      const go = vi.spyOn(browser, "go").mockImplementation(() => {});
+      show();
+      fireEvent.click(await screen.findByRole("button", { name: "Connect Google Drive" }));
+      await waitFor(() => expect(go).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?x=1"));
+    });
+
+    it("hands Google's code over once and cleans the address", async () => {
+      const callback = vi.spyOn(api, "costDriveCallback").mockResolvedValue(drive());
+      show("/costs?state=s1&code=c-once&scope=https://www.googleapis.com/auth/drive.file");
+      expect(await screen.findByText("Last upload")).toBeInTheDocument();
+      expect(screen.getByTestId("where").textContent).toBe("/costs");
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledWith({ code: "c-once", state: "s1" });
+    });
+
+    it("says when the code was refused or access was not given", async () => {
+      status.mockResolvedValue(drive({ state: "disconnected", lastUpload: null }));
+      vi.spyOn(api, "costDriveCallback").mockRejectedValue(new ApiError(502, "internal_error", "x"));
+      const first = show("/costs?state=s2&code=c-bad");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Booqy's fault");
+      first.unmount();
+      show("/costs?error=access_denied&state=s3");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Google Drive was not connected");
+      expect(screen.getByTestId("where").textContent).toBe("/costs");
+    });
+
+    it("shows the last upload, sends now and disconnects after a question", async () => {
+      const upload = vi.spyOn(api, "costDriveUpload").mockResolvedValue(drive());
+      const off = vi.spyOn(api, "costDriveDisconnect").mockResolvedValue(drive({ state: "disconnected", lastUpload: null }));
+      show();
+      expect(await screen.findByRole("link", { name: "Open file" })).toHaveAttribute("href", "https://drive.google.com/file/d/abc/view");
+      await screen.findByTestId("to-pay");
+      fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+      await waitFor(() => expect(upload).toHaveBeenCalledWith("2026-11"));
+      fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+      expect(off).not.toHaveBeenCalled();
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Disconnect" }));
+      expect(await screen.findByRole("button", { name: "Connect Google Drive" })).toBeInTheDocument();
+    });
+
+    it("words a failed upload by its code, with who acts", async () => {
+      status.mockResolvedValue(drive({ error: { code: "drive_access_lost", message: "x" } }));
+      const first = show();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Press Disconnect, then Connect Google Drive again.");
+      first.unmount();
+      status.mockResolvedValue(drive({ error: { code: "drive_failed", message: "x" } }));
+      show();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Booqy's fault");
+    });
+
+    it("a failed Send now shows one message", async () => {
+      vi.spyOn(api, "costDriveUpload").mockRejectedValue(new ApiError(502, "drive_storage_full", "x"));
+      show();
+      await screen.findByTestId("to-pay");
+      status.mockResolvedValue(drive({ error: { code: "drive_storage_full", message: "x" } }));
+      fireEvent.click(await screen.findByRole("button", { name: "Send now" }));
+      await waitFor(() => expect(status.mock.calls.length).toBeGreaterThan(2));
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(screen.getByRole("alert")).toHaveTextContent("Google Drive is full.");
+    });
+  });
+});
