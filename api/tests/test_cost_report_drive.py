@@ -236,7 +236,7 @@ def test_task_uploads_once_then_replaces_the_same_file_when_ready(finance, conne
     assert google.files == {}
     seed(finance, pulled="2026-12-02T04:30:00.000Z")
     assert run()["uploaded"] == ["2026-11"]
-    assert google.paths() == ["Booqy cost reports/2026/11/cost_report_AWS_dev.pdf"]
+    assert google.paths() == ["AWS/2026/11/cost_report_AWS_dev.pdf"]
     file_id = google.one("cost_report_AWS_dev.pdf")
     assert google.files[file_id]["content"].startswith(b"%PDF") and "Preliminär".encode("cp1252") in \
         google.files[file_id]["content"]
@@ -258,8 +258,8 @@ def test_prod_shares_the_month_folder(finance, connected, google, clock, monkeyp
     finance.delete_item(Key={"PK": "COSTREPORT", "SK": "UPLOAD#2026-11"})
     monkeypatch.setenv("ENVIRONMENT", "prod")
     assert run()["uploaded"] == ["2026-11"]
-    assert google.paths() == ["Booqy cost reports/2026/11/cost_report_AWS_dev.pdf",
-                              "Booqy cost reports/2026/11/cost_report_AWS_prod.pdf"]
+    assert google.paths() == ["AWS/2026/11/cost_report_AWS_dev.pdf",
+                              "AWS/2026/11/cost_report_AWS_prod.pdf"]
     assert len([f for f in google.files.values() if f["mimeType"] == FOLDER]) == 3
 
 
@@ -277,11 +277,11 @@ def test_send_now_never_duplicates_and_recovers(finance, connected, google, cloc
     google.files[google.one("11")]["trashed"] = True                 # month folder binned: anew
     google.files[google.one("cost_report_AWS_dev.pdf")]["trashed"] = True
     send_now()
-    assert google.paths() == ["Booqy cost reports/2026/11/cost_report_AWS_dev.pdf"]
+    assert google.paths() == ["AWS/2026/11/cost_report_AWS_dev.pdf"]
     google.files[google.one("2026")]["parents"] = ["somewhere-else"]  # year folder moved out: anew
     send_now()
-    assert "Booqy cost reports/2026/11/cost_report_AWS_dev.pdf" in google.paths()
-    root = google.one("Booqy cost reports")
+    assert "AWS/2026/11/cost_report_AWS_dev.pdf" in google.paths()
+    root = google.one("AWS")
     google.files[root]["parents"] = [google.add("Bokföring", FOLDER, None)]   # top folder moved: followed
     before = len(google.files)
     send_now()
@@ -318,7 +318,7 @@ def test_catches_up_missed_months_since_the_connection_only(finance, connected, 
     seed(finance, "2027-03", pulled="2027-04-05T04:30:00.000Z")
     assert run()["uploaded"] == ["2026-12", "2027-01", "2027-02", "2027-03"]
     assert drive_status()["lastUpload"]["month"] == "2027-03"
-    assert "Booqy cost reports/2027/01/cost_report_AWS_dev.pdf" in google.paths()
+    assert "AWS/2027/01/cost_report_AWS_dev.pdf" in google.paths()
     assert not [p for p in google.paths() if "/2026/10/" in p]
 
 

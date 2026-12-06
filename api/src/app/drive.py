@@ -1,6 +1,6 @@
 """The monthly cost report PDF in the company's Google Drive:
 
-    Booqy cost reports / <YYYY> / <MM> / cost_report_AWS_<environment>.pdf
+    AWS / <YYYY> / <MM> / cost_report_AWS_<environment>.pdf
 
 <YYYY>/<MM> is the month the report covers. Prod and dev write their own file
 into the same folders, so both must use the same Google Cloud project (with
@@ -55,7 +55,7 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 FILES_URL = "https://www.googleapis.com/drive/v3/files"
 UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 FOLDER_TYPE = "application/vnd.google-apps.folder"
-ROOT_FOLDER = "Booqy cost reports"
+ROOT_FOLDER = "AWS"  # the owner keeps it in IT Hjälparna Nordic AB / Booqy / faktura
 STATE_SECONDS = 600
 BUSY_SECONDS = 330              # outlives the function's 300 s timeout; released when an upload ends
 LOOKBACK_MONTHS = 3             # earlier than the previous month
