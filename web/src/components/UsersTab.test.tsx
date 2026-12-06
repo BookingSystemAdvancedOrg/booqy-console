@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pick } from "../test/select";
 
@@ -36,6 +36,7 @@ describe("Users tab", () => {
     mocks.createUser.mockResolvedValue({ user: { cognitoSub: "n" } });
     render(<UsersTab tenant={tenant} locations={locations} />);
     await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: "Invite user" }));
     pick(screen.getByRole("combobox", { name: "Role" }), "Owner");
     fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Ny Ägare" } });
     fireEvent.change(screen.getByLabelText(/Business email/), { target: { value: "ny@anar.se" } });
@@ -50,6 +51,7 @@ describe("Users tab", () => {
     mocks.createUser.mockResolvedValue({ user: { cognitoSub: "n" } });
     render(<UsersTab tenant={tenant} locations={locations} />);
     await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: "Invite user" }));
     pick(screen.getByRole("combobox", { name: "Role" }), "Owner");
     fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Ny Ägare" } });
     fireEvent.change(screen.getByLabelText(/Business email/), { target: { value: "ny@anar.se" } });
@@ -68,5 +70,39 @@ describe("Users tab", () => {
     fireEvent.change(phone, { target: { value: "0701740607", selectionStart: 10 } });
     fireEvent.submit(phone.closest("form") as HTMLFormElement);
     expect(mocks.updateUser).toHaveBeenCalledWith("t1", "a", { phone: "+46701740607" });
+  });
+
+  it("opens the invite dialog from the button at the top, sends, and closes it", async () => {
+    mocks.createUser.mockResolvedValue({ user: { cognitoSub: "n" } });
+    render(<UsersTab tenant={tenant} locations={locations} />);
+    await screen.findByText("Owner One");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Invite user" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("combobox", { name: "Role" })).toHaveFocus();
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: "Ny Person" } });
+    fireEvent.change(within(dialog).getByLabelText(/Business email/), { target: { value: "ny@anar.se" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Mobile number/), { target: { value: "0701740605", selectionStart: 10 } });
+    fireEvent.submit(within(dialog).getByLabelText(/^Name/).closest("form") as HTMLFormElement);
+    expect(await screen.findByText("Invite sent to ny@anar.se.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.users).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes the invite dialog with Escape and with the close button", async () => {
+    render(<UsersTab tenant={tenant} locations={locations} />);
+    await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: "Invite user" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Invite user" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("hides the invite button for a locked customer", async () => {
+    render(<UsersTab tenant={{ ...tenant, status: "offboarding" } as Tenant} locations={locations} />);
+    await screen.findByText("Owner One");
+    expect(screen.queryByRole("button", { name: "Invite user" })).toBeNull();
   });
 });
