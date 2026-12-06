@@ -21,7 +21,7 @@ const guard = (e: MouseEvent) => { if (!confirmLeave()) e.preventDefault(); };
 
 /**
  * Workspace: the avatar's bottom sheet on phones. Everything the old menu
- * drawer had that is not in the bar: your profile, Operators, Website,
+ * drawer had that is not in the bar: your profile, AWS costs, Operators, Website,
  * Settings, Search, Install or Download app, and Sign out last. Closes on
  * Escape, a tap on the scrim, a swipe down and any page change; focus stays
  * inside while it is open and goes back to the avatar.
@@ -160,6 +160,7 @@ export function WorkspaceSheet(props: {
           <Icon name="arrow-right" size={18} className="ws-row__chev" />
         </Link>
         <div className="ws-group">
+          {!props.hidden.has("costs") && row("/costs", "AWS costs", "receipt", "nav:/costs")}
           {!props.hidden.has("operators") && row("/operators", "Operators", "staff", "nav:/operators")}
           {!props.hidden.has("website") && row("/website", "Website", "globe", "nav:/website")}
           {!props.hidden.has("settings") && row("/settings", "Settings", "gear", "nav:/settings")}

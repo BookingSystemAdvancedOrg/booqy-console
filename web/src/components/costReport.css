@@ -1,0 +1,87 @@
+/* The AWS cost report: the page (pages/CostsPage.tsx), the pop-up and the Google Drive card. */
+
+.status--cost-ready { color: var(--ok); }
+.status--cost-preliminary { color: var(--warn); }
+.status--cost-waiting { color: var(--print-2); }
+
+.costs-grid { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 22px; max-width: 760px; }
+.costs-col { min-width: 0; }
+/* laptop and desktop: the report on the left, how to book it, services and Drive beside it */
+@media (min-width: 1200px) {
+  .costs-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); max-width: 1180px; align-items: start; }
+}
+.costs .page-head { max-width: 760px; align-items: center; }
+@media (min-width: 1200px) { .costs .page-head { max-width: 1180px; } }
+.costs .page-head h1 { margin: 0; }
+.costs .page-head .costs-month { width: 220px; }
+
+.cost-amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0; container-type: inline-size; }
+.cost-amount__big { font: 820 clamp(34px, 9vw, 56px)/1.05 var(--sans); font-stretch: 112%; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cost-amount__big { font-size: min(clamp(34px, 9vw, 56px), calc(100cqi / (var(--chars, 1) * 0.64))); }
+.cost-amount__side { font: 600 15px/1.3 var(--sans); color: var(--print-2); font-variant-numeric: tabular-nums; }
+
+.costs-parts { display: grid; grid-template-columns: repeat(3, minmax(max-content, 1fr)); gap: 10px; margin: 18px 0; padding: 14px 0; border-block: 1.5px dashed var(--line-soft); }
+.costs-parts div { min-width: 0; }
+.costs-parts dt, .drive__last dt { font: 760 10.5px/1.2 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--print-2); }
+.costs-parts dd { margin: 5px 0 0; font: 750 17px/1.2 var(--sans); font-variant-numeric: tabular-nums; }
+.costs-parts__main, .costs-parts__usd { display: block; white-space: nowrap; }
+.costs-parts__usd { margin-top: 3px; font: 600 12.5px/1.3 var(--sans); color: var(--print-2); }
+
+.costs-actions { display: grid; gap: 10px; justify-items: stretch; margin-bottom: 4px; }
+.costs-actions .save, .cost-popup .save { display: grid; }
+.costs-actions .save-hint, .cost-popup .save-hint, .drive .save-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.costs-actions .btn, .cost-popup .save-btn, .cost-popup__row .btn, .costs-big, .costs-big-second { width: 100%; min-height: 48px; }
+.costs-actions .btn--primary, .cost-popup .save-btn, .cost-popup .costs-big { min-height: 60px; font-size: 18px; }
+.costs-csv { justify-self: center; min-height: 44px; font-size: 14px; }
+.costs-csv:disabled { opacity: 0.55; }
+.costs-nothing { margin: 0; padding: 18px 14px; text-align: center; border-radius: var(--r-md); background: var(--glass-fill); font: 750 17px/1.3 var(--sans); }
+.costs .notice { margin: 12px 0 0; }
+.costs-invoice { margin-top: 12px; padding-top: 14px; border-top: 1.5px dashed var(--line-soft); }
+.costs-invoice .input { max-width: 260px; }
+.costs-invoice__head { display: flex; align-items: center; gap: 6px; }
+
+.costs-steps { list-style: none; counter-reset: step; display: grid; gap: 12px; margin: 0; padding: 0; }
+.costs-steps li { counter-increment: step; display: flex; align-items: center; gap: 12px; font-weight: 600; }
+.costs-steps li::before { content: counter(step); flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--print); color: var(--paper); font: 800 13px/1 var(--mono); }
+
+.costs-services.card { padding: 6px 8px; margin-bottom: 22px; }
+.costs-services .ds-acc-head { min-height: 52px; }
+.costs-services .ds-acc-body { padding: 0 16px 10px; }
+.costs-services ul { list-style: none; margin: 0; padding: 0; }
+.costs-services li { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-top: 1.5px dashed var(--line-soft); font-size: 14px; }
+.costs-services li span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.costs-services__usd { flex: none; font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.drive { display: grid; gap: 14px; justify-items: start; }
+.drive > .notice { margin: 0; justify-self: stretch; }
+.drive > [role="status"][aria-label] { justify-self: stretch; }
+.drive__last { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 0; }
+.drive__last dd { margin: 5px 0 0; font-weight: 650; }
+.drive__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.drive .btn { min-height: 44px; }
+.drive__off { min-height: 44px; font-size: 14px; }
+
+/* the pop-up: the number and one big button */
+.cost-popup { display: grid; gap: 14px; }
+.cost-popup:focus { outline: none; }
+/* preparing: switched off, but still the filled button (the app greys disabled primaries to bare text) */
+:root .cost-popup .btn.btn--primary.save-btn.save-btn--busy:disabled { background: var(--lacquer); box-shadow: var(--lacquer-rim); color: var(--bq-snow); }
+:root[data-theme="dark"] .cost-popup .btn.btn--primary.save-btn.save-btn--busy:disabled { color: #1a120e; }
+.modal__panel:has(.cost-popup) { width: min(440px, 100%); }
+.cost-popup__head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.cost-popup .costs-nothing { padding: 12px; }
+.cost-popup .notice { margin: 0; }
+.cost-popup__wait { margin: 0; font: 650 18px/1.45 var(--sans); }
+.cost-popup__row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* other notices wait until the report has been answered */
+body:has(.cost-popup) :is(.booqy-update, .booqy-updated, #booqy-shell-update) { visibility: hidden !important; }
+
+/* phones: the three figures as rows, so a large amount never breaks in two */
+@media (max-width: 560px) {
+  .costs-parts { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .costs-parts div { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; }
+  .costs-parts dd { margin: 0; text-align: right; }
+  .costs .page-head { align-items: stretch; }
+  .costs .page-head .costs-month { width: 100%; }
+}
+.costs-services .ds-acc-title { font: 750 17px/1.3 var(--sans); }

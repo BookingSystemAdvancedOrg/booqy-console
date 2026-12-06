@@ -9,8 +9,8 @@ who did what (audit rows) and dispatches on routeKey."""
 import json
 from dataclasses import dataclass, field
 
-from . import (avatar, backdrop, billing, booqy_access, devtwin, domains, finance, locations, mail, notices, operators, outbox,
-               own_domains, printers, site, stripe_connect, tenants, users, website, zones)
+from . import (avatar, backdrop, billing, booqy_access, cost_report, devtwin, domains, drive, finance, locations, mail,
+               notices, operators, outbox, own_domains, printers, site, stripe_connect, tenants, users, website, zones)
 from .core import SAFE_MESSAGES, ApiError, error_body, groups, log, parse_body, respond
 from .features import MODULES as FEATURE_MODULES
 
@@ -113,6 +113,9 @@ ROUTES = {
     **printers.ROUTES,
     # Notifications (the bell): a restaurant finished Kom igång (notices.py)
     **notices.ROUTES,
+    # The monthly AWS cost report (AWS costs page) and its copy in Google Drive
+    **cost_report.ROUTES,
+    **drive.ROUTES,
 }
 
 
@@ -189,7 +192,9 @@ def handler(event, context):
     # invoicing on the 25th ({"financeTask": "invoice"}), both EventBridge
     # Scheduler; only the scheduler role may invoke the function this way.
     if "financeTask" in event and "routeKey" not in event:
-        result = billing.finance_task(event, context)
+        # {"financeTask": "costReportUpload"}, daily: the cost report to Google Drive.
+        result = (drive.upload_task(event) if event.get("financeTask") == "costReportUpload"
+                  else billing.finance_task(event, context))
         log.info(json.dumps({"financeTask": event.get("financeTask"), "result": result.get("status")}))
         return result
     # The daily own-domain health check ({"domainTask": "health"}, prod;
