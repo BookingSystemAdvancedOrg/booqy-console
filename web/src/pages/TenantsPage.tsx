@@ -109,7 +109,7 @@ export default function TenantsPage() {
       {/* A failed load is not an empty list: no "No customers match" under the error. */}
       {loading && !data ? <SkelPage label="Loading customers"><SkelTable rows={6} cols={5} /></SkelPage> : data && (
         <div className="table-wrap">
-          <table className="table table--slim">
+          <table className="table table--slim customers-table">
             <thead>
               <tr>
                 <th>Customer</th><th>Status</th><th data-help="customers:setup">Setup</th><th>Plan</th><th>Invoices</th><th>Locations</th><th data-help="customers:printers">Printers</th><th data-help="customers:payments">Payments</th><th>Site</th><th>Created</th>
@@ -121,7 +121,7 @@ export default function TenantsPage() {
                   <td className="cell-title">
                     <Link to={`/tenants/${t.tenantId}`} className="strong row-link__name">{t.name}</Link>
                     {t.devKind && <> <DevKindBadge kind={t.devKind} /></>}
-                    <div className="muted small">{t.ownerEmail ?? t.slug}</div>
+                    <div className="muted small one-line one-line--cap" title={t.ownerEmail ?? t.slug}>{t.ownerEmail ?? t.slug}</div>
                   </td>
                   <td className="cell-badge"><Status value={t.status} /></td>
                   <td className="cell-fact" data-label="Setup"><SetupCell setup={t.setup} tenantId={t.tenantId} /></td>

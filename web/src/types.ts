@@ -970,3 +970,22 @@ export interface DevTwinRefreshAll {
   queued: string[];
   skipped: { slug: string; reason: string }[];
 }
+
+/** Booqy super users (api booqy_access.py): who may open a restaurant's admin for support. */
+export interface BooqyGrant { operator: string; name: string; email?: string | null; grantedBy?: string | null; grantedAt?: string | null }
+export interface BooqySession { sessionId: string; operator: string; name: string; reason: string; openedAt?: string; expiresAt: string }
+export interface BooqyLogRow {
+  at: string; operator?: string | null; name?: string | null; method?: string | null;
+  routeKey?: string | null; path?: string | null; outcome?: string | null; reason?: string | null;
+}
+export interface BooqyAccessView {
+  /** The signed-in operator's username. */
+  me: string;
+  /** Platform owner: may add and remove anyone. */
+  canManage: boolean;
+  grants: BooqyGrant[];
+  sessions: BooqySession[];
+  addable: { operator: string; name: string; email?: string | null }[];
+}
+/** The link holds a one-time password: never log, store or show it. */
+export interface BooqyOpened { sessionId: string; expiresAt: string; link: string }

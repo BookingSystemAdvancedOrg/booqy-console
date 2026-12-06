@@ -4,7 +4,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), users: vi.fn(), plans: vi.fn(), billing: vi.fn(), stripeLink: vi.fn(),
-  updateUser: vi.fn(), deleteUser: vi.fn(), resendUserInvite: vi.fn(), createUser: vi.fn(), disableUser: vi.fn(), enableUser: vi.fn() }));
+  updateUser: vi.fn(), deleteUser: vi.fn(), resendUserInvite: vi.fn(), createUser: vi.fn(), disableUser: vi.fn(), enableUser: vi.fn(),
+  booqyAccess: vi.fn(), operators: vi.fn() }));
 vi.mock("../api", () => ({ api: mocks, ApiError: class extends Error {} }));
 
 import TenantPage from "./TenantPage";
@@ -41,6 +42,8 @@ describe("Customer page Users tab when the users fail to load (finding 180)", ()
     mocks.tenant.mockReset().mockResolvedValue(detail);
     mocks.plans.mockReset().mockResolvedValue([]);
     mocks.users.mockReset().mockRejectedValue(new TypeError("Failed to fetch"));
+    mocks.booqyAccess.mockReset().mockResolvedValue({ me: "o", canManage: false, grants: [], sessions: [], addable: [], log: [] });
+    mocks.operators.mockReset().mockResolvedValue({ operators: [], canChangeEmail: false });
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Users" }));
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();

@@ -63,7 +63,7 @@ export default function OperatorsPage({ me }: { me: string }) {
       {/* A failed load is not an empty list: no "No operators" under the error. */}
       {loading && !data ? <SkelPage label="Loading operators"><SkelTable rows={4} cols={4} /></SkelPage> : data && (
         <div className="table-wrap">
-          <table className="table">
+          <table className="table table--fold operators-table">
             <thead>
               <tr><th>Name</th><th>Email</th><th>Status</th><th>Added</th><th className="right">Actions</th></tr>
             </thead>
@@ -86,16 +86,17 @@ export default function OperatorsPage({ me }: { me: string }) {
                           <Avatar url={avatarFor(o)} name={o.name} email={o.email} size="sm" />
                         </button>
                         <RowButton onClick={() => setEditing(o)} label={`Edit ${o.name || o.email}${self ? " (you)" : ""}`}>
-                          {o.name || <span className="operator-name__fallback" title="No name yet">{emailName(o.email)}</span>}
+                          {o.name ? <span className="one-line one-line--cap" title={o.name}>{o.name}</span>
+                            : <span className="operator-name__fallback one-line one-line--cap" title="No name yet">{emailName(o.email)}</span>}
                         </RowButton>
                         {o.role === "owner" && <span className="tag tag--owner">owner</span>}
                         {self && <span className="tag" aria-hidden="true">you</span>}
                       </span>
                     </td>
-                    <td className="cell-stack" data-label="Email">{o.email}</td>
+                    <td className="cell-stack cell-fill fold-line" data-label="Email"><span className="one-line" title={o.email}>{o.email}</span></td>
                     <td className="cell-badge"><span className={`status status--${s.cls}`}>{s.label}</span></td>
-                    <td className="muted small" data-label="Added">{fmtDate(o.createdAt)}</td>
-                    <td className="right">
+                    <td className="muted small cell-keep" data-label="Added">{fmtDate(o.createdAt)}</td>
+                    <td className="right fold-actions">
                       <RowActions label={`Actions for ${o.email}`}>
                         <button className="row-action" onClick={() => setEditing(o)}>Edit</button>
                         {o.status === "FORCE_CHANGE_PASSWORD" && o.enabled && (

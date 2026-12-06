@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useRef, useState, useLayoutEffect } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import {
   Card, ChangedNote, ErrorNotice, Field, Modal, Notice, Reason, Status, compact, errorMessage, fmtDate, useAction, useLoad } from "../components/ui";
 import type { Location, LocationInput, SimulateEvent, Tenant, TenantDetail, Zone } from "../types";
 import { UsersTab } from "../components/UsersTab";
+import { BooqyAccessCard, SelfGrantNotice, type SelfGrant } from "../components/BooqyAccessCard";
 import { PhoneInput } from "../components/PhoneInput";
 import { POSTAL_CODE_INPUT, formatPostalCode, postalCodeDigits } from "../postalCode";
 import { formatOrgNumber, orgNumberProblem, vatFromOrgNumber, vatPreview } from "../orgNumber";
@@ -40,6 +41,8 @@ type Tab = (typeof TABS)[number];
 export default function TenantPage() {
   const { tenantId = "" } = useParams();
   const [search, setSearch] = useSearchParams();
+  // "Add me as Booqy super user" on New customer: how it went, when there is something to say.
+  const selfGrant = (useLocation().state as { selfGrant?: SelfGrant } | null)?.selfGrant;
   const [tab, setTab] = useState<Tab>(search.get("stripe") ? "Payments" : search.get("tab") === "billing" ? "Billing" : search.get("tab") === "website" ? "Website" : "Overview");
   const { data, error, loading, reload } = useLoad(() => api.tenant(tenantId), [tenantId]);
   // Refresh also loads a tab (Billing, Website, Users) whose own first load failed.
@@ -115,6 +118,7 @@ export default function TenantPage() {
       {search.get("created") && t.status === "active" && sawSetup.current && (
         <LiveNotice tenantId={t.tenantId} name={t.name} onDismiss={() => setSearch({})} />
       )}
+      {selfGrant && <SelfGrantNotice tenantId={t.tenantId} result={selfGrant} onUsers={tab === "Users" ? undefined : () => goTab("Users")} />}
       {t.status === "offboarded" && restorable(t) && (
         <Notice kind="warn">
           Offboarded. Restorable until <strong>{fmtDate(t.purgeAt)}</strong>; after that the data and the website repo are deleted.
@@ -147,7 +151,10 @@ export default function TenantPage() {
         <Locations detail={data} onChanged={reload} goPlan={() => goTab("Plan")} />
         <PrintersCard tenant={t} locations={data.locations} />
       </>}
-      {tab === "Users" && <UsersTab tenant={t} locations={data.locations} refreshed={refreshed} />}
+      {tab === "Users" && <>
+        <UsersTab tenant={t} locations={data.locations} refreshed={refreshed} />
+        <BooqyAccessCard tenant={t} refreshed={refreshed} />
+      </>}
       {tab === "Plan" && <PlanTab tenant={t} onSaved={reload} />}
       {tab === "Billing" && <BillingTab tenant={t} cardParam={search.get("card")} onChanged={reload} refreshed={refreshed} />}
       {tab === "Payments" && <Payments tenant={t} onChanged={reload} stripeParam={search.get("stripe")} />}
@@ -356,14 +363,19 @@ function Locations({ detail, onChanged, goPlan }: { detail: TenantDetail; onChan
           The plan's limit is reached. Adding a location will offer to raise the limit by one - or change the plan in <button className="link" onClick={goPlan}>Plan</button>.
         </Notice>
       )}
-      <table className="table">
+      <div className="table-fold">
+      <table className="table table--fold locations-table">
         <thead><tr><th>Name</th><th>Address</th><th>Contact</th><th>Stripe override</th><th /></tr></thead>
         <tbody>
           {detail.locations.map((l) => (
             <tr key={l.locationId}>
               <td className="strong cell-title">{l.name}<div className="muted small mono">{l.locationId}</div></td>
               <td className="cell-stack" data-label="Address">{l.address}</td>
-              <td className="small cell-stack" data-label="Contact">{[l.phone, l.email].filter(Boolean).join(" · ") || <span className="muted">-</span>}</td>
+              <td className="small cell-stack" data-label="Contact">
+                {l.phone && <span className="one-line one-line--cap" title={l.phone}>{l.phone}</span>}
+                {l.email && <span className="one-line one-line--cap" title={l.email}>{l.email}</span>}
+                {!l.phone && !l.email && <span className="muted">-</span>}
+              </td>
               <td className="small mono" data-label="Stripe override">{l.stripeAccountId ?? <span className="muted">tenant's</span>}</td>
               <td className="right">
                 <button className="btn btn--ghost btn--small" onClick={() => setEdit(l)}>Edit</button>
@@ -374,6 +386,7 @@ function Locations({ detail, onChanged, goPlan }: { detail: TenantDetail; onChan
           {detail.locations.length === 0 && <tr><td colSpan={5} className="empty">No locations yet.</td></tr>}
         </tbody>
       </table>
+      </div>
       {edit && <LocationModal tenant={t} location={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); changed(edit === "new" ? "Added" : "Saved"); }} />}
       {del && <DeleteLocationModal tenant={t} location={del} onClose={() => setDel(null)} onDone={() => { setDel(null); changed("Deleted"); }} />}
     </Card>
