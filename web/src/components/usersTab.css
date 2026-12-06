@@ -1,7 +1,28 @@
-/* Customer page, Users tab: long emails break, the day stays on one line. */
-.users-table__email { overflow-wrap: anywhere; }
+/* Customer page, Users tab: the list gets the whole width, the invite form sits
+   below it, and beside it only on a truly wide screen. */
+.users-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-items: start; }
+.users-layout > .card, .users-invite, .users-invite > .card { min-width: 0; margin-bottom: 0; }
+@media (min-width: 641px) and (max-width: 1799px) {
+  /* the form below: two fields across */
+  .users-invite form.stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .users-invite form.stack > :not(.field) { grid-column: 1 / -1; }
+}
+@media (min-width: 1800px) {
+  .users-layout:has(> .users-invite) { grid-template-columns: minmax(0, 1fr) 400px; }
+}
+
+/* the day and the number stay on one line */
 .users-table__since { white-space: nowrap; }
 .users-table__phone { white-space: nowrap; }
+@media (min-width: 641px) {
+  .users-table__location { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+  /* folded rows (oneLine.css): the facts line up from row to row */
+  @container (max-width: 1000px) {
+    .table.table.users-table > tbody > tr > td.users-table__phone { flex: 0 0 140px; }
+    .table.table.users-table > tbody > tr > td.cell-keep { flex: 0 0 180px; }
+    .table.table.users-table > tbody > tr > td.cell-badge { flex: 0 0 84px; }
+  }
+}
 
 /* Staff permissions: the admin's areas as ticks, two columns where they fit. */
 .areas { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -11,7 +32,15 @@
 .areas__item input { flex: none; width: 18px; height: 18px; margin: 0; }
 .areas__item--changed span::after { content: " \2022"; color: var(--accent-ink); }
 
+/* Phones: a long name may take a second line rather than be cut. */
+@media (max-width: 640px) {
+  .users-table__name { white-space: normal; }
+}
+
 /* Phones: the number gets its own line in the card, never split between groups. */
 @media (max-width: 640px) {
   .table.table.users-table > tbody > tr > td.users-table__phone { grid-column: 1 / -1; white-space: nowrap !important; }
+  /* role and day share a row, so the day stays on one line */
+  .table.table.users-table > tbody > tr > td:is(.cell-keep, .users-table__since) { grid-column: span 3; }
+  .table.table.users-table > tbody > tr > td.users-table__since { white-space: nowrap !important; }
 }

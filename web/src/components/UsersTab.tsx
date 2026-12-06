@@ -102,14 +102,14 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
   };
 
   return (
-    <div className="cols">
+    <div className="users-layout">
       <Card title="Sign-in accounts" info="Owners have every area of the admin app. Staff work at one location and open the areas ticked for them. The restaurant's owners can also manage staff in the admin app (Personal).">
         <ErrorNotice error={list.error} onRetry={() => void retry()} />
         <ErrorNotice error={row.error} />
         {done && <Notice kind="ok">{done}</Notice>}
         {(list.loading || retrying) && !list.data ? <SkelPage label="Loading users"><SkelRows n={3} cols={5} /></SkelPage> : users && (
         <div className="table-wrap">
-        <table className="table users-table">
+        <table className="table table--fold users-table">
           <thead><tr><th>User</th><th>Phone</th><th>Role</th><th>Status</th><th>Since</th><th className="right"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {users.map((u) => {
@@ -120,21 +120,21 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
               const who = u.name || u.email || "this account";
               return (
               <tr key={u.cognitoSub}>
-                <td className="cell-title">
-                  {u.name || u.email}
+                <td className="cell-title cell-fill">
+                  <div className={`one-line${u.name ? " users-table__name" : ""}`} title={u.name || u.email}>{u.name || u.email}</div>
                   {u.system ? <div className="muted small">No sign-in <InfoTip label="About the phone assistant's account">{SYSTEM_INFO}</InfoTip></div>
-                    : u.name && <div className="muted small users-table__email">{u.email}</div>}
+                    : u.name && <div className="muted small one-line" title={u.email}>{u.email}</div>}
                 </td>
                 <td className="cell-fact users-table__phone" data-label="Phone">
                   {u.phone ? <a href={`tel:${u.phone.replace(/\s/g, "")}`}>{formatPhone(u.phone)}</a> : <span className="muted">-</span>}
                 </td>
-                <td className="cell-fact" data-label="Role">
+                <td className="cell-fact cell-keep" data-label="Role">
                   {owner ? "Owner" : "Staff"}
-                  {!owner && locationName(u.locationId) && <div className="muted small">{locationName(u.locationId)}</div>}
+                  {!owner && locationName(u.locationId) && <div className="muted small users-table__location" title={locationName(u.locationId)}>{locationName(u.locationId)}</div>}
                 </td>
                 <td className="cell-badge" data-label="Status"><span className={`status status--${s.cls}`}>{s.label}</span></td>
                 <td className="small cell-fact users-table__since" data-label="Since">{fmtDay(u.createdAt)}</td>
-                <td className="right">
+                <td className="right fold-actions">
                   {!u.system && !locked && (
                     <RowActions label={`Actions for ${who}`}>
                       <button type="button" className="row-action" onClick={() => { setDone(null); setEditing(u); }}>Edit</button>
@@ -173,7 +173,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
         </div>
         )}
       </Card>
-      {!locked && <InviteCard tenant={tenant} locations={locations} access={access} onInvited={(msg) => { setDone(msg); reload(); }} />}
+      {!locked && <div className="users-invite"><InviteCard tenant={tenant} locations={locations} access={access} onInvited={(msg) => { setDone(msg); reload(); }} /></div>}
       {editing && (
         <EditUser tenant={tenant} user={editing} locations={locations} access={access}
                   lastOwner={editing.role === "owner_user" && (editing.status ?? "active") === "active" && activeOwners <= 1}

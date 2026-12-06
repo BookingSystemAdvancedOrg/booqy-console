@@ -363,14 +363,19 @@ function Locations({ detail, onChanged, goPlan }: { detail: TenantDetail; onChan
           The plan's limit is reached. Adding a location will offer to raise the limit by one - or change the plan in <button className="link" onClick={goPlan}>Plan</button>.
         </Notice>
       )}
-      <table className="table">
+      <div className="table-fold">
+      <table className="table table--fold locations-table">
         <thead><tr><th>Name</th><th>Address</th><th>Contact</th><th>Stripe override</th><th /></tr></thead>
         <tbody>
           {detail.locations.map((l) => (
             <tr key={l.locationId}>
               <td className="strong cell-title">{l.name}<div className="muted small mono">{l.locationId}</div></td>
               <td className="cell-stack" data-label="Address">{l.address}</td>
-              <td className="small cell-stack" data-label="Contact">{[l.phone, l.email].filter(Boolean).join(" · ") || <span className="muted">-</span>}</td>
+              <td className="small cell-stack" data-label="Contact">
+                {l.phone && <span className="one-line one-line--cap" title={l.phone}>{l.phone}</span>}
+                {l.email && <span className="one-line one-line--cap" title={l.email}>{l.email}</span>}
+                {!l.phone && !l.email && <span className="muted">-</span>}
+              </td>
               <td className="small mono" data-label="Stripe override">{l.stripeAccountId ?? <span className="muted">tenant's</span>}</td>
               <td className="right">
                 <button className="btn btn--ghost btn--small" onClick={() => setEdit(l)}>Edit</button>
@@ -381,6 +386,7 @@ function Locations({ detail, onChanged, goPlan }: { detail: TenantDetail; onChan
           {detail.locations.length === 0 && <tr><td colSpan={5} className="empty">No locations yet.</td></tr>}
         </tbody>
       </table>
+      </div>
       {edit && <LocationModal tenant={t} location={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); changed(edit === "new" ? "Added" : "Saved"); }} />}
       {del && <DeleteLocationModal tenant={t} location={del} onClose={() => setDel(null)} onDone={() => { setDel(null); changed("Deleted"); }} />}
     </Card>

@@ -204,7 +204,7 @@ function Sent() {
       <ErrorNotice error={error} onRetry={() => void reload()} />
       {loading && !data ? <SkelPage label="Loading sent mail"><SkelTable rows={5} cols={4} /></SkelPage> : data && (
         <div className="table-wrap">
-          <table className="table">
+          <table className="table table--fold">
             <thead><tr><th>Sent</th><th>Subject</th><th>Status</th><th>Recipients</th><th>Delivered</th><th>By</th></tr></thead>
             <tbody>
               {(data ?? []).length === 0 && <tr><td colSpan={6} className="empty">No news sent yet.</td></tr>}
@@ -215,7 +215,7 @@ function Sent() {
                   <td className="cell-badge"><Status value={n.status} /></td>
                   <td className="mono cell-fact" data-label="Recipients">{n.recipientCount}</td>
                   <td className="mono cell-fact" data-label="Delivered">{n.sentCount} sent{n.failedCount ? ` · ${n.failedCount} failed` : ""}</td>
-                  <td className="small cell-fact" data-label="By">{n.createdBy}</td>
+                  <td className="small cell-stack" data-label="By"><span className="one-line one-line--cap" title={n.createdBy}>{n.createdBy}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -237,7 +237,7 @@ function NewsletterModal({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="stack">
           <dl className="mail-meta">
             <dt>Status</dt><dd><Status value={n!.status} /></dd>
-            <dt>Sent</dt><dd>{fmtDate(n!.createdAt)} by {n!.createdBy}</dd>
+            <dt>Sent</dt><dd>{fmtDate(n!.createdAt)} by <span className="one-line" title={n!.createdBy}>{n!.createdBy}</span></dd>
             <dt>Result</dt><dd>{n!.sentCount} of {n!.recipientCount} delivered{n!.failedCount ? `, ${n!.failedCount} failed` : ""}</dd>
             {n!.lastError && <><dt>Last error</dt><dd className="error-text"><Reason text={n!.lastError} fallback="Sending stopped. This is Booqy's fault." /></dd></>}
           </dl>
@@ -251,18 +251,20 @@ function NewsletterModal({ id, onClose }: { id: string; onClose: () => void }) {
 
 function RecipientList({ recipients }: { recipients: NewsletterRecipient[] }) {
   return (
-    <table className="table">
+    <div className="table-fold">
+    <table className="table table--fold">
       <thead><tr><th>Owner</th><th>Restaurant</th><th>Status</th></tr></thead>
       <tbody>
         {recipients.map((r) => (
           <tr key={r.email}>
-            <td className="small cell-stack" data-label="Owner">{r.email}</td>
+            <td className="small cell-stack fold-line" data-label="Owner"><span className="one-line" title={r.email}>{r.email}</span></td>
             <td className="small cell-title">{r.tenantName}</td>
             <td className="small" data-label="Status">{r.status === "failed" ? <span className="error-text">Not delivered{r.error ? <>: <Reason text={r.error} fallback="the email was refused." /></> : "."}</span> : r.status}</td>
           </tr>
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
