@@ -127,6 +127,11 @@ def _guard_lockout(req, username: str, action: str) -> None:
         raise ApiError(409, "last_operator", f"You can't {action} the last active operator. Add another operator first.")
 
 
+def _end_support_access(req, username: str) -> None:
+    from . import booqy_access               # booqy_access imports this module
+    booqy_access.remove_operator(username, req.actor)
+
+
 def list_operators(req) -> tuple[int, dict]:
     # Each operator's profile picture: one HeadObject each (a handful of operators).
     owners = _owners()
@@ -190,6 +195,7 @@ def update_operator(req) -> tuple[int, dict]:
                     {"target": username, "from": current["email"], "to": new_email})
     if enabled is False and current["enabled"]:
         _guard_lockout(req, username, "disable")
+        _end_support_access(req, username)             # first: a failure leaves the account for a retry
         idp.admin_disable_user(UserPoolId=pool, Username=username)
         idp.admin_user_global_sign_out(UserPoolId=pool, Username=username)   # end open sessions now
         write_audit(AUDIT_TENANT, "operator_disabled", req.actor, {"target": username})
@@ -208,6 +214,7 @@ def delete_operator(req) -> tuple[int, dict]:
     # Their background image library first: a failure leaves the account for a retry.
     sub = _attrs(idp.admin_get_user(UserPoolId=pool, Username=username)).get("sub")
     backdrop.delete_all(sub)
+    _end_support_access(req, username)
     idp.admin_user_global_sign_out(UserPoolId=pool, Username=username)
     idp.admin_delete_user(UserPoolId=pool, Username=username)
     write_audit(AUDIT_TENANT, "operator_deleted", req.actor, {"target": username, "email": current["email"]})

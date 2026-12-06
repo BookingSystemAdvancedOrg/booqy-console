@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useRef, useState, useLayoutEffect } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import {
   Card, ChangedNote, ErrorNotice, Field, Modal, Notice, Reason, Status, compact, errorMessage, fmtDate, useAction, useLoad } from "../components/ui";
 import type { Location, LocationInput, SimulateEvent, Tenant, TenantDetail, Zone } from "../types";
 import { UsersTab } from "../components/UsersTab";
+import { BooqyAccessCard, SelfGrantNotice, type SelfGrant } from "../components/BooqyAccessCard";
 import { PhoneInput } from "../components/PhoneInput";
 import { POSTAL_CODE_INPUT, formatPostalCode, postalCodeDigits } from "../postalCode";
 import { formatOrgNumber, orgNumberProblem, vatFromOrgNumber, vatPreview } from "../orgNumber";
@@ -40,6 +41,8 @@ type Tab = (typeof TABS)[number];
 export default function TenantPage() {
   const { tenantId = "" } = useParams();
   const [search, setSearch] = useSearchParams();
+  // "Add me as Booqy super user" on New customer: how it went, when there is something to say.
+  const selfGrant = (useLocation().state as { selfGrant?: SelfGrant } | null)?.selfGrant;
   const [tab, setTab] = useState<Tab>(search.get("stripe") ? "Payments" : search.get("tab") === "billing" ? "Billing" : search.get("tab") === "website" ? "Website" : "Overview");
   const { data, error, loading, reload } = useLoad(() => api.tenant(tenantId), [tenantId]);
   // Refresh also loads a tab (Billing, Website, Users) whose own first load failed.
@@ -115,6 +118,7 @@ export default function TenantPage() {
       {search.get("created") && t.status === "active" && sawSetup.current && (
         <LiveNotice tenantId={t.tenantId} name={t.name} onDismiss={() => setSearch({})} />
       )}
+      {selfGrant && <SelfGrantNotice tenantId={t.tenantId} result={selfGrant} onUsers={tab === "Users" ? undefined : () => goTab("Users")} />}
       {t.status === "offboarded" && restorable(t) && (
         <Notice kind="warn">
           Offboarded. Restorable until <strong>{fmtDate(t.purgeAt)}</strong>; after that the data and the website repo are deleted.
@@ -147,7 +151,10 @@ export default function TenantPage() {
         <Locations detail={data} onChanged={reload} goPlan={() => goTab("Plan")} />
         <PrintersCard tenant={t} locations={data.locations} />
       </>}
-      {tab === "Users" && <UsersTab tenant={t} locations={data.locations} refreshed={refreshed} />}
+      {tab === "Users" && <>
+        <UsersTab tenant={t} locations={data.locations} refreshed={refreshed} />
+        <BooqyAccessCard tenant={t} refreshed={refreshed} />
+      </>}
       {tab === "Plan" && <PlanTab tenant={t} onSaved={reload} />}
       {tab === "Billing" && <BillingTab tenant={t} cardParam={search.get("card")} onChanged={reload} refreshed={refreshed} />}
       {tab === "Payments" && <Payments tenant={t} onChanged={reload} stripeParam={search.get("stripe")} />}

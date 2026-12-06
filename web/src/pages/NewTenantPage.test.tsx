@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   plans: vi.fn(), createTenant: vi.fn(), tenant: vi.fn(), updateTenant: vi.fn(), retryOnboarding: vi.fn(),
+  operators: vi.fn(), booqyAccess: vi.fn(), grantBooqy: vi.fn(),
 }));
 vi.mock("../api", () => ({ api: mocks, ApiError: class extends Error {} }));
 
@@ -13,12 +14,17 @@ import { pick, selectValue } from "../test/select";
 
 const OWNER_TAKEN = "OwnerEmailInUse: The owner email is already registered to another tenant (t-9). Use a different address for this tenant.";
 
+function CustomerPage() {
+  const state = useLocation().state as { selfGrant?: string } | null;
+  return <p>customer page{state?.selfGrant ? ` (${state.selfGrant})` : ""}</p>;
+}
+
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={["/new"]}>
       <Routes>
         <Route path="/new" element={<NewTenantPage />} />
-        <Route path="/tenants/:id" element={<p>customer page</p>} />
+        <Route path="/tenants/:id" element={<CustomerPage />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -99,6 +105,63 @@ describe("NewTenantPage", () => {
     expect(mocks.retryOnboarding).toHaveBeenCalledWith("t1");
     expect(mocks.createTenant).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("status", { name: "Setting up Test Pizza" })).toBeInTheDocument();
+  });
+});
+
+describe("NewTenantPage Booqy super user", () => {
+  const me = { me: "lamo", canManage: true, grants: [], sessions: [], addable: [] };
+  beforeEach(() => {
+    mocks.operators.mockResolvedValue({ operators: [], canChangeEmail: true });
+    mocks.tenant.mockResolvedValue({ tenant: { status: "active" } });
+    mocks.booqyAccess.mockResolvedValue({ ...me, log: [] });
+  });
+
+  async function toCreate(tick: boolean) {
+    renderPage();
+    company();
+    done();
+    await screen.findByText("Starter");
+    fireEvent.click(document.getElementById("f-planId")!);
+    done(); done(); done();
+    const box = await screen.findByRole("checkbox", { name: "Add me as Booqy super user" });
+    expect(box).not.toBeChecked();
+    if (tick) fireEvent.click(box);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
+  }
+
+  it("adds the signed-in operator after the customer is created", async () => {
+    mocks.grantBooqy.mockResolvedValue({ ...me, restaurantTold: true });
+    await toCreate(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
+    expect(mocks.grantBooqy).toHaveBeenCalledWith("t1", "lamo");
+    expect(screen.getByText("customer page")).toBeInTheDocument();
+  });
+
+  it("does not add anyone when the box stays unticked", async () => {
+    await toCreate(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
+    expect(mocks.grantBooqy).not.toHaveBeenCalled();
+    expect(mocks.booqyAccess).not.toHaveBeenCalled();
+  });
+
+  it("a failed grant does not undo the creation: the customer page opens and says what to do", async () => {
+    mocks.grantBooqy.mockRejectedValue(new Error("no"));
+    await toCreate(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
+    expect(mocks.createTenant).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("customer page (failed)")).toBeInTheDocument();
+  });
+
+  it("is not offered to an operator who is not an owner", async () => {
+    mocks.operators.mockResolvedValue({ operators: [], canChangeEmail: false });
+    renderPage();
+    company();
+    done();
+    await screen.findByText("Starter");
+    fireEvent.click(document.getElementById("f-planId")!);
+    done(); done(); done();
+    await screen.findByRole("button", { name: "Create customer" });
+    expect(screen.queryByRole("checkbox", { name: "Add me as Booqy super user" })).toBeNull();
   });
 });
 

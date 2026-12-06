@@ -4,6 +4,7 @@ import { isQuiet, notifySaved } from "./live";
 import type { WebsiteOverview } from "./website";
 import type { HelpAnswer } from "./features/help/kb";
 import type {
+  BooqyAccessView, BooqyLogRow, BooqyOpened,
   DevTwin,
   DevTwinRefreshAll,
   BillingView, CreditNotesResponse, DnsRecord, FreeInput, DnsScan, DomainOffer, FinanceOverview, FinanceTenantDetail, InvoicingRun, Money, PaymentsView, RegistrantContact, SimulateEvent, SiteStatus, SupportCase, SupportReport, TransferCheck, TransferInCheck, Zone,
@@ -169,6 +170,16 @@ export const api = {
   archiveSite: (id: string, confirmSlug: string) =>
     request<{ repo: string; repoArchived: boolean }>("POST", `${t(id)}/site/archive`, { confirmSlug }),
   users: (id: string) => request<{ users: TenantUser[]; access: StaffAccess | null }>("GET", `${t(id)}/users`),
+  // Booqy super users (Users tab, "Booqy access")
+  booqyAccess: (id: string) => request<BooqyAccessView & { log: BooqyLogRow[] }>("GET", `${t(id)}/booqy-access`),
+  grantBooqy: (id: string, operator: string) =>
+    request<BooqyAccessView & { restaurantTold: boolean }>("POST", `${t(id)}/booqy-access/grants`, { operator }),
+  removeBooqyGrant: (id: string, operator: string) =>
+    request<BooqyAccessView>("DELETE", `${t(id)}/booqy-access/grants/${encodeURIComponent(operator)}`),
+  openBooqySession: (id: string, body: { reason: string; hours: number }) =>
+    request<BooqyOpened>("POST", `${t(id)}/booqy-access/sessions`, body),
+  closeBooqySession: (id: string, sessionId: string) =>
+    request<BooqyAccessView>("DELETE", `${t(id)}/booqy-access/sessions/${encodeURIComponent(sessionId)}`),
   inviteOwner: (id: string, email: string, name: string) => request("POST", `${t(id)}/owners`, { email, name }),
   createUser: (id: string, body: Record<string, unknown>) => request<{ user: TenantUser }>("POST", `${t(id)}/users`, body),
   updateUser: (id: string, userId: string, patch: Record<string, unknown>) =>

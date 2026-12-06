@@ -9,7 +9,7 @@ who did what (audit rows) and dispatches on routeKey."""
 import json
 from dataclasses import dataclass, field
 
-from . import (avatar, backdrop, billing, devtwin, domains, finance, locations, mail, notices, operators, outbox,
+from . import (avatar, backdrop, billing, booqy_access, devtwin, domains, finance, locations, mail, notices, operators, outbox,
                own_domains, printers, site, stripe_connect, tenants, users, website, zones)
 from .core import SAFE_MESSAGES, ApiError, error_body, groups, log, parse_body, respond
 from .features import MODULES as FEATURE_MODULES
@@ -128,7 +128,7 @@ def merge_routes(base: dict, modules) -> dict:
     return out
 
 
-ROUTES = merge_routes(ROUTES, FEATURE_MODULES)
+ROUTES = merge_routes(ROUTES, [booqy_access, *FEATURE_MODULES])
 
 OPERATOR_GROUP = "platform_admin"
 

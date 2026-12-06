@@ -118,6 +118,14 @@ const CODE_TEXT: Record<string, Known> = {
   prod_only: { text: "Domains are bought and moved only in the production console. Here, Add domain shows it on the test sites." },
   registration_refused: { text: "The domain couldn't be bought. Check the contact details and that the domain is still free." },
   resubmit: { text: "Start the move again with a new transfer code." },
+
+  // Booqy access (Users tab).
+  exists: { text: "This operator already has access here. Reload the page to see the list." },
+  not_granted: { text: "You aren't a super user here any more. Ask an owner to add you." },
+  operator_disabled: { text: "This operator is disabled. Enable them first.", link: OPERATORS_LINK },
+  changed_retry: { text: "Something changed here just now. Try again." },
+  too_many: { text: "Too many open Booqy sessions here. End one first." },
+  admin_url_missing: { actor: "booqy", text: "The admin app address isn't set up." },
   self: { text: "You can't do this to your own account. Ask another operator.", link: OPERATORS_LINK },
   stripe_error: { text: "Stripe said no to this. Check the customer in Stripe, then try again." },
   transfer_exists: { text: "This domain is already being moved. Wait for it to finish." },

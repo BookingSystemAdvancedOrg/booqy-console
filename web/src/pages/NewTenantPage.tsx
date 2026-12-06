@@ -13,6 +13,7 @@ import { SaveButton, useDirty } from "../components/save";
 import { CountUp, prefersReducedMotion } from "../components/motion";
 import { DrawnTick, InfoTip, StepCard, StepProgress, Summary, revealStep } from "../components/StepFlow";
 import { celebrate } from "../components/Celebrate";
+import { SelfGrantNotice, grantSelf, type SelfGrant } from "../components/BooqyAccessCard";
 import { STEPS, progressPct, stepOfField, stepProblems, type StepId } from "./newTenantSteps";
 import { FreeFields } from "../components/FreeFields";
 import { FeatureList } from "../components/FeatureList";
@@ -119,6 +120,11 @@ const BLANK = {
 export default function NewTenantPage() {
   const navigate = useNavigate();
   const plans = useLoad(() => api.plans());
+  // Only platform owners may add a Booqy super user; unknown (or a failed load) hides the option.
+  const owner = useLoad(async () => (await api.operators()).canChangeEmail);
+  const [addMe, setAddMe] = useState(false);
+  const grant = useRef<Promise<SelfGrant> | null>(null);
+  const [selfGrant, setSelfGrant] = useState<SelfGrant | null>(null);
   const { busy, error, fields: apiFields, run } = useAction();
   // After Create: the tenant being set up, and what its onboarding said when it failed.
   const [tenantId, setTenantId] = useState<string | null>(null);
@@ -332,6 +338,11 @@ export default function NewTenantPage() {
     if (res) {
       // The one peak: the bar shines once, confetti, the fanfare; then setup as before.
       setTenantId(res.tenantId);
+      // Beside the setup, never part of it: the customer is created whatever this answers.
+      if (addMe) {
+        grant.current = grantSelf(res.tenantId);
+        void grant.current.then(setSelfGrant);
+      }
       setWon(true);
       setAnnounce(`${f.name} created`);
       celebrate(null, "finish", `created:${res.tenantId}`);
@@ -345,7 +356,9 @@ export default function NewTenantPage() {
   useEffect(() => {
     if (phase !== "setup" || !tenantId) return;
     const started = Date.now();
+    let leaving = false;
     const id = window.setInterval(async () => {
+      if (leaving) return;
       try {
         const { tenant } = await api.tenant(tenantId);
         if (tenant.status === "provisioning_failed") {
@@ -356,7 +369,10 @@ export default function NewTenantPage() {
           setEntering(null);   // back on the form: nothing rises in again
           setPhase("failed");
         } else if (tenant.status !== "provisioning" || Date.now() - started > SETUP_MAX_MS) {
-          navigate(`/tenants/${tenantId}${tenant.status === "provisioning" ? "?created=1" : ""}`);
+          leaving = true;
+          const result = await grant.current;   // never rejects (grantSelf)
+          navigate(`/tenants/${tenantId}${tenant.status === "provisioning" ? "?created=1" : ""}`,
+            result && result !== "ok" ? { state: { selfGrant: result } } : undefined);
         }
       } catch {
         // a blip: the next tick tries again
@@ -384,6 +400,7 @@ export default function NewTenantPage() {
           <Printing label={`Setting up ${f.name}`} />
           <p className="small muted">You can leave this page.</p>
         </Card>
+        {selfGrant && selfGrant !== "ok" && <SelfGrantNotice tenantId={tenantId!} result={selfGrant} />}
       </div>
     );
   }
@@ -628,6 +645,14 @@ export default function NewTenantPage() {
             <textarea id="f-notes" className="input" rows={3} value={f.notes} onChange={set("notes")} placeholder="Contract, contact person, agreed price…" />
           </Field>
         </StepCard>
+      )}
+
+      {saved && tenantId && selfGrant && selfGrant !== "ok" && <SelfGrantNotice tenantId={tenantId} result={selfGrant} />}
+      {allDone && !saved && owner.data === true && (
+        <label className="check">
+          <input type="checkbox" checked={addMe} disabled={busy || won} onChange={(e) => setAddMe(e.target.checked)} />
+          Add me as Booqy super user
+        </label>
       )}
 
       {(allDone || saved) && (
