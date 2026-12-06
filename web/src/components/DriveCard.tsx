@@ -69,7 +69,7 @@ export function DriveCard({ month, back }: { month: string | null; back: GoogleR
   // The last upload's failure, worded by its code (errors.ts: who acts).
   const failed = s?.error ? new ApiError(502, s.error.code, s.error.message) : null;
   return (
-    <Card title="Google Drive" info="Every month the report PDF goes to the folder Booqy cost reports, then the year and the month, in the company's Google Drive.">
+    <Card title="Google Drive" info="Every month the report PDF goes to the folder AWS (kept in IT Hjälparna Nordic AB, Booqy, faktura), then the year and the month.">
       <div className="drive">
         <ErrorNotice error={backError} />
         {!s && !drive.error && (

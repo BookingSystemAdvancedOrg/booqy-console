@@ -177,7 +177,7 @@ AWS invoice itself is the legal receipt: attach it in Visma.
 
 ### Google Drive
 
-Every month the PDF goes to `Booqy cost reports/<YYYY>/<MM>/cost_report_AWS_<prod\|dev>.pdf`
+Every month the PDF goes to `AWS/<YYYY>/<MM>/cost_report_AWS_<prod\|dev>.pdf`
 (`<MM>` = the month it covers) by itself (`api/src/app/drive.py`): EventBridge
 Scheduler runs `{"financeTask": "costReportUpload"}` daily; it uploads the
 previous month once it is downloadable, replaces the same file when a
