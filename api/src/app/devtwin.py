@@ -25,7 +25,8 @@ Every twin has every guest-facing feature in dev, whatever prod's plan is
 (owner 2026-11-24): catering, marketing, gift cards, waitlist, events and
 the phone assistant (TWIN_FEATURES, TWIN_LIMITS), set on the mirror, on every
 plan change that leaves them out and by the seed's first step; a feature the
-operator unticks in Change plan stays off. Dev only; prod never has twins.
+operator unticks in Change plan stays off, also through later seeds, sweeps
+and plan changes (PROFILE.entitlements.twinOff) until it is ticked again. Dev only; prod never has twins.
 
 The seed sets up every Kom igång step through the admin's own functions,
 invoked directly as an owner of the twin (application
@@ -45,7 +46,8 @@ phone that is real (outside that range, or prod's) is replaced.
 
 Idempotent: every step looks first and only adds what is missing (by name
 for dishes and categories); a developer's changes to the twin stay. Four
-steps also replace values: features (a feature that is off goes on),
+steps also replace values: features (a feature that is off goes on, unless
+an operator switched it off),
 details (contact data that is not fake), catering (switched back on when
 off, only its empty settings filled in) and legal (the seller details until
 they carry the test org. number; an email, phone or address that is not
@@ -213,15 +215,34 @@ def fiction_phone(value) -> bool:
     return any(len(number) == len(low) and low <= number <= high for low, high in FICTION_PHONES)
 
 
-def twin_overrides(overrides: dict | None = None) -> dict:
+def twin_off(profile: dict | None) -> set[str]:
+    """Twin features the operator switched off in Change plan
+    (`entitlements.twinOff`, owner 2026-12-08): the seed, the hourly sweep,
+    the mirror and the daily Free switch leave them off."""
+    ent = (profile or {}).get("entitlements")
+    off = ent.get("twinOff") if isinstance(ent, dict) else None
+    return {k for k in (off or ()) if k in TWIN_FEATURES}
+
+
+def operator_off(plan_features: dict | None, overrides: dict | None) -> set[str]:
+    """The twin features an operator's Change plan leaves off: the plan's
+    features with the form's changes on top (the console sends only the
+    ticks that differ from the plan, so a feature the plan lacks and the
+    operator unticks is not in the request at all)."""
+    chosen = {**(plan_features or {}), **((overrides or {}).get("features") or {})}
+    return {k for k in TWIN_FEATURES if not chosen.get(k)}
+
+
+def twin_overrides(overrides: dict | None = None, off: set[str] | frozenset = frozenset()) -> dict:
     """Plan overrides with every guest-facing feature on and the twin's
     limits (TWIN_LIMITS): what a twin gets on top of its plan. A feature or
     limit the operator set in this change (Change plan sends every tick)
-    stays as set (owner 2026-11-28: an unticked feature stays off); the
+    stays as set (owner 2026-11-28: an unticked feature stays off), and so
+    does a feature switched off in an earlier change (`off`, twin_off); the
     twin's defaults only fill what the change leaves out (the mirror, the
     daily Free switch)."""
     out = dict(overrides or {})
-    out["features"] = {**{k: True for k in TWIN_FEATURES}, **(out.get("features") or {})}
+    out["features"] = {**{k: k not in off for k in TWIN_FEATURES}, **(out.get("features") or {})}
     out["limits"] = {**TWIN_LIMITS, **(out.get("limits") or {})}
     return out
 
@@ -707,12 +728,14 @@ class Seeder:
     # -- steps ------------------------------------------------------------
     def step_features(self) -> str | None:
         """Every guest-facing feature on (and the phone minutes), whatever
-        prod's plan is (dev only, owner 2026-11-24)."""
+        prod's plan is (dev only, owner 2026-11-24), except one an operator
+        switched off in Change plan (twin_off, owner 2026-12-08)."""
         if not enabled():
             raise StepFailed("Twin features are dev only.")
         ent = self.profile.get("entitlements") if isinstance(self.profile.get("entitlements"), dict) else {}
         features, limits = dict(ent.get("features") or {}), dict(ent.get("limits") or {})
-        missing = [k for k in TWIN_FEATURES if not features.get(k)]
+        off = twin_off(self.profile)                 # switched off by an operator: stays off
+        missing = [k for k in TWIN_FEATURES if not features.get(k) and k not in off]
         low = {k: v for k, v in TWIN_LIMITS.items() if int(limits.get(k) or 0) < v}
         if not missing and not low:
             return None
