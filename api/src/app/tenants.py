@@ -697,14 +697,14 @@ def set_plan(req) -> tuple[int, dict]:
         raise ApiError(400, "validation_failed", "Unknown plan. Pick one of the listed plans.",
                        fields={"planId": "Unknown plan. Pick one of the listed plans."})
     tenant, subscription = apply_plan(tenant_id, profile, plan, req.actor, overrides=overrides, force=force,
-                                      price_sek=price_sek, free=free)
+                                      price_sek=price_sek, free=free, by_operator=True)
     return 200, {"tenant": tenant, "subscription": subscription}
 
 
 def apply_plan(tenant_id: str, profile: dict, plan: dict, actor: str, *, overrides: dict | None = None,
                force: bool = False, price_sek: int | None = None, free: dict | None = None,
                expect_free_until: str | None = None, price_from: date | None = None,
-               agreement_pending: str | None = None) -> tuple[dict, dict | None]:
+               agreement_pending: str | None = None, by_operator: bool = False) -> tuple[dict, dict | None]:
     """Sets the plan, its entitlements (plus overrides) and the customer's
     own price; Free also sets its period (`free`), any other plan ends one.
     On Free the own price is the price after it: `price_sek` sets it (the
@@ -712,12 +712,19 @@ def apply_plan(tenant_id: str, profile: dict, plan: dict, actor: str, *, overrid
     `expect_free_until`: only while the customer is still on that free
     period (the daily switch, so a re-run never switches twice).
     `agreement_pending`: the day an agreement should start from, kept
-    until one runs (billing.freeSwitchAgreementPending)."""
+    until one runs (billing.freeSwitchAgreementPending).
+    `by_operator`: Change plan in this console; on a dev twin the features it
+    leaves off are remembered (entitlements.twinOff) so the twin's defaults,
+    seeds and sweeps never switch them back on."""
     plan_id = plan["planId"]
     is_free = plan_id == FREE_PLAN_ID
-    from .devtwin import applies_to, twin_overrides     # devtwin imports this module
+    from .devtwin import applies_to, operator_off, twin_off, twin_overrides     # devtwin imports this module
+    twin_off_now = None
     if applies_to(profile):
-        overrides = twin_overrides(overrides)          # dev: a twin keeps every guest-facing feature
+        # dev: a twin keeps every guest-facing feature, except those an operator switched off
+        twin_off_now = (operator_off(_known_features(plan.get("features")), overrides) if by_operator
+                        else twin_off(profile))
+        overrides = twin_overrides(overrides, twin_off_now)
     ent = _entitlements(plan, overrides)
     old_billing = profile.get("billing") if isinstance(profile.get("billing"), dict) else {}
     keep_price = is_free and price_sek is None
@@ -739,13 +746,17 @@ def apply_plan(tenant_id: str, profile: dict, plan: dict, actor: str, *, overrid
                        ":l": to_ddb_value(ent["limits"])})
         expression = ("SET planId = :p, entitlements.maxLocations = :m, entitlements.features = :f, "
                       "entitlements.limits = :l, updatedAt = :n, updatedBy = :b")
+        if twin_off_now is not None:
+            values[":twinoff"] = to_ddb_value(sorted(twin_off_now))
+            expression += ", entitlements.twinOff = :twinoff"
         if ever:
             values[":ever"] = to_ddb_value(ever)
             expression_add = " ADD entitlements.featuresEver :ever"
         else:
             expression_add = ""
     else:
-        values[":e"] = to_ddb_value({**ent, **({"featuresEver": ever} if ever else {})})
+        values[":e"] = to_ddb_value({**ent, **({"featuresEver": ever} if ever else {}),
+                                     **({"twinOff": sorted(twin_off_now)} if twin_off_now is not None else {})})
         expression, expression_add = "SET planId = :p, entitlements = :e, updatedAt = :n, updatedBy = :b", ""
     removes = []
     if custom_price is not None:

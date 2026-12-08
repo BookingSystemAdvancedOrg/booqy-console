@@ -759,12 +759,47 @@ def test_fiction_phone_range():
     assert not devtwin.fiction_phone("+46 8 123 45") and not devtwin.fiction_phone(None)
 
 
-def test_every_guest_feature_stays_on_through_a_plan_change(twin, tenant):
+def test_a_plan_change_on_a_twin_gives_what_the_form_shows(twin, tenant):
+    # The console form shows the new plan's ticks and sends only what differs
+    # from the plan: what it leaves off is off in the admin too (owner 2026-12-08).
     _seed(tenant)
+    plan = call("GET /platform/plans", {})[1]
+    starter = next(p for p in plan["plans"] if p["planId"] == "starter")
     status, body = call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant}, body={"planId": "starter"})
     assert status == 200, body
     ent = _profile(tenant)["entitlements"]
-    assert all(ent["features"][k] for k in devtwin.TWIN_FEATURES) and ent["limits"]["phoneAgentMinutesPerMonth"] == 100
+    for k in devtwin.TWIN_FEATURES:
+        assert ent["features"][k] is bool(starter["features"].get(k)), k
+    assert set(ent["twinOff"]) == {k for k in devtwin.TWIN_FEATURES if not starter["features"].get(k)}
+
+
+def test_a_feature_the_plan_lacks_and_the_operator_unticks_stays_off_through_seeds(twin, tenant):
+    _seed(tenant)
+    plan = call("GET /platform/plans", {})[1]
+    starter = next(p for p in plan["plans"] if p["planId"] == "starter")
+    # The form's ticks: everything on except gift cards and events; only differences from the plan are sent.
+    wanted = {k: k not in ("giftCards", "events") for k in devtwin.TWIN_FEATURES}
+    changed = {k: on for k, on in wanted.items() if bool(starter["features"].get(k)) != on}
+    status, body = call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant},
+                        body={"planId": "starter", "overrides": {"features": changed}})
+    assert status == 200, body
+    assert _seed(tenant)["status"] in ("ready", "partial")   # the seed and the hourly sweep run this
+    ent = _profile(tenant)["entitlements"]
+    assert ent["features"]["giftCards"] is False and ent["features"]["events"] is False
+    assert all(ent["features"][k] for k in devtwin.TWIN_FEATURES if k not in ("giftCards", "events"))
+    # Ticked again: the seed may fill it again later, and it is on now.
+    status, _ = call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant},
+                     body={"planId": "starter", "overrides": {"features": {**changed, "giftCards": True}}})
+    assert status == 200
+    ent = _profile(tenant)["entitlements"]
+    assert ent["features"]["giftCards"] is True and ent["twinOff"] == ["events"]
+
+
+def test_the_twin_defaults_skip_features_switched_off(twin):
+    out = devtwin.twin_overrides(None, {"waitlist"})
+    assert out["features"]["waitlist"] is False and out["features"]["giftCards"] is True
+    assert devtwin.twin_off({"entitlements": {"twinOff": ["phoneAgent", "nope"]}}) == {"phoneAgent"}
+    assert devtwin.operator_off({"giftCards": True}, {"features": {"giftCards": False}}) >= {"giftCards"}
 
 
 def test_a_feature_the_operator_unticks_stays_off_on_a_twin(twin, tenant):
@@ -776,8 +811,7 @@ def test_a_feature_the_operator_unticks_stays_off_on_a_twin(twin, tenant):
     ent = _profile(tenant)["entitlements"]
     assert ent["features"]["giftCards"] is False and ent["features"]["catering"] is False
     assert ent["limits"]["phoneAgentMinutesPerMonth"] == 30
-    # The features left out of the change still get the twin's default.
-    assert all(ent["features"][k] for k in devtwin.TWIN_FEATURES if k not in ("giftCards", "catering"))
+    assert {"giftCards", "catering"} <= set(ent["twinOff"])
     assert body["tenant"]["entitlements"]["features"]["giftCards"] is False
 
 
