@@ -353,3 +353,398 @@ def test_audit_written_by_a_retry_when_the_first_audit_failed(billed, stripe, mo
     monkeypatch.setattr(billing, "write_audit", real)
     _, again = _post(billed, {"method": "refund", "items": [{"invoiceId": "in_paid1", "amountSek": 100, "attempt": 1}]})
     assert again["results"][0]["ok"] and stripe["posts"] == 1 and len(_audits(billed)) == 1
+
+
+# ------------------------------------------------------------ onto Free after the month was invoiced
+def _december(aws, tenant, stripe, *, status, in_stripe=True, **extra):
+    """An agreement invoiced for December at 990 kr (1 237,50 kr incl VAT),
+    now on Free."""
+    from app import billing
+    from app.core import to_ddb_value
+    billing_map = {"customerId": CUS, "status": "active", "startsAt": "2026-12-01", "cycle": "advance",
+                   "paidThrough": "2026-12-31", "pricedThrough": "2026-12-31",
+                   "priceHistory": [{"from": "2026-12-01", "monthlySek": 990, "planName": "Starter"}], **extra}
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET billing = :b, planId = :p",
+                           ExpressionAttributeValues={":b": to_ddb_value(billing_map), ":p": {"S": "free"}})
+    inv = _invoice("in_dec", status=status, lines=(99_000,))
+    inv["metadata"] = {"kind": "advance", "periodStart": "2026-12-01", "periodEnd": "2026-12-31"}
+    if in_stripe:
+        stripe["invoices"][inv["id"]] = inv
+    billing.record_invoice(tenant, inv)
+    return inv
+
+
+def _onto_free(tenant, day):
+    from app import billing
+    from app.tenants import get_plan, get_profile
+    return billing.after_plan_change(tenant, get_profile(tenant), get_plan("free"), "ops@booqy.se", exact=True, on=day)
+
+
+def _audit_rows(aws, tenant, action):
+    items = aws["ddb"].query(TableName="dev-tenant", KeyConditionExpression="PK = :p AND begins_with(SK, :a)",
+                             ExpressionAttributeValues={":p": {"S": f"TENANT#{tenant}"}, ":a": {"S": "AUDIT#"}})["Items"]
+    return [i for i in items if i.get("action", {}).get("S") == action]
+
+
+def test_onto_free_credits_the_invoiced_days_on_an_open_invoice(finance, stripe, aws, tenant):  # noqa: F811
+    """Onto Free on 21 Dec, December invoiced at 990 kr: 21 to 31 Dec (11
+    of 31 days, 351,29 kr ex VAT) is credited on the open invoice, which
+    then owes that much less; off Free again on 28 Dec, 28 to 31 Dec is
+    invoiced again."""
+    from datetime import date
+    from app.tenants import get_plan, get_profile
+    from app import billing
+    _december(aws, tenant, stripe, status="open")
+    out = _onto_free(tenant, date(2026, 12, 21))
+    credit = out["credit"]
+    assert credit["failed"] == [] and credit["creditedSek"] == Decimal("351.29")
+    (note,) = stripe["notes"]
+    assert note["invoice"] == "in_dec" and note["total"] == 43911 and note["type"] == "pre_payment"
+    assert "21 dec till 31 dec 2026 krediteras" in note["memo"] and note["reason"] == "order_change"
+    assert stripe["invoices"]["in_dec"]["amount_remaining"] == 123750 - 43911
+    b = get_profile(tenant)["billing"]
+    assert b["paidThrough"] == "2026-12-31" and b["pricedThrough"] == "2026-12-20"
+    assert _audit_rows(aws, tenant, "billing_free_days_credited") and _audit_rows(aws, tenant, "invoice_credited")
+    # a rerun never credits twice
+    assert _onto_free(tenant, date(2026, 12, 21)).get("credit") is None and len(stripe["notes"]) == 1
+    # off Free on 28 Dec: 28 to 31 Dec (4 of 31 days) is invoiced again, the Free days are not
+    billing.after_plan_change(tenant, get_profile(tenant), get_plan("starter"), "ops@booqy.se", exact=True,
+                              on=date(2026, 12, 28))
+    profile = get_profile(tenant)
+    ((start, end),) = billing.pending_advance(profile["billing"], date(2026, 12, 28))
+    assert end == date(2026, 12, 31) and start <= date(2026, 12, 28)
+    assert billing.plan_for_range(profile, start, end)["feeSek"] == Decimal("127.74")
+
+
+def test_onto_free_after_a_paid_invoice_leaves_a_credit_on_the_balance(finance, stripe, aws, tenant):  # noqa: F811
+    """Free until a date (a later invoice takes the balance): credited."""
+    from datetime import date
+    _december(aws, tenant, stripe, status="paid", freeUntil="2027-03-31")
+    out = _onto_free(tenant, date(2026, 12, 1))       # the whole month, after the run
+    assert out["credit"]["creditedSek"] == Decimal("990.00")
+    (note,) = stripe["notes"]
+    assert note["total"] == 123750 and note["type"] == "post_payment" and note["refunds"] == []
+    assert out["credit"]["credited"][0]["method"] == "credit"
+
+
+@pytest.mark.parametrize("extra", [{}, {"freeUntil": "2027-03-31", "endsAt": "2027-01-31"}])
+def test_onto_free_with_no_later_invoice_refunds_a_paid_one(finance, stripe, aws, tenant, extra):  # noqa: F811
+    """Free with no end date, or the agreement ending: no later invoice
+    would take a balance, so the Free days are refunded to the card."""
+    from datetime import date
+    _december(aws, tenant, stripe, status="paid", **extra)
+    out = _onto_free(tenant, date(2026, 12, 21))
+    (credited,) = out["credit"]["credited"]
+    assert credited["method"] == "refund" and out["credit"]["failed"] == []
+    (note,) = stripe["notes"]
+    assert note["refunds"] == [{"refund": "re_1", "amount_refunded": 43911}] and "återbetalas" in note["memo"]
+
+
+def test_onto_free_never_refunds_an_invoice_paid_outside_stripe(finance, stripe, aws, tenant):  # noqa: F811
+    from datetime import date
+    inv = _december(aws, tenant, stripe, status="paid")
+    inv["paid_out_of_band"] = True
+    from app import billing
+    billing.record_invoice(tenant, inv)
+    out = _onto_free(tenant, date(2026, 12, 21))
+    assert out["credit"]["credited"][0]["method"] == "credit" and stripe["notes"][0]["refunds"] == []
+
+
+def test_onto_free_never_fails_when_the_credit_does(finance, stripe, aws, tenant):  # noqa: F811
+    """Stripe can't find the invoice: the plan change goes through, the
+    amount is audited and returned for the operator."""
+    from datetime import date
+    from app.tenants import get_profile
+    _december(aws, tenant, stripe, status="open", in_stripe=False)
+    out = _onto_free(tenant, date(2026, 12, 21))
+    (failed,) = out["credit"]["failed"]
+    assert failed["invoiceId"] == "in_dec" and failed["amountSek"] == Decimal("351.29") and failed["totalSek"] == Decimal("439.11")
+    assert out["credit"]["notCreditedSek"] == Decimal("351.29") and stripe["notes"] == []
+    # not credited: still priced and pending for the operator
+    b = get_profile(tenant)["billing"]
+    assert b["pricedThrough"] == "2026-12-31" and b["paidThrough"] == "2026-12-31"
+    (pending,) = b["creditPending"]
+    assert pending["from"] == "2026-12-21" and pending["invoiceId"] == "in_dec"
+    assert _audit_rows(aws, tenant, "billing_free_days_credit_failed")
+    from app import billing
+    from app.tenants import get_plan
+    # off Free again on 28 Dec: 28 to 31 Dec stays charged on December's
+    # invoice (never invoiced twice) and the hand credit shrinks to 21 to
+    # 27 Dec (7 of 31 days of 990 kr)
+    billing.after_plan_change(tenant, get_profile(tenant), get_plan("starter"), "ops@booqy.se", exact=True,
+                              on=date(2026, 12, 28))
+    b = get_profile(tenant)["billing"]
+    assert b["paidThrough"] == "2026-12-31"
+    assert billing.pending_advance(b, date(2026, 12, 28)) == []
+    (pending,) = b["creditPending"]
+    assert pending["periodEnd"] == "2026-12-27" and Decimal(pending["amountSek"]) == Decimal("223.55")
+    assert Decimal(pending["totalSek"]) == Decimal("279.44")
+    assert _audit_rows(aws, tenant, "billing_free_days_credit_reduced")
+
+
+def test_onto_free_saved_again_retries_a_failed_credit(finance, stripe, aws, tenant):  # noqa: F811
+    from datetime import date
+    from app.tenants import get_profile
+    from app import billing
+    inv = _december(aws, tenant, stripe, status="open")
+    billing._mark(billing._invoice_row(tenant, inv), prices=[{"from": "2026-12-01", "monthlySek": 990, "planName": "Starter"}])
+    stripe["fail"].add(inv["id"])
+    assert _onto_free(tenant, date(2026, 12, 21))["credit"]["failed"]
+    stripe["fail"].discard(inv["id"])
+    stripe["keys"].clear()
+    out = _onto_free(tenant, date(2026, 12, 21))
+    assert out["credit"]["failed"] == [] and out["credit"]["creditedSek"] == Decimal("351.29")
+    b = get_profile(tenant)["billing"]
+    assert b["pricedThrough"] == "2026-12-20" and "creditPending" not in b
+
+
+def test_onto_free_credits_what_the_invoice_charged_after_history_was_trimmed(finance, stripe, aws, tenant):  # noqa: F811
+    """The price history no longer holds December's price (only a later
+    one): the credit still takes back what December's invoice charged, from
+    the prices kept on its ledger row."""
+    from datetime import date
+    from app import billing
+    inv = _december(aws, tenant, stripe, status="open")
+    row = billing._invoice_row(tenant, inv)
+    billing._mark(row, prices=[{"from": "2026-12-01", "monthlySek": 990, "planName": "Starter"}])
+    billing._write_billing(tenant, {"priceHistory": [{"from": "2027-01-01", "monthlySek": 1990, "planName": "Growth"}]})
+    out = _onto_free(tenant, date(2026, 12, 21))
+    assert out["credit"]["creditedSek"] == Decimal("351.29") and out["credit"]["failed"] == []
+
+
+def test_onto_free_skips_an_invoice_with_too_little_left(finance, stripe, aws, tenant):  # noqa: F811
+    """Two invoices hold the day: the newest has too little left (mostly
+    credited already), so the credit goes on the one that still has it."""
+    from datetime import date
+    from app import billing
+    _december(aws, tenant, stripe, status="open")
+    inv = _invoice("in_small", status="open", lines=(99_000,))
+    inv["metadata"] = {"kind": "advance", "periodStart": "2026-12-10", "periodEnd": "2026-12-31"}
+    inv["created"] = 1_800_100_000
+    inv["amount_remaining"] = 1_000
+    stripe["invoices"][inv["id"]] = inv
+    billing.record_invoice(tenant, inv)
+    out = _onto_free(tenant, date(2026, 12, 21))
+    (credited,) = out["credit"]["credited"]
+    assert credited["invoiceId"] == "in_dec" and out["credit"]["failed"] == []
+
+
+def test_onto_free_when_stripe_cannot_say_if_the_note_was_made(finance, stripe, aws, tenant, monkeypatch):  # noqa: F811
+    """The credit failed and Stripe can't be asked whether a note was made:
+    reported to check Stripe first, never as a plain hand credit."""
+    from datetime import date
+    from app import billing
+    inv = _december(aws, tenant, stripe, status="open")
+    stripe["fail"].add(inv["id"])
+    monkeypatch.setattr(billing, "_existing_note", lambda *a, **k: (_ for _ in ()).throw(billing.ApiError(
+        502, "stripe_error", "Stripe: timeout")))
+    (failed,) = _onto_free(tenant, date(2026, 12, 21))["credit"]["failed"]
+    assert failed["error"] == "check_stripe" and failed["requestId"] in failed["message"]
+
+
+def test_onto_free_after_a_change_on_the_first_credits_what_december_charged(finance, stripe, aws, tenant):  # noqa: F811
+    """Growth recorded from 1 Jan before the 1 Dec run: December was
+    invoiced at Starter's 990 kr, so onto Free on 21 Dec credits 11 days of
+    990 kr, not of Growth's price; January is not billed at Growth."""
+    from datetime import date
+    from app import billing
+    from app.tenants import get_profile
+    _december(aws, tenant, stripe, status="open")
+    b = get_profile(tenant)["billing"]
+    b["priceHistory"] = [{"from": "2026-11-01", "monthlySek": 790, "planName": "Starter"},
+                         {"from": "2026-12-01", "monthlySek": 990, "planName": "Starter"},
+                         {"from": "2027-01-01", "monthlySek": 1990, "planName": "Growth"}]
+    billing._write_billing(tenant, billing._invoiced_through(b, date(2026, 12, 31), priced=True, start=date(2026, 12, 1)))
+    out = _onto_free(tenant, date(2026, 12, 21))
+    assert out["credit"]["creditedSek"] == Decimal("351.29") and out["credit"]["failed"] == []
+    history = get_profile(tenant)["billing"]["priceHistory"]
+    assert [(h["from"], h["monthlySek"]) for h in history] == [("2026-12-01", 990), ("2026-12-21", 0)]
+
+
+def test_onto_free_again_credits_the_invoice_made_off_free(finance, stripe, aws, tenant):  # noqa: F811
+    """Free on 5 Dec (credited on December's invoice), off Free on 10 Dec
+    (10 to 31 Dec invoiced again), Free again on 15 Dec: 15 to 31 Dec is
+    credited on the invoice from 10 Dec, the one that charged them."""
+    from datetime import date
+    from app import billing
+    from app.tenants import get_plan, get_profile
+    _december(aws, tenant, stripe, status="open")
+    _onto_free(tenant, date(2026, 12, 5))
+    billing.after_plan_change(tenant, get_profile(tenant), get_plan("starter"), "ops@booqy.se", exact=True,
+                              on=date(2026, 12, 10))
+    inv = _invoice("in_b10", status="open", lines=(70_258,))      # 22 of 31 days of 990 kr
+    inv["metadata"] = {"kind": "advance", "periodStart": "2026-12-10", "periodEnd": "2026-12-31"}
+    inv["created"] = 1_800_100_000
+    stripe["invoices"][inv["id"]] = inv
+    billing.record_invoice(tenant, inv)
+    billing._write_billing(tenant, {"paidThrough": "2026-12-31", "pricedThrough": "2026-12-31"})
+    out = _onto_free(tenant, date(2026, 12, 15))
+    (credited,) = out["credit"]["credited"]
+    assert credited["invoiceId"] == "in_b10" and out["credit"]["failed"] == []
+    assert credited["amountSek"] == Decimal("542.90")                # 17 of 31 days of 990 kr
+    assert [n["invoice"] for n in stripe["notes"]] == ["in_dec", "in_b10"]
+
+
+def test_onto_free_with_the_note_made_but_bookkeeping_failed_is_not_for_hand_crediting(
+        finance, stripe, aws, tenant, monkeypatch):  # noqa: F811
+    from datetime import date
+    from app import billing
+
+    def boom(*a, **k):
+        raise RuntimeError("ddb throttled")
+    _december(aws, tenant, stripe, status="open")
+    monkeypatch.setattr(billing, "record_credit_note", boom)
+    out = _onto_free(tenant, date(2026, 12, 21))
+    (credited,) = out["credit"]["credited"]
+    assert out["credit"]["failed"] == [] and credited["creditNoteId"] == stripe["notes"][0]["id"]
+    assert "ddb throttled" in credited["warning"] and credited["createdNotRecorded"] is True
+    assert not _audit_rows(aws, tenant, "billing_free_days_credit_failed")
+
+
+def test_onto_free_note_made_and_recorded_on_the_second_try(finance, stripe, aws, tenant, monkeypatch):  # noqa: F811
+    from datetime import date
+    from app import billing
+    real, calls = billing.record_credit_note, []
+
+    def once(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("ddb throttled")
+        return real(*a, **k)
+    _december(aws, tenant, stripe, status="open")
+    monkeypatch.setattr(billing, "record_credit_note", once)
+    (credited,) = _onto_free(tenant, date(2026, 12, 21))["credit"]["credited"]
+    assert credited["createdNotRecorded"] is False and len(calls) == 2
+    assert billing.credits_by_invoice(tenant)["in_dec"]["creditedSek"] == Decimal("439.11")
+
+
+# ------------------------------------------------------------ a failed Free credit, credited by hand
+def _failed_free_credit(aws, tenant, stripe):
+    """December (990 kr) open; onto Free on 21 Dec, the credit fails:
+    439,11 kr incl VAT pending for the operator."""
+    from datetime import date
+    inv = _december(aws, tenant, stripe, status="open")
+    stripe["fail"].add(inv["id"])
+    (failed,) = _onto_free(tenant, date(2026, 12, 21))["credit"]["failed"]
+    stripe["fail"].discard(inv["id"])
+    assert failed["totalSek"] == Decimal("439.11")
+    return inv
+
+
+def _off_free(tenant, day):
+    from app import billing
+    from app.tenants import get_plan, get_profile
+    billing.after_plan_change(tenant, get_profile(tenant), get_plan("starter"), "ops@booqy.se", exact=True, on=day)
+    return get_profile(tenant)["billing"]
+
+
+def test_a_hand_credit_in_the_console_settles_the_failed_free_credit(finance, stripe, aws, tenant):  # noqa: F811
+    """The operator credits the pending 439,11 kr on the Billing tab: no
+    longer pending, the Free days are no longer priced, so off Free on 28
+    Dec, 28 to 31 Dec is invoiced again (never given away)."""
+    from datetime import date
+    from app import billing
+    from app.tenants import get_profile
+    _failed_free_credit(aws, tenant, stripe)
+    status, body = _post(tenant, {"method": "credit", "items": [{"invoiceId": "in_dec", "amountSek": "439.11"}]})
+    assert status == 200 and body["ok"] == 1
+    b = get_profile(tenant)["billing"]
+    assert "creditPending" not in b and b["pricedThrough"] == "2026-12-20" and b["paidThrough"] == "2026-12-31"
+    assert _audit_rows(aws, tenant, "billing_free_days_credit_settled")
+    b = _off_free(tenant, date(2026, 12, 28))
+    assert b["paidThrough"] == "2026-12-27"
+    ((start, end),) = billing.pending_advance(b, date(2026, 12, 28))
+    assert (start, end) == (date(2026, 12, 28), date(2026, 12, 31))
+    assert billing.plan_for_range(get_profile(tenant), start, end)["feeSek"] == Decimal("127.74")
+
+
+def test_a_hand_credit_made_outside_the_console_is_found_off_free(finance, stripe, aws, tenant):  # noqa: F811
+    """Credited in Stripe (the webhook wrote the CREDIT# row): off Free on 28
+    Dec it counts as the credit that failed, 28 to 31 Dec is invoiced again."""
+    from datetime import date
+    from app import billing
+    _failed_free_credit(aws, tenant, stripe)
+    finance.put_item(Item={"PK": f"TENANT#{tenant}", "SK": "CREDIT#2026-12-22#cn_hand", "creditNoteId": "cn_hand",
+                           "invoiceId": "in_dec", "totalSek": Decimal("439.11"), "amountSek": Decimal("351.29"),
+                           "refundedSek": Decimal(0), "createdAt": "2026-12-22T09:00:00Z"})
+    b = _off_free(tenant, date(2026, 12, 28))
+    assert "creditPending" not in b and b["pricedThrough"] == "2026-12-20" and b["paidThrough"] == "2026-12-27"
+    assert billing.pending_advance(b, date(2026, 12, 28)) == [(date(2026, 12, 28), date(2026, 12, 31))]
+    assert not _audit_rows(aws, tenant, "billing_free_days_credit_reduced")
+
+
+def test_a_hand_credit_from_before_the_failure_does_not_count(finance, stripe, aws, tenant):  # noqa: F811
+    from datetime import date
+    _failed_free_credit(aws, tenant, stripe)
+    finance.put_item(Item={"PK": f"TENANT#{tenant}", "SK": "CREDIT#2026-12-10#cn_old", "creditNoteId": "cn_old",
+                           "invoiceId": "in_dec", "totalSek": Decimal("500.00"), "amountSek": Decimal("400.00"),
+                           "refundedSek": Decimal(0), "createdAt": "2026-12-10T09:00:00Z"})
+    b = _off_free(tenant, date(2026, 12, 28))
+    assert b["paidThrough"] == "2026-12-31" and b["creditPending"][0]["periodEnd"] == "2026-12-27"
+
+
+def test_a_hand_credit_after_the_move_off_free_only_clears_the_list(finance, stripe, aws, tenant):  # noqa: F811
+    """Off Free first (the pending credit shrinks to 21 to 27 Dec, 279,44
+    kr), then credited by hand: dropped, 28 to 31 Dec stays charged."""
+    from datetime import date
+    from app.tenants import get_profile
+    _failed_free_credit(aws, tenant, stripe)
+    b = _off_free(tenant, date(2026, 12, 28))
+    assert b["creditPending"][0]["offFrom"] == "2026-12-28"
+    status, body = _post(tenant, {"method": "credit", "items": [{"invoiceId": "in_dec", "amountSek": "279.44"}]})
+    assert status == 200 and body["ok"] == 1
+    b = get_profile(tenant)["billing"]
+    assert "creditPending" not in b and b["pricedThrough"] == "2026-12-31" and b["paidThrough"] == "2026-12-31"
+
+
+def test_a_smaller_hand_credit_leaves_the_free_credit_pending(finance, stripe, aws, tenant):  # noqa: F811
+    from app.tenants import get_profile
+    _failed_free_credit(aws, tenant, stripe)
+    status, body = _post(tenant, {"method": "credit", "items": [{"invoiceId": "in_dec", "amountSek": "100"}]})
+    assert status == 200 and body["ok"] == 1
+    b = get_profile(tenant)["billing"]
+    assert b["creditPending"] and b["pricedThrough"] == "2026-12-31"
+
+
+# ------------------------------------------------------------ off, on and off Free the same day
+def test_an_invoice_credited_from_its_first_day_no_longer_invoices_it(finance, stripe, aws, tenant, monkeypatch):  # noqa: F811
+    """Free from 1 Dec (December's invoice credited from its first day), off
+    Free the same day: December is invoiced anew, with its own keys, never
+    matched to the credited invoice."""
+    from datetime import date
+    from app import billing
+    from app.tenants import get_profile
+    monkeypatch.setenv("BILLING_TAX_RATE_ID", "txr_vat25")
+    inv = _december(aws, tenant, stripe, status="open", freeUntil="2027-03-31")
+    inv["metadata"].update({"tenantId": tenant})
+    _onto_free(tenant, date(2026, 12, 1))
+    row = billing._invoice_row(tenant, inv)
+    assert billing._ledger(tenant)[0]["creditedFrom"] == "2026-12-01"
+    assert billing._invoices_for(tenant, "advance", date(2026, 12, 1)) == (False, ["in_dec"])
+    b = _off_free(tenant, date(2026, 12, 1))
+    assert b["paidThrough"] == "2026-11-30"
+    assert billing.pending_advance(b, date(2026, 12, 1)) == [(date(2026, 12, 1), date(2026, 12, 31))]
+    fake, made = billing.stripe_request, []
+
+    class Made(Exception):
+        pass
+
+    def wrapper(method, path, params=None, **kw):
+        if method == "GET" and path == "/invoices":
+            return {"data": [inv]}                       # Stripe still lists the credited one
+        if method == "GET" and path.startswith("/customers/"):
+            return {}
+        if method == "POST" and path == "/invoices":
+            made.append(kw.get("idempotency_key"))
+            raise Made()
+        return fake(method, path, params, **kw)
+    monkeypatch.setattr(billing, "stripe_request", wrapper)
+    monkeypatch.setattr(billing, "compliance_params", lambda: {})
+    profile = get_profile(tenant)
+    with pytest.raises(Made):
+        billing.build_invoice(tenant, profile, date(2026, 12, 1), date(2026, 12, 31), billing.plan_of(profile), "invoicing")
+    assert made == [f"inv-advance-{tenant}-2026-12-01-r1"]
+    # an invoice credited from a later day still invoices its stretch
+    billing._mark(row, creditedFrom="2026-12-05")
+    assert billing._invoices_for(tenant, "advance", date(2026, 12, 1)) == (True, [])

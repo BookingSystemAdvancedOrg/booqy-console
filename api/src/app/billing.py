@@ -377,9 +377,14 @@ def _book(key: dict, flag: str, tenant_id: str, day: str, field: str, amount: De
     return True
 
 
+TERMINAL = ("paid", "void", "uncollectible")
+
+
 def record_invoice(tenant_id: str, invoice: dict) -> list[str]:
     """Upserts the ledger row (never over a newer webhook write) and books
-    revenue the way the webhook does. Returns what was booked."""
+    revenue the way the webhook does. Returns what was booked. An older
+    answer (a draft or open invoice) never moves a row that is already
+    paid, void or uncollectible back: nothing is written or booked then."""
     row = _invoice_row(tenant_id, invoice)
     key = {"PK": row["PK"], "SK": row["SK"]}
     names, values, sets = {}, {}, []
@@ -389,9 +394,20 @@ def record_invoice(tenant_id: str, invoice: dict) -> list[str]:
         names[f"#f{i}"] = k
         values[f":v{i}"] = to_ddb_value(val)
         sets.append(f"#f{i} = :v{i}")
-    client("dynamodb").update_item(TableName=finance_table(), Key={"PK": {"S": key["PK"]}, "SK": {"S": key["SK"]}},
-                                   UpdateExpression="SET " + ", ".join(sets),
-                                   ExpressionAttributeNames=names, ExpressionAttributeValues=values)
+    guard: dict = {}
+    if row["status"] not in TERMINAL:
+        names["#st"] = "status"
+        values.update({f":t{i}": {"S": s} for i, s in enumerate(TERMINAL)})
+        guard["ConditionExpression"] = "attribute_not_exists(#st) OR NOT (#st IN (" + ", ".join(
+            f":t{i}" for i in range(len(TERMINAL))) + "))"
+    try:
+        client("dynamodb").update_item(TableName=finance_table(), Key={"PK": {"S": key["PK"]}, "SK": {"S": key["SK"]}},
+                                       UpdateExpression="SET " + ", ".join(sets),
+                                       ExpressionAttributeNames=names, ExpressionAttributeValues=values, **guard)
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return []
+        raise
     booked = []
     status = row["status"]
     if status in ("open", "paid", "uncollectible", "void"):
@@ -570,19 +586,61 @@ def monthly_price(profile: dict, plan: dict | None = None) -> int:
     return int(plan.get("priceSek") or 0)
 
 
+def change_day(billing: dict, today: date) -> date:
+    """The day a plan or price change takes effect: the 1st of the next
+    month (the month running, also one that starts today and is not
+    invoiced yet, keeps the price it began with); an agreement scheduled to
+    start before that starts at the new price."""
+    nxt = month_end(today) + timedelta(days=1)
+    starts = _date(billing.get("startsAt"))
+    return starts if starts and today < starts < nxt else nxt
+
+
 def record_price(tenant_id: str, profile: dict, plan: dict | None = None, *, on: date | None = None,
-                 exact: bool = False) -> None:
-    """Remembers the price in force from `on` (today): the period running
-    keeps the price it began with, a change applies from the next one.
-    `exact` (onto or off Free): from `on` itself, the days before and after
-    it pro rata."""
+                 exact: bool = False, restart: bool = False) -> None:
+    """Remembers the price in force from `on` (today); a change of plan or
+    price passes the day change_day gives (the next month), an agreement's
+    first price its start. `exact` (onto or off Free): from `on` itself, the
+    days before and after it pro rata; a change already recorded for a
+    later day (change_day, not exact) is dropped, so the price after it is
+    the one now in force (dunning records it again if the plan's price
+    differs). `restart` (a new agreement): every entry of the old agreement
+    from `on` onwards is dropped, exact ones (Free) too, so none overrides
+    the new agreement's price.
+    Off Free (`exact` to a price above 0): the days from `on` are priced at
+    the price in force that day, the last non-Free entry's (a change since
+    applies from the next month, like any other), and a later change for a
+    paid plan still applies from its own day; the price now, when it
+    differs, from the day change_day gives."""
     plan = plan if plan is not None else plan_of(profile)
-    day = (on or _today()).isoformat()
-    history = [h for h in _billing(profile).get("priceHistory") or [] if h.get("from") != day]
-    entry = {"from": day, "monthlySek": monthly_price(profile, plan), "planName": plan.get("name") or profile.get("planId") or ""}
+    billing = _billing(profile)
+    on = on or _today()
+    day = on.isoformat()
+    current = {"monthlySek": monthly_price(profile, plan), "planName": plan.get("name") or profile.get("planId") or ""}
+    off_free = exact and not restart and current["monthlySek"] > 0
+    ordered = sorted(billing.get("priceHistory") or [], key=lambda h: h.get("from") or "")
+    base = next((h for h in reversed(ordered) if (h.get("from") or "") <= day and int(h.get("monthlySek") or 0) > 0
+                 and h.get("from") != day), None) if off_free else None
+
+    def dropped(h: dict) -> bool:
+        later = (h.get("from") or "") > day
+        if h.get("from") == day or (restart and later):
+            return True
+        if not exact or not later:
+            return False
+        # Onto Free every later entry goes (January on Free is never
+        # billed at a price scheduled for it); off Free only the exact
+        # ones and those at 0 kr, a scheduled change of a paid plan stays.
+        return not off_free or h.get("exact") or int(h.get("monthlySek") or 0) <= 0
+    history = [h for h in ordered if not dropped(h)]
+    entry = {"from": day, **({"monthlySek": int(base.get("monthlySek") or 0), "planName": base.get("planName") or ""}
+                             if base else current)}
     if exact:
         entry["exact"] = True
     history.append(entry)
+    if base and (entry["monthlySek"], entry["planName"]) != (current["monthlySek"], current["planName"]) \
+            and not any((h.get("from") or "") > day for h in history):
+        history.append({"from": change_day(billing, on).isoformat(), **current})
     _write_billing(tenant_id, {"priceHistory": sorted(history, key=lambda h: h["from"])})
 
 
@@ -611,6 +669,38 @@ def price_on(billing: dict, first_day: date, day: date) -> dict | None:
     later = [h for h in billing.get("priceHistory") or [] if h.get("exact")
              and first_day.isoformat() < (h.get("from") or "") <= day.isoformat()]
     return max([h for h in [base, *later] if h], key=lambda h: h.get("from") or "", default=None)
+
+
+def billed_prices(billing: dict, start: date, end: date) -> list[dict]:
+    """The price entries an invoice for [start, end] is priced from: the
+    one in force on its first day and every one since, to its end."""
+    base = prices_for(billing, start)
+    return [h for h in sorted(billing.get("priceHistory") or [], key=lambda h: h.get("from") or "")
+            if h == base or start.isoformat() < (h.get("from") or "") <= end.isoformat()]
+
+
+def charged_sek(billing: dict, start: date, end: date, a: date, b: date, fallback: int) -> tuple[Decimal, int]:
+    """What a fee line for [start, end] (a month or part of one, priced the
+    way invoice_plan prices it) charges for its days a to b, and the monthly
+    price on the first of them."""
+    days = period_days(*period_of(start))
+    active: set[date] = set()
+    for s, e in stints(billing):
+        d, last = max(start, s), min(end, e) if e else end
+        while d <= last:
+            active.add(d)
+            d += timedelta(days=1)
+    if not active:
+        return Decimal("0.00"), fallback
+    first = min(active)
+    counts: dict[int, int] = {}
+    price_at_a = None
+    for d in sorted(x for x in active if a <= x <= b):
+        price = int((price_on(billing, first, d) or {"monthlySek": fallback}).get("monthlySek") or 0)
+        counts[price] = counts.get(price, 0) + 1
+        price_at_a = price if price_at_a is None else price_at_a
+    fee = sum((prorate(p, n, days) for p, n in counts.items()), Decimal("0.00"))
+    return fee.quantize(CENTS), fallback if price_at_a is None else price_at_a
 
 
 def phase(billing: dict, today: date | None = None) -> str:
@@ -649,25 +739,60 @@ def _sub_period(sub: dict, billing: dict, field: str) -> date | None:
     return None
 
 
+def _stockholm_day(ts) -> date | None:
+    if isinstance(ts, (int, float)) and ts > 0:
+        return datetime.fromtimestamp(int(ts), STOCKHOLM).date()
+    return None
+
+
+def _invoice_period_start(invoice: dict) -> date | None:
+    """The first day a subscription invoice bills: its lines' period (an
+    advance invoice's own period_start is the earlier usage period, its
+    period_end the start of the period it bills), else that period_end,
+    else the day it was made."""
+    for line in (invoice.get("lines") or {}).get("data") or []:
+        day = _stockholm_day((line.get("period") or {}).get("start"))
+        if day:
+            return day
+    return _stockholm_day(invoice.get("period_end")) or _stockholm_day(invoice.get("created"))
+
+
+def _is_current_period_invoice(invoice: dict, period_start: date | None) -> bool:
+    """The open invoice for the subscription's current period (unknown
+    period: every open one counts, as before)."""
+    if period_start is None:
+        return True
+    day = _invoice_period_start(invoice)
+    # Stripe makes the renewal invoice at the period start; a day either
+    # side covers the hour it waits and the timezone.
+    return day is None or abs((day - period_start).days) <= 1
+
+
 def migrate_legacy(tenant_id: str, profile: dict, actor: str) -> dict | None:
     """A Stripe subscription from the first version (billed in advance):
-    cancelled without a final invoice, its open advance invoice voided, and
-    the agreement continues in advance per calendar month from the day after
-    the last period the subscription collected (paidThrough), so no day is
-    invoiced twice: the period end less a day when it was paid, the day
-    before the period when its open invoice was voided."""
+    cancelled without a final invoice, the open invoice of its current
+    period voided, and the agreement continues in advance per calendar
+    month from the day after the last period the subscription collected
+    (paidThrough), so no day is invoiced twice: the period end less a day
+    when it was paid, the day before the period when its open invoice was
+    voided. Open invoices of earlier periods stay open: still owed, still
+    reminded."""
     billing = _billing(profile)
     sub_id = billing.get("subscriptionId")
     if not sub_id:
         return None
     customer_id = billing.get("customerId")
-    voided = []
+    voided, kept = [], []
     sub: dict = {}
     if billing.get("status") not in ("canceled", "incomplete_expired"):
         sub = stripe_request("DELETE", f"/subscriptions/{sub_id}", {"invoice_now": "false", "prorate": "false"}) or {}
         if customer_id:
+            current = _sub_period(sub, billing, "period_start")
             page = stripe_request("GET", "/invoices", {"customer": customer_id, "subscription": sub_id, "status": "open", "limit": 100})
             for invoice in page.get("data") or []:
+                if not _is_current_period_invoice(invoice, current):
+                    kept.append(invoice["id"])
+                    continue
                 stripe_request("POST", f"/invoices/{invoice['id']}/void", {})
                 voided.append(invoice["id"])
     started = _date(billing.get("startedAt")) or _date(billing.get("termsSince")) or _today()
@@ -695,8 +820,8 @@ def migrate_legacy(tenant_id: str, profile: dict, actor: str) -> dict | None:
     }
     _write_billing(tenant_id, fields)
     write_audit(tenant_id, "billing_migrated_to_advance", actor, {"subscriptionId": sub_id, "voidedInvoices": voided,
-                                                                  "paidThrough": fields["paidThrough"]})
-    return {"subscriptionId": sub_id, "voided": voided, "paidThrough": fields["paidThrough"]}
+                                                                  "keptOpen": kept, "paidThrough": fields["paidThrough"]})
+    return {"subscriptionId": sub_id, "voided": voided, "keptOpen": kept, "paidThrough": fields["paidThrough"]}
 
 
 # ------------------------------------------------------------- what a period costs
@@ -1048,7 +1173,9 @@ def start_for(tenant_id: str, profile: dict, *, actor: str, method: str | None =
     _write_billing(tenant_id, fields)
     # From the start, or today for a later start: a price changed before a
     # scheduled start is the one it starts with.
-    record_price(tenant_id, get_profile(tenant_id), plan, on=min(first_day, today))
+    # A restart drops the old agreement's later changes (a backdated start
+    # would otherwise run at a list price recorded after its first day).
+    record_price(tenant_id, get_profile(tenant_id), plan, on=min(first_day, today), restart=True)
     try:
         sync_customer(tenant_id, get_profile(tenant_id), actor=actor)
     except ApiError as e:
@@ -1166,14 +1293,16 @@ def card_link(req) -> tuple[int, dict]:
 # ------------------------------------------------------------- hooks from tenants
 def after_plan_change(tenant_id: str, profile: dict, plan: dict, actor: str, *, exact: bool = False,
                       on: date | None = None, before: dict | None = None) -> dict | None:
-    """A changed plan or price applies from the next month: the one running
-    is already invoiced in advance (priceHistory). Onto or off Free
+    """A changed plan or price applies from the next month (change_day):
+    the one running is already invoiced in advance (priceHistory), also when
+    the change comes on the 1st before that day's run. Onto or off Free
     (`exact`) applies from `on` (today), pro rata: days of the current
     month invoiced at 0 kr (Free) are invoiced again from `on` (paidThrough
-    moves back), days already invoiced at a price never are. An agreement
-    from before price history first gets the price it ran at (`before`,
-    the profile before the change) from its start, so its days before the
-    change keep that price."""
+    moves back), days already invoiced at a price never are; onto Free
+    after the month was invoiced at a price, those days are credited on its
+    invoice (_credit_free_days). An agreement from before price history
+    first gets the price it ran at (`before`, the profile before the change)
+    from its start, so its days before the change keep that price."""
     billing = _billing(profile)
     if not agreement_running(billing):
         return None
@@ -1183,17 +1312,298 @@ def after_plan_change(tenant_id: str, profile: dict, plan: dict, actor: str, *, 
         if started < today:
             record_price(tenant_id, before, plan_of(before), on=started)
             profile = get_profile(tenant_id)
-    record_price(tenant_id, profile, plan, on=today, exact=exact)
+    old = profile if _billing(profile).get("priceHistory") or before is None else before
+    effective = today if exact else change_day(billing, today)
+    record_price(tenant_id, profile, plan, on=effective, exact=exact)
     done = _date(billing.get("paidThrough")) if billing.get("cycle") == "advance" else None
+    out: dict = {"monthlySek": monthly_price(profile, plan),
+                 "priceSek": int(billing["priceSek"]) if billing.get("priceSek") is not None else None,
+                 "from": effective.isoformat()}
     if exact and done and done >= today:
         priced = _date(billing.get("pricedThrough"))
+        if monthly_price(profile, plan) == 0 and (priced is None or priced >= today):
+            credit = _credit_free_days(tenant_id, old, plan_of(before) if before is not None else plan_of(old),
+                                       get_profile(tenant_id), plan, today,
+                                       min(done, priced) if priced else done, actor, strict=priced is not None)
+            if credit:
+                out["credit"] = credit
+                # The days from today are settled at 0 kr (paidThrough
+                # stays). Credited: no longer priced, so off Free again
+                # this month they are invoiced again from that day. Not
+                # credited (an operator credits them by hand from the
+                # failed audit): still priced, so off Free again they stay
+                # charged on that invoice, never invoiced twice, and the
+                # hand credit shrinks to the Free days (creditPending).
+                # A rerun the same day retries the credit (same request id).
+                pending = [p for p in _billing(get_profile(tenant_id)).get("creditPending") or []
+                           if p.get("from") != today.isoformat()]
+                pending += [{**f, "from": today.isoformat()} for f in credit["failed"]]
+                fields: dict = {"creditPending": pending or None}
+                if not credit["failed"]:
+                    fields["pricedThrough"] = (today - timedelta(days=1)).isoformat()
+                _write_billing(tenant_id, fields)
+        elif monthly_price(profile, plan) > 0 and billing.get("creditPending"):
+            # Credited by hand since it failed: as if the credit had gone
+            # through, so the days from today are invoiced again.
+            try:
+                settled = _settle_pending_by_hand(tenant_id, actor, free_days_running=True)
+            except Exception as e:   # noqa: BLE001 - the plan change never stops here
+                log.warning("hand credits of %s not checked: %s", tenant_id, getattr(e, "message", e))
+                settled = None
+            if settled is not None:
+                priced = settled
+            _shrink_pending_credit(tenant_id, _billing(get_profile(tenant_id)), today, actor)
         back = max(today - timedelta(days=1), priced) if priced else today - timedelta(days=1)
         if back < done:
             _write_billing(tenant_id, {"paidThrough": back.isoformat()})
             write_audit(tenant_id, "billing_rewound", actor, {"paidThrough": back.isoformat(), "from": done.isoformat()})
-    _start, end = period_of(today)
-    return {"monthlySek": monthly_price(profile, plan), "priceSek": int(billing["priceSek"]) if billing.get("priceSek") is not None else None,
-            "from": today.isoformat() if exact else (end + timedelta(days=1)).isoformat()}
+    return out
+
+
+def _credit_free_days(tenant_id: str, old: dict, old_plan: dict, new: dict, plan: dict, today: date, last: date, actor: str,
+                      *, strict: bool) -> dict | None:
+    """Onto Free after the month was invoiced at a price: per month, what
+    its invoice charged for the days from `today` to `last` (priced from the
+    prices the invoice was built with, kept on its ledger row) less what
+    they cost now (0 kr on Free), credited on that invoice with a Stripe
+    credit note (an open invoice owes less, a paid one leaves a credit on
+    the customer's balance for the next invoice). Never stops the plan
+    change: an invoice not found, or Stripe refusing, is audited and
+    returned with its amount (amountSek ex VAT, totalSek incl VAT) for an
+    operator to credit by hand. `strict`: a month without an invoice is
+    reported (the days were priced), else it was never invoiced at a price
+    and is skipped."""
+    billing, old_billing = _billing(new), _billing(old)
+    customer_id = billing.get("customerId")
+    fallback = monthly_price(old, old_plan)
+    rows = [r for r in _ledger(tenant_id) if r.get("kind") in ("advance", "closing")
+            and r.get("status") not in ("void", "draft")]
+    # Newest first: of the invoices whose period holds a day, the one
+    # starting latest (off Free and back on in one month: the invoice made
+    # again from the off-Free day, not the month's first one, already
+    # credited from the earlier Free day), the newest on a tie.
+    rows.sort(key=lambda r: ((r.get("periodStart") or "")[:10], r.get("createdAt") or "", r.get("SK") or ""), reverse=True)
+    try:
+        credits: dict | None = credits_by_invoice(tenant_id)
+    except Exception as e:   # noqa: BLE001 - Stripe's own check (more_than_left) still holds
+        log.warning("credit notes of %s not read: %s", tenant_id, getattr(e, "message", e))
+        credits = None
+    credited, failed = [], []
+    for a, b in month_segments(today, last):
+        covering = [r for r in rows if (r.get("periodStart") or "")[:10] <= a.isoformat() <= (r.get("periodEnd") or "")[:10]]
+        options = []
+        for r in covering:
+            seg_start = max(a.replace(day=1), _date(r.get("periodStart")) or a)
+            seg_end = min(month_end(a), _date(r.get("periodEnd")) or b)
+            basis = {**old_billing, "priceHistory": r["prices"]} if r.get("prices") else old_billing
+            charged, price = charged_sek(basis, seg_start, seg_end, a, seg_end, fallback)
+            now_cost, _ = charged_sek(billing, seg_start, seg_end, a, seg_end, monthly_price(new, plan))
+            subtotal, total = Decimal(r.get("subtotalSek") or 0), Decimal(r.get("totalSek") or 0)
+            diff = charged - now_cost
+            wanted = _cents(diff * total / subtotal) if subtotal > 0 and diff > 0 else 0
+            options.append((r, seg_end, diff, wanted, price))
+        # The newest invoice with enough left to take the credit; else the
+        # newest (Stripe's refusal is then reported).
+        pick = next((o for o in options if o[3] > 0 and creditable_sek(o[0], (credits or {}).get(o[0].get("invoiceId")))
+                     >= sek(o[3])), next((o for o in options if o[2] > 0), options[0] if options else None))
+        if pick is None:
+            charged, price = charged_sek(old_billing, a.replace(day=1), b, a, b, fallback)
+            now_cost, _ = charged_sek(billing, a.replace(day=1), b, a, b, monthly_price(new, plan))
+            if charged - now_cost > 0 and strict:
+                failed.append({"periodStart": a.isoformat(), "periodEnd": b.isoformat(), "amountSek": charged - now_cost,
+                               "monthlySek": price, "invoiceId": None, "error": "invoice_not_found"})
+            continue
+        row, seg_end, diff, wanted, price = pick
+        if diff <= 0:
+            continue
+        # A paid invoice: the money goes back to the card when no later
+        # invoice would take a balance (Free with no end date, or the
+        # agreement ending); else it stays on the balance for the next one.
+        method = ("refund" if row.get("status") == "paid" and not row.get("paidOutOfBand")
+                  and (not billing.get("freeUntil") or billing.get("endsAt")) else "credit")
+        entry = {"periodStart": a.isoformat(), "periodEnd": seg_end.isoformat(), "amountSek": diff, "monthlySek": price,
+                 "invoiceId": row.get("invoiceId"), "number": row.get("number"), "totalSek": sek(wanted), "method": method}
+        if wanted <= 0 or not customer_id:
+            failed.append({**entry, "error": "invoice_not_found"})
+            continue
+        request_id = f"free-{row['invoiceId']}-{today.isoformat()}"
+        memo = (f"Byte till Booqy {plan.get('name') or 'Free'} från {sv_day(today)}: "
+                f"{period_text(a, seg_end)} krediteras" + (" och återbetalas." if method == "refund" else "."))
+        try:
+            _lock_invoice(tenant_id, row["invoiceId"], request_id)
+            try:
+                note = _credit_one(tenant_id, customer_id, {row["invoiceId"]: row},
+                                   {"invoiceId": row["invoiceId"], "amount": wanted, "attempt": 0},
+                                   {"method": method, "reason": "order_change", "memo": memo, "requestId": request_id},
+                                   actor)
+            finally:
+                _unlock_invoice(tenant_id, row["invoiceId"], request_id)
+            _mark_credited_from(row, a)
+            credited.append({**entry, "creditNoteId": note.get("creditNoteId"), "totalSek": note.get("totalSek")})
+        except Exception as e:   # noqa: BLE001 - the plan change never stops here
+            message = str(getattr(e, "message", None) or e)[:300]
+            log.warning("free days of %s not credited on %s: %s", tenant_id, row["invoiceId"], message)
+            note, known = _note_made(row["invoiceId"], request_id)
+            if note is not None:
+                # The note is in Stripe; only Booqy's bookkeeping after it
+                # failed: credited, never to be credited again by hand. Its
+                # ledger row is written again now (and by the webhook,
+                # credit_note.created, if this fails too).
+                done = {**entry, "creditNoteId": note.get("id"), "totalSek": sek(note.get("total") or 0),
+                        "createdNotRecorded": True, "warning": message}
+                try:
+                    record_credit_note(tenant_id, note)
+                    done["createdNotRecorded"] = False
+                except Exception as e2:   # noqa: BLE001
+                    log.warning("credit note %s not recorded again: %s", note.get("id"), getattr(e2, "message", e2))
+                _mark_credited_from(row, a)
+                credited.append(done)
+                continue
+            if not known:
+                failed.append({**entry, "error": "check_stripe", "requestId": request_id,
+                               "message": f"Stripe could not be asked whether the credit note was made: check the "
+                                          f"invoice for a note with booqyRequest {request_id} before crediting by hand. "
+                                          f"{message}"[:300]})
+                continue
+            failed.append({**entry, "error": getattr(e, "code", None) or "stripe_error", "message": message})
+    if not credited and not failed:
+        return None
+    result = {"credited": credited, "failed": failed,
+              "creditedSek": sum((Decimal(c["amountSek"]) for c in credited), Decimal("0.00")),
+              "notCreditedSek": sum((Decimal(f["amountSek"]) for f in failed), Decimal("0.00"))}
+    if credited:
+        write_audit(tenant_id, "billing_free_days_credited", actor, {"from": today.isoformat(), "credited": credited})
+    if failed:
+        # The operator credits these by hand (Billing tab): amounts ex VAT.
+        write_audit(tenant_id, "billing_free_days_credit_failed", actor, {"from": today.isoformat(), "failed": failed})
+    return result
+
+
+def _note_made(invoice_id: str, request_id: str) -> tuple[dict | None, bool]:
+    """The credit note a failed credit made after all (found by its request
+    id), and whether Stripe could be asked: (None, False) when it could
+    not, so the note may exist (never reported for a plain hand credit)."""
+    try:
+        # A key no note carries ("cn-..." keys): only the request id matches.
+        return _existing_note(invoice_id, request_id, request_id), True
+    except Exception as e:   # noqa: BLE001
+        log.warning("credit notes of %s not read: %s", invoice_id, getattr(e, "message", e))
+        return None, False
+
+
+def _mark_credited_from(row: dict, day: date) -> None:
+    """The first day of an invoice's period credited for Free days
+    (creditedFrom, the earliest kept): credited from its first day, it no
+    longer invoices its stretch (_credited_from_start), so off Free again it
+    is invoiced anew. Never stops the plan change."""
+    first = min(day.isoformat(), (row.get("creditedFrom") or "9999-12-31")[:10])
+    try:
+        _mark(row, creditedFrom=first)
+        row["creditedFrom"] = first
+    except Exception as e:   # noqa: BLE001
+        log.warning("creditedFrom of %s not written: %s", row.get("invoiceId"), getattr(e, "message", e))
+
+
+def _credited_from_start(row: dict) -> bool:
+    credited = (row.get("creditedFrom") or "")[:10]
+    return bool(credited) and credited <= (row.get("periodStart") or "")[:10]
+
+
+def _credited_since(tenant_id: str) -> dict[str, list[tuple[date, Decimal, Decimal]]]:
+    """Per invoice its credit notes: (Stockholm day made, total incl VAT,
+    amount ex VAT), from the CREDIT# rows."""
+    rows = query_all(TableName=finance_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :c)",
+                     ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":c": {"S": "CREDIT#"}})
+    out: dict[str, list] = {}
+    for r in rows:
+        made = _parse(r.get("createdAt"))
+        day = made.astimezone(STOCKHOLM).date() if made else _date((r.get("SK") or "")[7:17])
+        if r.get("invoiceId") and day:
+            out.setdefault(r["invoiceId"], []).append((day, Decimal(r.get("totalSek") or 0), Decimal(r.get("amountSek") or 0)))
+    return out
+
+
+def _settled_pending(tenant_id: str, pending: list[dict]) -> list[dict]:
+    """The failed Free-days credits an operator has credited by hand since:
+    per invoice, its credit notes made from the day the credit failed cover
+    what was pending on it (incl VAT; ex VAT when the total is not known)."""
+    if not pending:
+        return []
+    notes = _credited_since(tenant_id)
+    by_invoice: dict[str, list[dict]] = {}
+    for p in pending:
+        if p.get("invoiceId"):
+            by_invoice.setdefault(p["invoiceId"], []).append(p)
+    settled = []
+    for invoice_id, items in by_invoice.items():
+        since = min(_date(p.get("from")) or date.min for p in items)
+        made = [(total, ex) for day, total, ex in notes.get(invoice_id) or [] if day >= since]
+        incl = all(p.get("totalSek") is not None for p in items)
+        owed = sum((Decimal(p.get("totalSek" if incl else "amountSek") or 0) for p in items), Decimal("0.00"))
+        got = sum((total if incl else ex for total, ex in made), Decimal("0.00"))
+        if made and got >= owed:
+            settled += items
+    return settled
+
+
+def _settle_pending_by_hand(tenant_id: str, actor: str, *, free_days_running: bool) -> date | None:
+    """Drops the pending Free-days credits an operator credited by hand.
+    While the Free days run (still on Free, or being moved off it now) and
+    every one of them is settled, it counts as the credit that failed: the
+    days from the Free day are no longer priced (pricedThrough moves to the
+    day before it, returned), so off Free they are invoiced again; a credit
+    left after the move off Free (shrunk to the Free days) is just dropped."""
+    billing = _billing(get_profile(tenant_id))
+    pending = billing.get("creditPending") or []
+    running = [p for p in pending if not p.get("offFrom")]
+    settled = _settled_pending(tenant_id, pending)
+    whole = bool(running) and free_days_running and all(p in settled for p in running)
+    drop = [p for p in settled if p.get("offFrom") or whole]
+    if not drop:
+        return None
+    fields: dict = {"creditPending": [p for p in pending if p not in drop] or None}
+    priced = None
+    if whole:
+        froms = [d for d in (_date(p.get("from")) for p in running) if d]
+        if froms:
+            priced = min(froms) - timedelta(days=1)
+            old = _date(billing.get("pricedThrough"))
+            priced = min(priced, old) if old else priced
+            fields["pricedThrough"] = priced.isoformat()
+    _write_billing(tenant_id, fields)
+    write_audit(tenant_id, "billing_free_days_credit_settled", actor, {"settled": drop, **(
+        {"pricedThrough": priced.isoformat()} if priced else {})})
+    return priced
+
+
+def _shrink_pending_credit(tenant_id: str, billing: dict, today: date, actor: str) -> None:
+    """Off Free on `today` while a Free-days credit failed: the days from
+    today stay charged on that invoice (they are not invoiced again, they
+    are priced), so the hand credit shrinks to the days before today."""
+    pending, changed, kept = billing.get("creditPending") or [], [], []
+    for p in pending:
+        start, end = _date(p.get("periodStart")), _date(p.get("periodEnd"))
+        if not start or not end or end < today:
+            kept.append(p if p.get("offFrom") or not end else {**p, "offFrom": today.isoformat()})
+            continue
+        if start >= today:
+            changed.append({**p, "amountSek": Decimal("0.00"), "totalSek": Decimal("0.00"), "periodEnd": None})
+            continue
+        through = today - timedelta(days=1)
+        amount = prorate(int(p.get("monthlySek") or 0), (through - start).days + 1, period_days(*period_of(start)))
+        old_amount, old_total = Decimal(p.get("amountSek") or 0), Decimal(p.get("totalSek") or 0)
+        total = (amount * old_total / old_amount).quantize(CENTS) if old_amount > 0 and old_total > 0 else None
+        # offFrom: the Free days ended; what is left is only theirs.
+        p = {**p, "periodEnd": through.isoformat(), "amountSek": amount, "totalSek": total, "offFrom": today.isoformat()}
+        changed.append(p)
+        kept.append(p)
+    if kept != pending:
+        _write_billing(tenant_id, {"creditPending": kept or None})
+    if not changed:
+        return
+    # Replaces the amounts of the failed credit's audit: these are what an
+    # operator still credits by hand (0 kr: nothing).
+    write_audit(tenant_id, "billing_free_days_credit_reduced", actor, {"from": today.isoformat(), "failed": changed})
 
 
 def cancel_for_offboarding(tenant_id: str, profile: dict, actor: str) -> dict | None:
@@ -1228,37 +1638,48 @@ def _ledger(tenant_id: str) -> list[dict]:
                      ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":i": {"S": "INVOICE#"}})
 
 
-def _already_invoiced(tenant_id: str, kind: str, start: date) -> bool:
-    return any(r.get("kind") == kind and (r.get("periodStart") or "")[:10] == start.isoformat()
-               and r.get("status") != "void" for r in _ledger(tenant_id))
+def _invoices_for(tenant_id: str, kind: str, start: date) -> tuple[bool, list[str]]:
+    """Whether the stretch from `start` is invoiced, and the invoices of it
+    that no longer count: credited for Free days from their first day
+    (creditedFrom), so off Free again the stretch is invoiced anew."""
+    rows = [r for r in _ledger(tenant_id) if r.get("kind") == kind and (r.get("periodStart") or "")[:10] == start.isoformat()
+            and r.get("status") not in ("void", "draft")]
+    credited = [r.get("invoiceId") for r in rows if _credited_from_start(r)]
+    return len(credited) < len(rows), credited
 
 
-def _invoiced_through(billing: dict, end: date, *, priced: bool) -> dict:
+
+def _invoiced_through(billing: dict, end: date, *, priced: bool, start: date | None = None) -> dict:
     """The fields once everything to `end` is invoiced: earlier agreements
-    that ended by then are done; prices before the next day are trimmed."""
+    that ended by then are done; prices before the one in force on the
+    first day invoiced (`start`, at the latest the 1st of `end`'s month) are
+    trimmed, so the month just invoiced can still be priced the way it was
+    (a credit onto Free later that month needs what it charged)."""
     left = [s for s in billing.get("previous") or [] if (_date(s.get("endsAt")) or end) > end]
     out = {"cycle": "advance", "paidThrough": end.isoformat(), "previous": left or None}
     if priced:
         out["pricedThrough"] = end.isoformat()
     history = sorted(billing.get("priceHistory") or [], key=lambda h: h.get("from") or "")
     if history:
-        nxt = (end + timedelta(days=1)).isoformat()
-        keep = max((i for i, h in enumerate(history) if (h.get("from") or "") <= nxt), default=0)
+        first = min(start, end.replace(day=1)) if start else end.replace(day=1)
+        keep = max((i for i, h in enumerate(history) if (h.get("from") or "") <= first.isoformat()), default=0)
         out["priceHistory"] = history[keep:]
     return out
 
 
-def _stripe_invoice_for(customer_id: str, tenant_id: str, kind: str, start: date) -> dict | None:
+def _stripe_invoice_for(customer_id: str, tenant_id: str, kind: str, start: date,
+                        skip: list[str] | tuple = ()) -> dict | None:
     """The stretch's invoice if Stripe already has it (a run that stopped
     after creating it, or a retry after Stripe forgot the idempotency key,
-    24 hours): the ledger may not know it yet."""
+    24 hours): the ledger may not know it yet. `skip`: invoices of it
+    credited for Free days from its first day, which no longer count."""
     # Newest first; a year back covers any rerun (the stretch is recent).
     since = int(time.time()) - 400 * 86400
     page = stripe_request("GET", "/invoices", {"customer": customer_id, "created[gte]": since, "limit": 100})
     for invoice in page.get("data") or []:
         md = invoice.get("metadata") or {}
         if (md.get("kind") == kind and md.get("tenantId") == tenant_id and md.get("periodStart") == start.isoformat()
-                and invoice.get("status") != "void"):
+                and invoice.get("status") != "void" and invoice.get("id") not in skip):
             return invoice
     return None
 
@@ -1296,12 +1717,13 @@ def build_invoice(tenant_id: str, profile: dict, start: date, end: date, plan: d
     plan_ = plan_for_range(profile, start, end, plan, kind)
     result = {"tenantId": tenant_id, "name": profile.get("name"), **{k: val for k, val in plan_.items() if k != "parts"}}
     if plan_["nothingToInvoice"]:
-        _write_billing(tenant_id, _invoiced_through(billing, end, priced=False))
+        _write_billing(tenant_id, _invoiced_through(billing, end, priced=False, start=start))
         result["invoiceId"] = None
         return result
     customer_id = billing.get("customerId") or ensure_customer(tenant_id, profile, actor)
-    if _already_invoiced(tenant_id, kind, start):
-        _write_billing(tenant_id, _invoiced_through(billing, end, priced=True))
+    invoiced, credited = _invoices_for(tenant_id, kind, start)
+    if invoiced:
+        _write_billing(tenant_id, _invoiced_through(billing, end, priced=True, start=start))
         result["invoiceId"] = "exists"
         return result
     tax = env("BILLING_TAX_RATE_ID", "")
@@ -1311,8 +1733,10 @@ def build_invoice(tenant_id: str, profile: dict, start: date, end: date, plan: d
         raise ApiError(500, "no_seller_details", "Invoices are on hold: Booqy's own company details are missing ("
                        + ", ".join(seller_missing()) + "), and the law requires them on every invoice.")
     method, due, _card = collection_for(customer_id, billing)
-    key = f"{kind}-{tenant_id}-{start.isoformat()}"
-    invoice = _stripe_invoice_for(customer_id, tenant_id, kind, start)
+    # Invoiced anew after a Free credit took the earlier one back: its own
+    # keys, never Stripe's answer for the earlier one.
+    key = f"{kind}-{tenant_id}-{start.isoformat()}" + (f"-r{len(credited)}" if credited else "")
+    invoice = _stripe_invoice_for(customer_id, tenant_id, kind, start, credited)
     found = invoice
     if invoice is None:
         params = {"customer": customer_id, "currency": "sek", "collection_method": method, "auto_advance": "false",
@@ -1353,11 +1777,24 @@ def build_invoice(tenant_id: str, profile: dict, start: date, end: date, plan: d
                 delivery = "charged"
         except ApiError as e:
             delivery = f"not {'sent' if method == 'send_invoice' else 'charged'} (Stripe retries): {e.message}"
+            # The finalize answer may be old news by now (a charge that went
+            # through after all, a webhook since): the ledger gets Stripe's
+            # invoice as it is now.
+            try:
+                invoice = stripe_request("GET", f"/invoices/{invoice['id']}") or invoice
+            except ApiError as e2:
+                log.warning("invoice %s not read again after a failed delivery: %s", invoice["id"], e2.message)
     record_invoice(tenant_id, invoice)
     row = _invoice_row(tenant_id, invoice)
-    _mark(row, periodStart=start.isoformat(), periodEnd=end.isoformat(), feeSek=plan_["feeSek"], kind=kind,
-          billedDays=plan_["billedDays"], collectionMethod=method)
-    _write_billing(tenant_id, _invoiced_through(billing, end, priced=True))
+    marks = {"periodStart": start.isoformat(), "periodEnd": end.isoformat(), "feeSek": plan_["feeSek"], "kind": kind,
+             "billedDays": plan_["billedDays"], "collectionMethod": method}
+    prices = billed_prices(billing, start, end)
+    if prices:
+        # What the invoice was priced from, so a credit later (onto Free)
+        # takes back what it charged, whatever priceHistory says by then.
+        marks["prices"] = prices
+    _mark(row, **marks)
+    _write_billing(tenant_id, _invoiced_through(billing, end, priced=True, start=start))
     write_audit(tenant_id, "invoice_created", actor, {"invoiceId": invoice["id"], "number": invoice.get("number"),
                                                       "kind": kind, "period": plan_["period"], "feeSek": plan_["feeSek"],
                                                       "totalSek": plan_["totalSek"], "delivery": delivery,
@@ -1949,6 +2386,18 @@ def ops_reminder(profile: dict, row: dict, step: int, late: int) -> bool:
     return True
 
 
+def _stale(row: dict, fresh: dict) -> bool:
+    """Stripe's invoice differs from the ledger row in what reminders, fees
+    and the operators' list read: status, what is left, paid or the total
+    (only the amounts Stripe's answer carries)."""
+    if fresh.get("status") != row.get("status"):
+        return True
+    for field, name in (("amount_remaining", "amountRemainingSek"), ("amount_paid", "amountPaidSek"), ("total", "totalSek")):
+        if field in fresh and sek(fresh.get(field) or 0) != Decimal(row.get(name) or 0):
+            return True
+    return False
+
+
 def work_invoices(profile: dict, now: datetime, actor: str) -> dict:
     """One customer's late and late-paid invoices: reminders to the
     restaurant and to the operators at each step, the reminder fee and the
@@ -1968,25 +2417,34 @@ def work_invoices(profile: dict, now: datetime, actor: str) -> dict:
     reminder_fee = _env_num("BILLING_REMINDER_FEE_SEK", "60")
     reference, margin = _env_num("BILLING_REFERENCE_RATE_PCT", "2"), _env_num("BILLING_INTEREST_MARGIN_PCT", "8")
     to = billing_email_of(profile)
+    credits: dict | None = None
     for row in open_invoices(tenant_id):
         late = days_late(row, now)
         number = row.get("number") or row["invoiceId"]
         is_fee_invoice = row.get("kind") in ("fees", "late_fees")
+        unverified = False
         if row.get("status") in OWED and late >= 1:
-            # Never remind or charge a fee on an invoice paid (or voided)
-            # whose webhook was missed: ask Stripe first.
+            # Never remind or charge a fee on an invoice paid, voided or
+            # credited whose webhook was missed: ask Stripe first, and keep
+            # the ledger's amounts in step with its answer. Stripe not
+            # answering: no reminder and no fee this run (the next run asks
+            # again); the operators' list still shows it, unverified.
             try:
                 fresh = stripe_request("GET", f"/invoices/{row['invoiceId']}")
-            except ApiError:
-                fresh = None
-            if fresh and fresh.get("status") and fresh["status"] != row.get("status"):
+            except ApiError as e:
+                log.warning("invoice %s not read from Stripe: %s", row["invoiceId"], e.message)
+                fresh, unverified = None, True
+            if fresh and fresh.get("status") and _stale(row, fresh):
                 record_invoice(tenant_id, fresh)
-                row = {**row, **{k: val for k, val in _invoice_row(tenant_id, fresh).items() if val is not None}}
+                row = {**row, **{k: val for k, val in _invoice_row(tenant_id, fresh).items()
+                                 if val is not None and k not in ("PK", "SK")}}
                 late = days_late(row, now)
         if row.get("status") in OWED and late >= 1:
             out["overdue"].append({"tenantId": tenant_id, "name": name, "number": number, "late": late,
                                    "amountSek": row.get("amountRemainingSek") or row.get("totalSek"),
-                                   "dueDate": (due_iso(row) or "")[:10]})
+                                   "dueDate": (due_iso(row) or "")[:10], **({"unverified": True} if unverified else {})})
+        if unverified:
+            continue
         reached = [st for st in steps if row.get("status") in OWED and late >= st]
         if reached:
             top = max(reached)
@@ -2070,8 +2528,21 @@ def work_invoices(profile: dict, now: datetime, actor: str) -> dict:
                     if st != max(new_ops):
                         _claim(row, f"opsReminder{st}At")
                 out["ops"].append(f"{name} {number} (step {max(new_ops)})")
-        if row.get("status") == "paid" and late >= 1 and not is_fee_invoice and _claim(row, "interestAdded"):
-            amount = interest_sek(Decimal(row.get("totalSek") or 0), late, reference_pct=reference, margin_pct=margin)
+        interest_due = row.get("status") == "paid" and late >= 1 and not is_fee_invoice
+        if interest_due and credits is None and not row.get("interestAdded"):
+            # Read before the claim: a failed read leaves nothing claimed,
+            # so the next run charges the interest.
+            credits = credits_by_invoice(tenant_id)
+        if interest_due and _claim(row, "interestAdded"):
+            # Interest on what was paid late, less what credit notes took
+            # back from it since: a credited invoice owes no interest on the
+            # credited part (nothing, when all of it was).
+            base = (Decimal(row.get("amountPaidSek") or 0)
+                    - Decimal(((credits or {}).get(row["invoiceId"]) or {}).get("postPaymentSek") or 0))
+            if base <= 0:
+                _mark(row, interestSek=Decimal("0.00"), interestDays=late, interestInvoiceId="-")
+                continue
+            amount = interest_sek(base, late, reference_pct=reference, margin_pct=margin)
             try:
                 inv_id = None
                 if amount >= 1:
@@ -2107,7 +2578,8 @@ def overdue_summary(overdue: list[dict], today: date) -> bool:
     total = sum((Decimal(o.get("amountSek") or 0) for o in rows), Decimal(0))
     lines = [f"{len(rows)} overdue invoice(s), {_kr(total)} incl. VAT, on {today.isoformat()}:", ""]
     lines += [f"{o['name']}: {o['number']}, {_kr(o.get('amountSek'))}, due {o['dueDate']}, {o['late']} days overdue, "
-              f"{console_link(o['tenantId'])}" for o in rows]
+              + ("NOT CHECKED with Stripe (no reminder or fee today), " if o.get("unverified") else "")
+              + f"{console_link(o['tenantId'])}" for o in rows]
     try:
         _ops_publish(f"[{env('ENVIRONMENT', 'dev')}] Booqy: {len(rows)} overdue invoice(s)", "\n".join(lines))
     except (ClientError, BotoCoreError):
@@ -2545,6 +3017,13 @@ def create_credit_notes(req) -> tuple[int, dict]:
         finally:
             _unlock_invoice(tenant_id, item["invoiceId"], parsed["requestId"])
     ok = [r for r in results if r["ok"]]
+    if ok and isinstance(profile.get("billing"), dict) and profile["billing"].get("creditPending"):
+        # A Free-days credit that failed, now credited by hand: no longer pending.
+        try:
+            _settle_pending_by_hand(tenant_id, req.actor,
+                                    free_days_running=monthly_price(get_profile(tenant_id)) == 0)
+        except Exception:   # noqa: BLE001 - the credit notes are made; the list is checked again off Free
+            log.exception("pending Free credits of %s not settled", tenant_id)
     return 200, {"results": results, "ok": len(ok), "failed": len(results) - len(ok),
                  "refundedSek": sum((r["refundedSek"] for r in ok), Decimal("0.00")),
                  "creditedSek": sum((r["creditedSek"] for r in ok), Decimal("0.00"))}
@@ -2611,12 +3090,12 @@ def dunning_task(event: dict, context) -> dict:
         try:
             # Prices changed outside the console (the plan catalog in
             # tfvars) are recorded too, so they also apply from the next
-            # period; agreements from before price history get theirs from
-            # their start.
-            if agreement_running(billing) and price_drift(profile):
+            # period (change_day, like a change in the console); agreements
+            # from before price history get theirs from their start.
+            if agreement_running(billing, today) and price_drift(profile):
                 history = billing.get("priceHistory")
-                record_price(tenant_id, profile, on=None if history else
-                             min(_date(billing.get("startsAt")) or now.date(), now.date()))
+                record_price(tenant_id, profile, on=change_day(billing, today) if history else
+                             min(_date(billing.get("startsAt")) or today, today))
         except (ApiError, ClientError, BotoCoreError) as e:
             failed.append(f"{name} prices: {getattr(e, 'message', None) or e}"[:300])
         try:
