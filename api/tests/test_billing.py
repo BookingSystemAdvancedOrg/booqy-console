@@ -1211,3 +1211,383 @@ def test_card_link_falls_back_to_the_console_without_admin_app_url(finance, stri
     session = next(c for c in stripe["calls"] if c[1] == "/checkout/sessions")
     assert session[2]["success_url"] == f"https://ops.example.se/tenants/{tenant}?tab=billing&card=added"
     assert session[2]["cancel_url"] == f"https://ops.example.se/tenants/{tenant}?tab=billing"
+
+
+# ------------------------------------------------------------ audit fixes: prices, the switch, the ledger
+def _set_plan(aws, tenant_id, plan_id):
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET planId = :p", ExpressionAttributeValues={":p": {"S": plan_id}})
+
+
+def test_a_change_on_the_first_before_the_run_applies_from_the_next_month(finance, stripe, aws, tenant):
+    """A new price saved on 1 Jan before that day's run: January is
+    invoiced at the price it began with, the new one from 1 Feb."""
+    from datetime import date
+    from app import billing
+    _activate(aws, tenant)
+    _start(tenant, startDate="2026-12-01")
+    billing.run_invoicing("invoicing", today=date(2026, 12, 1))
+    _set_billing(aws, tenant, priceSek=1490)
+    profile = _profile(aws, tenant)
+    out = billing.after_plan_change(tenant, profile, billing.plan_of(profile), "op", on=date(2027, 1, 1))
+    assert out["from"] == "2027-02-01"
+    (jan,) = billing.run_invoicing("invoicing", today=date(2027, 1, 1))["invoices"]
+    assert jan["feeSek"] == Decimal("990.00")
+    (feb,) = billing.run_invoicing("invoicing", today=date(2027, 2, 1))["invoices"]
+    assert feb["feeSek"] == Decimal("1490.00")
+
+
+def test_the_day_a_change_takes_effect():
+    from datetime import date
+    from app.billing import change_day
+    running = {"startsAt": "2026-10-01"}
+    assert change_day(running, date(2027, 1, 1)) == date(2027, 2, 1)          # the 1st: the month running keeps its price
+    assert change_day(running, date(2026, 12, 15)) == date(2027, 1, 1)
+    assert change_day({"startsAt": "2026-12-12"}, date(2026, 12, 12)) == date(2027, 1, 1)   # starts today
+    assert change_day({"startsAt": "2026-12-20"}, date(2026, 12, 10)) == date(2026, 12, 20)  # scheduled: starts at it
+    assert change_day({"startsAt": "2027-03-01"}, date(2026, 12, 10)) == date(2027, 1, 1)
+
+
+def test_moving_onto_free_on_the_first_before_the_run_invoices_nothing(finance, stripe, aws, tenant):
+    """Onto Free on the 1st (or before it) ahead of that day's run: the
+    month is priced 0 kr from that day, no invoice and nothing to credit."""
+    from datetime import date
+    from app import billing
+    from app.tenants import get_plan
+    _activate(aws, tenant)
+    _start(tenant, startDate="2026-11-01")
+    billing.run_invoicing("invoicing", today=date(2026, 11, 1))
+    _set_plan(aws, tenant, "free")
+    out = billing.after_plan_change(tenant, _profile(aws, tenant), get_plan("free"), "op", exact=True, on=date(2026, 12, 1))
+    assert out["from"] == "2026-12-01" and "credit" not in out
+    assert billing.run_invoicing("invoicing", today=date(2026, 12, 1))["invoices"] == []
+    assert len(stripe["oneoff"]) == 1 and _profile(aws, tenant)["billing"]["paidThrough"] == "2026-12-31"
+
+
+def test_a_backdated_restart_keeps_its_own_price(finance, stripe, aws, tenant):
+    """An ended agreement had a list price change recorded from 1 Dec; a new
+    agreement started back on 15 Nov at its own price runs at that price,
+    also in December."""
+    from datetime import date
+    from app import billing
+    _activate(aws, tenant)
+    _start(tenant, startDate="2026-10-01")
+    _set_billing(aws, tenant, status="ended", endsAt="2026-10-31", paidThrough="2026-10-31", cycle="advance",
+                 priceHistory=[{"from": "2026-10-01", "monthlySek": 990, "planName": "Starter"},
+                               {"from": "2026-12-01", "monthlySek": 1290, "planName": "Starter"}])
+    _start(tenant, startDate="2026-11-15", priceSek=790)
+    history = _profile(aws, tenant)["billing"]["priceHistory"]
+    assert [(h["from"], h["monthlySek"]) for h in history] == [("2026-10-01", 990), ("2026-11-15", 790)]
+    out = billing.run_invoicing("invoicing", today=date(2026, 12, 1))["invoices"]
+    assert [(i["periodStart"], i["feeSek"]) for i in out] == [("2026-11-15", Decimal("421.33")), ("2026-12-01", Decimal("790.00"))]
+
+
+def test_a_backdated_restart_drops_the_old_agreements_free_days(finance, stripe, aws, tenant):
+    """The old agreement went Free from 20 Nov and Starter 990 from 25 Nov
+    (both exact): a new agreement started back on 15 Nov at 790 kr runs at
+    790 kr, never at the old agreement's later prices."""
+    from datetime import date
+    from app import billing
+    _activate(aws, tenant)
+    _start(tenant, startDate="2026-10-01")
+    _set_billing(aws, tenant, status="ended", endsAt="2026-10-31", paidThrough="2026-10-31", cycle="advance",
+                 priceHistory=[{"from": "2026-10-01", "monthlySek": 990, "planName": "Starter"},
+                               {"from": "2026-11-20", "monthlySek": 0, "planName": "Free", "exact": True},
+                               {"from": "2026-11-25", "monthlySek": 990, "planName": "Starter", "exact": True}])
+    _start(tenant, startDate="2026-11-15", priceSek=790)
+    history = _profile(aws, tenant)["billing"]["priceHistory"]
+    assert [(h["from"], h["monthlySek"]) for h in history] == [("2026-10-01", 990), ("2026-11-15", 790)]
+    out = billing.run_invoicing("invoicing", today=date(2026, 12, 1))["invoices"]
+    assert [(i["periodStart"], i["feeSek"]) for i in out] == [("2026-11-15", Decimal("421.33")), ("2026-12-01", Decimal("790.00"))]
+
+
+def test_an_exact_change_drops_a_later_scheduled_change():
+    """Growth from 1 Jan (recorded on 5 Dec), then Free on 10 Dec: January
+    is not billed at Growth's price; and off a scheduled Free the same way."""
+    from datetime import date
+    from unittest import mock
+    from app import billing
+    written = {}
+    profile = {"planId": "free", "billing": {"priceHistory": [
+        {"from": "2026-12-01", "monthlySek": 990, "planName": "Starter"},
+        {"from": "2027-01-01", "monthlySek": 1990, "planName": "Growth"}]}}
+    with mock.patch.object(billing, "_write_billing", lambda _t, f: written.update(f)):
+        billing.record_price("t", profile, {"name": "Free", "priceSek": 0}, on=date(2026, 12, 10), exact=True)
+    assert [(h["from"], h["monthlySek"]) for h in written["priceHistory"]] == [("2026-12-01", 990), ("2026-12-10", 0)]
+    assert billing.invoice_plan({**profile, "billing": written}, date(2027, 1, 1), date(2027, 1, 31),
+                                {"name": "Free", "priceSek": 0})["feeSek"] == 0
+
+
+def test_the_month_invoiced_keeps_the_price_it_was_invoiced_at():
+    """A change on the 1st before the run (recorded from 1 Jan): the run
+    invoices December at the old price, and the history keeps it, so a
+    credit later in December is worked out at what December charged."""
+    from datetime import date
+    from app import billing
+    history = [{"from": "2026-11-01", "monthlySek": 790, "planName": "Starter"},
+               {"from": "2026-12-01", "monthlySek": 990, "planName": "Starter"},
+               {"from": "2027-01-01", "monthlySek": 1990, "planName": "Growth"}]
+    out = billing._invoiced_through({"priceHistory": history}, date(2026, 12, 31), priced=True, start=date(2026, 12, 1))
+    assert [h["from"] for h in out["priceHistory"]] == ["2026-12-01", "2027-01-01"]
+    assert billing.invoice_plan({"planId": "growth", "billing": {"status": "active", "startsAt": "2026-01-01", **out}},
+                                date(2026, 12, 1), date(2026, 12, 31),
+                                {"name": "Growth", "priceSek": 1990})["feeSek"] == Decimal("990.00")
+
+
+def test_interest_is_never_lost_when_the_credits_cannot_be_read(finance, stripe, aws, tenant, mails, monkeypatch):
+    from app import billing
+    from botocore.exceptions import ClientError
+    from app.handler import handler
+    _activate(aws, tenant)
+    _start(tenant)
+    _ledger(finance, tenant, "in_a", status="paid", dueDate="2026-09-30T00:00:00Z", paidAt="2026-10-20T10:00:00Z",
+            amountPaidSek=Decimal("1237.50"), amountRemainingSek=Decimal(0))     # 20 days late
+    real = billing.credits_by_invoice
+
+    def down(_t):
+        raise ClientError({"Error": {"Code": "ProvisionedThroughputExceededException", "Message": "slow"}}, "Query")
+    monkeypatch.setattr(billing, "credits_by_invoice", down)
+    handler({"financeTask": "dunning"}, None)
+    assert "interestAdded" not in _row(finance, tenant, "in_a")
+    monkeypatch.setattr(billing, "credits_by_invoice", real)
+    out = handler({"financeTask": "dunning"}, None)
+    assert out["interest"] == ["Pizzeria Roma F-a (6.78 kr for 20 days)"]
+
+
+def test_the_switch_voids_only_the_current_periods_open_invoice(finance, stripe, aws, tenant):
+    """An older open invoice stays open (still owed); the current period's
+    open one is voided and that period is invoiced again from its start."""
+    from datetime import date
+    from app.billing import run_invoicing
+    _activate(aws, tenant)
+    _start(tenant)
+    _set_billing(aws, tenant, subscriptionId="sub_two", status="active", startedAt="2026-06-10T10:00:00Z", startsAt="2026-06-10")
+    ts = lambda d: int(datetime(2026, d[0], d[1], 10, tzinfo=timezone.utc).timestamp())    # noqa: E731
+    stripe["subs"]["sub_two"] = {"id": "sub_two", "status": "active", "items": {"data": [
+        {"current_period_start": ts((11, 10)), "current_period_end": ts((12, 10))}]}}
+    stripe["invoices"] = [
+        {"id": "in_oct", "status": "open", "customer": "cus_test1", "subscription": "sub_two", "created": ts((10, 10)),
+         "lines": {"data": [{"period": {"start": ts((10, 10)), "end": ts((11, 10))}}]}},
+        {"id": "in_nov", "status": "open", "customer": "cus_test1", "subscription": "sub_two", "created": ts((11, 10)),
+         "lines": {"data": [{"period": {"start": ts((11, 10)), "end": ts((12, 10))}}]}}]
+    out = run_invoicing("invoicing", today=date(2026, 11, 14))
+    migrated = out["migrated"][0]
+    assert migrated["voided"] == ["in_nov"] and migrated["keptOpen"] == ["in_oct"] and stripe["voided"] == ["in_nov"]
+    assert migrated["paidThrough"] == "2026-11-09"
+    assert out["invoices"][0]["periodStart"] == "2026-11-10"
+
+
+def test_the_switch_with_a_paid_current_period_voids_nothing_older(finance, stripe, aws, tenant):
+    from datetime import date
+    from app.billing import run_invoicing
+    _activate(aws, tenant)
+    _start(tenant)
+    _set_billing(aws, tenant, subscriptionId="sub_paid2", status="active", startedAt="2026-06-10T10:00:00Z", startsAt="2026-06-10")
+    ts = lambda d: int(datetime(2026, d[0], d[1], 10, tzinfo=timezone.utc).timestamp())    # noqa: E731
+    stripe["subs"]["sub_paid2"] = {"id": "sub_paid2", "status": "active", "items": {"data": [
+        {"current_period_start": ts((11, 10)), "current_period_end": ts((12, 10))}]}}
+    stripe["invoices"] = [{"id": "in_oct", "status": "open", "customer": "cus_test1", "subscription": "sub_paid2",
+                           "period_start": ts((9, 10)), "period_end": ts((10, 10)), "created": ts((10, 10))}]
+    out = run_invoicing("invoicing", today=date(2026, 11, 14))
+    assert out["migrated"][0]["voided"] == [] and stripe["voided"] == []
+    assert out["migrated"][0]["paidThrough"] == "2026-12-09" and out["invoices"] == []
+
+
+def test_a_paid_row_is_never_moved_back_to_open(finance, stripe, aws, tenant):
+    from app.billing import record_invoice
+    created = int(datetime(2026, 10, 1, tzinfo=timezone.utc).timestamp())
+    base = {"id": "in_x", "object": "invoice", "customer": "cus_test1", "created": created, "total": 123750,
+            "total_excluding_tax": 99000, "tax": 24750, "currency": "sek", "status_transitions": {"finalized_at": created}}
+    record_invoice(tenant, {**base, "status": "paid", "amount_paid": 123750, "amount_remaining": 0,
+                            "status_transitions": {"finalized_at": created, "paid_at": created + 60}})
+    assert record_invoice(tenant, {**base, "status": "open", "amount_paid": 0, "amount_remaining": 123750}) == []
+    row = _row(finance, tenant, "in_x")
+    assert row["status"] == "paid" and row["amountRemainingSek"] == 0
+    # a later terminal answer still lands
+    record_invoice(tenant, {**base, "status": "void", "status_transitions": {"voided_at": created + 120}})
+    assert _row(finance, tenant, "in_x")["status"] == "void"
+
+
+def test_a_failed_charge_records_stripes_invoice_as_it_is_now(finance, stripe, aws, tenant, monkeypatch):
+    """/pay timed out but the charge went through: the ledger reads the
+    invoice again and records it paid, not the finalize answer (open)."""
+    from datetime import date
+    from app import billing
+    from app.core import ApiError
+    _activate(aws, tenant)
+    stripe["card"] = "pm_card"
+    _start(tenant, startDate="2026-12-01")
+    fake = billing.stripe_request
+
+    def flaky(method, path, params=None, **kw):
+        if method == "POST" and path.endswith("/pay"):
+            fake(method, path, params, **kw)
+            raise ApiError(504, "stripe_timeout", "Stripe did not answer in time.")
+        return fake(method, path, params, **kw)
+    monkeypatch.setattr(billing, "stripe_request", flaky)
+    (made,) = billing.run_invoicing("invoicing", today=date(2026, 12, 1))["invoices"]
+    assert made["delivery"].startswith("not charged")
+    rows = finance.query(KeyConditionExpression="PK = :p AND begins_with(SK, :i)",
+                         ExpressionAttributeValues={":p": f"TENANT#{tenant}", ":i": "INVOICE#"})["Items"]
+    assert [r["status"] for r in rows] == ["paid"]
+
+
+def test_a_partly_paid_invoice_is_reminded_for_what_is_left(finance, stripe, aws, tenant, mails, ops):
+    """Same status in Stripe, another amount left: the ledger follows
+    Stripe, and the reminder and the operators' list say what is left."""
+    from app.handler import handler
+    _activate(aws, tenant)
+    _start(tenant)
+    _ledger(finance, tenant, "in_a", status="open", dueDate=_ago(4))
+    stripe["remote"] = {"in_a": {"id": "in_a", "object": "invoice", "status": "open", "customer": "cus_test1",
+                                 "created": int(datetime(2026, 10, 1, tzinfo=timezone.utc).timestamp()), "total": 123750,
+                                 "total_excluding_tax": 99000, "tax": 24750, "amount_paid": 73750,
+                                 "amount_remaining": 50000, "currency": "sek", "collection_method": "send_invoice",
+                                 "due_date": int(time.time()) - 4 * 86400, "status_transitions": {}}}
+    handler({"financeTask": "dunning"}, None)
+    row = _row(finance, tenant, "in_a")
+    assert row["amountRemainingSek"] == Decimal("500") and row["amountPaidSek"] == Decimal("737.5")
+    (mail,) = mails
+    assert "på 500 kr som förföll" in mail[2]
+    (summary,) = [m for s, m in ops if "overdue invoice(s)" in s]
+    assert "500 kr" in summary.split("\n")[0]
+
+
+def test_stripe_not_answering_means_no_reminder_and_no_fee_this_run(finance, stripe, aws, tenant, mails, ops, monkeypatch):
+    from app import billing
+    from app.core import ApiError
+    from app.handler import handler
+    _activate(aws, tenant)
+    _start(tenant)
+    _accept_terms(aws, tenant)
+    _ledger(finance, tenant, "in_a", status="open", dueDate=_ago(9))
+    fake = billing.stripe_request
+
+    def down(method, path, params=None, **kw):
+        if method == "GET" and path == "/invoices/in_a":
+            raise ApiError(502, "stripe_error", "Stripe is down.")
+        return fake(method, path, params, **kw)
+    monkeypatch.setattr(billing, "stripe_request", down)
+    out = handler({"financeTask": "dunning"}, None)
+    assert mails == [] and out["reminded"] == [] and out["fees"] == [] and _fee_invoices(stripe) == []
+    row = _row(finance, tenant, "in_a")
+    assert "customerReminder7At" not in row and "lateFeeAdded" not in row and "reminderFeeAt" not in row
+    (summary,) = [m for s, m in ops if "overdue invoice(s)" in s]
+    assert "NOT CHECKED with Stripe" in summary and out["overdue"] == 1
+    # Stripe answers again: the next run reminds and charges the fees
+    monkeypatch.setattr(billing, "stripe_request", fake)
+    assert handler({"financeTask": "dunning"}, None)["reminded"]
+
+
+def test_interest_is_on_what_was_paid_less_credits(finance, stripe, aws, tenant, mails):
+    """A late invoice credited in full owes no interest (marked done, 0 kr);
+    half credited, interest on the half that was paid."""
+    from app.handler import handler
+    _activate(aws, tenant)
+    _start(tenant)
+    late = {"status": "paid", "dueDate": "2026-09-30T00:00:00Z", "paidAt": "2026-10-20T10:00:00Z",
+            "amountPaidSek": Decimal("1237.50"), "amountRemainingSek": Decimal(0)}           # 20 days late
+    _ledger(finance, tenant, "in_a", **late)
+    _ledger(finance, tenant, "in_b", **late)
+    for note, inv, amount in (("cn_1", "in_a", "1237.50"), ("cn_2", "in_b", "618.75")):
+        finance.put_item(Item={"PK": f"TENANT#{tenant}", "SK": f"CREDIT#2026-10-25#{note}", "creditNoteId": note,
+                               "invoiceId": inv, "totalSek": Decimal(amount), "refundedSek": Decimal(0),
+                               "postPaymentSek": Decimal(amount)})
+    out = handler({"financeTask": "dunning"}, None)
+    # 618.75 x 10 % x 20 / 365 = 3.39 kr
+    assert out["interest"] == ["Pizzeria Roma F-b (3.39 kr for 20 days)"]
+    a = _row(finance, tenant, "in_a")
+    assert a["interestAdded"] and a["interestSek"] == 0 and a["interestInvoiceId"] == "-"
+    assert _row(finance, tenant, "in_b")["interestSek"] == Decimal("3.39")
+    (fee,) = _fee_invoices(stripe)
+    assert fee["metadata[invoiceId]"] == "in_b"
+
+
+def test_an_invoice_keeps_the_prices_it_was_built_from(finance, stripe, aws, tenant):
+    """The ledger row of a built invoice keeps the price entries it was
+    priced from (a credit later re-prices what it charged from these)."""
+    from datetime import date
+    from app import billing
+    _activate(aws, tenant)
+    _start(tenant, startDate="2026-12-01")
+    billing.run_invoicing("invoicing", today=date(2026, 12, 1))
+    rows = [r for r in finance.scan()["Items"] if r["SK"].startswith("INVOICE#") and r.get("kind") == "advance"]
+    (row,) = rows
+    history = _profile(aws, tenant)["billing"]["priceHistory"]
+    assert [(p["from"], int(p["monthlySek"])) for p in row["prices"]] == [
+        (h["from"], int(h["monthlySek"])) for h in history if h["from"] <= "2026-12-31"]
+
+
+def test_billed_prices_and_charged_days():
+    from datetime import date
+    from app import billing
+    b = {"status": "active", "startsAt": "2026-11-01", "priceHistory": [
+        {"from": "2026-11-01", "monthlySek": 790, "planName": "Starter"},
+        {"from": "2026-12-01", "monthlySek": 990, "planName": "Starter"},
+        {"from": "2026-12-10", "monthlySek": 0, "planName": "Free", "exact": True},
+        {"from": "2027-01-01", "monthlySek": 1990, "planName": "Growth"}]}
+    assert [h["from"] for h in billing.billed_prices(b, date(2026, 12, 1), date(2026, 12, 31))] == ["2026-12-01", "2026-12-10"]
+    # 21 to 31 Dec: Free, nothing charged; 1 to 9 Dec at 990 kr
+    assert billing.charged_sek(b, date(2026, 12, 1), date(2026, 12, 31), date(2026, 12, 21), date(2026, 12, 31), 0)[0] == 0
+    assert billing.charged_sek(b, date(2026, 12, 1), date(2026, 12, 31), date(2026, 12, 1), date(2026, 12, 9), 0) == (
+        Decimal("287.42"), 990)
+
+
+def test_off_free_keeps_the_price_in_force_and_a_change_from_the_next_month():
+    """Starter 990 kr, a new price of 1 490 kr saved for 1 Jan, Free from 10
+    Dec (the 1 Jan change dropped), off Free on 15 Dec: 15 to 31 Dec at 990
+    kr, the new price from 1 Jan, not from the day off Free."""
+    from datetime import date
+    from unittest import mock
+    from app import billing
+    starter = {"name": "Starter", "priceSek": 990}
+    written = {}
+    profile = {"planId": "starter", "billing": {"status": "active", "startsAt": "2026-11-01", "priceSek": 1490,
+                                                "priceHistory": [
+        {"from": "2026-12-01", "monthlySek": 990, "planName": "Starter"},
+        {"from": "2026-12-10", "monthlySek": 0, "planName": "Free", "exact": True}]}}
+    with mock.patch.object(billing, "_write_billing", lambda _t, f: written.update(f)):
+        billing.record_price("t", profile, starter, on=date(2026, 12, 15), exact=True)
+    assert [(h["from"], h["monthlySek"], bool(h.get("exact"))) for h in written["priceHistory"]] == [
+        ("2026-12-01", 990, False), ("2026-12-10", 0, True), ("2026-12-15", 990, True), ("2027-01-01", 1490, False)]
+    after = {**profile, "billing": {**profile["billing"], **written}}
+    assert billing.invoice_plan(after, date(2026, 12, 15), date(2026, 12, 31), starter)["feeSek"] == Decimal("542.90")
+    assert billing.invoice_plan(after, date(2027, 1, 1), date(2027, 1, 31), starter)["feeSek"] == Decimal("1490.00")
+
+
+def test_off_free_keeps_a_scheduled_change_of_a_paid_plan():
+    """A change of a paid plan scheduled for 1 Jan stays off Free (and a
+    scheduled 0 kr entry goes); onto Free still drops it."""
+    from datetime import date
+    from unittest import mock
+    from app import billing
+    starter = {"name": "Starter", "priceSek": 990}
+    written = {}
+    history = [{"from": "2026-12-01", "monthlySek": 990, "planName": "Starter"},
+               {"from": "2026-12-10", "monthlySek": 0, "planName": "Free", "exact": True},
+               {"from": "2027-01-01", "monthlySek": 1990, "planName": "Growth"},
+               {"from": "2027-02-01", "monthlySek": 0, "planName": "Free"}]
+    profile = {"planId": "starter", "billing": {"status": "active", "startsAt": "2026-11-01", "priceHistory": history}}
+    with mock.patch.object(billing, "_write_billing", lambda _t, f: written.update(f)):
+        billing.record_price("t", profile, starter, on=date(2026, 12, 20), exact=True)
+    assert [(h["from"], h["monthlySek"]) for h in written["priceHistory"]] == [
+        ("2026-12-01", 990), ("2026-12-10", 0), ("2026-12-20", 990), ("2027-01-01", 1990)]
+    with mock.patch.object(billing, "_write_billing", lambda _t, f: written.update(f)):
+        billing.record_price("t", {"planId": "free", "billing": {"priceHistory": history}}, {"name": "Free", "free": True},
+                             on=date(2026, 12, 20), exact=True)
+    assert [(h["from"], h["monthlySek"]) for h in written["priceHistory"]] == [
+        ("2026-12-01", 990), ("2026-12-10", 0), ("2026-12-20", 0)]
+
+
+def test_off_free_after_a_long_free_period_uses_the_price_now():
+    """No paid price left in the history (Free since an earlier month): the
+    price now, from the day off Free."""
+    from datetime import date
+    from unittest import mock
+    from app import billing
+    written = {}
+    profile = {"planId": "growth", "billing": {"status": "active", "startsAt": "2026-06-01", "priceHistory": [
+        {"from": "2026-09-01", "monthlySek": 0, "planName": "Free", "exact": True}]}}
+    with mock.patch.object(billing, "_write_billing", lambda _t, f: written.update(f)):
+        billing.record_price("t", profile, {"name": "Growth", "priceSek": 1990}, on=date(2026, 12, 15), exact=True)
+    assert [(h["from"], h["monthlySek"]) for h in written["priceHistory"]] == [("2026-09-01", 0), ("2026-12-15", 1990)]
