@@ -316,3 +316,202 @@ def test_csv_for_swedish_excel_without_formulas(finance, clock):  # noqa: F811
 
 def test_operators_only(finance, clock):  # noqa: F811
     assert call(GET, groups="[]", sub="sub-1")[0] == 403
+
+
+# --- the AWS invoices (the whole organization, exact SEK) ----------------------------
+
+NOV_INVOICES = (
+    # number, issuer, billing entity, issued, usd (before, tax, total), sek (before, tax, total), rate, payment,
+    # extra. The four the card was charged for, as finance-rollup stores them after dropping the AWS Inc
+    # commercial copies (2945706569, 2945714341) of their Swedish tax documents.
+    ("EUINSE26-509869", "Amazon Web Services EMEA SARL", "AWS", "2026-12-02",       # the management account
+     ("2.00", "0.50", "2.50"), ("20.31", "5.08", "25.39"), "10.15326259038", "SEK", {"accountId": "388343452097"}),
+    ("EUINSE26-509870", "Amazon Web Services EMEA SARL", "AWS", "2026-12-02",
+     ("146.30", "36.58", "182.88"), ("1485.42", "371.36", "1856.78"), "10.15326259038", "SEK", {}),
+    ("IINSE26-19197", "Amazon Web Services, Inc.", "AWS_MARKETPLACE", "2026-12-02",
+     ("4.61", "1.15", "5.76"), ("47.78", "11.92", "59.70"), "10.3652260002", None,
+     {"commercialInvoiceId": "2945706569"}),
+    ("AMCSUS-IN-SE-2026-266", "Amazon Web Services, Inc.", "AWS", "2026-12-03",
+     ("1.90", "0.48", "2.38"), ("19.69", "4.98", "24.67"), None, None, {"commercialInvoiceId": "2945714341"}),
+)
+
+
+def invoice(table, number, issuer="Amazon Web Services EMEA SARL", billing="AWS", issued="2026-12-02",
+            usd=("100.00", "25.00", "125.00"), sek=("1000.00", "250.00", "1250.00"), rate="10", payment="SEK",
+            month="2026-11", kind="INVOICE", discounts="0.00", **extra):
+    item = {"PK": "PLATFORM", "SK": f"AWSINVOICE#{month}#{number}", "month": month, "invoiceId": number,
+            "invoiceType": kind, "issuedDate": issued, "invoicingEntity": issuer, "billingEntity": billing,
+            "accountId": "877653167825", "pulledAt": "2026-12-05T04:30:00.000Z",
+            **extra, "usd": {"beforeTax": usd[0], "discounts": discounts, "tax": usd[1], "total": usd[2]}}
+    if sek:
+        item["sek"] = {"beforeTax": sek[0], "discounts": "0.00", "tax": sek[1], "total": sek[2]}
+    if rate:
+        item["sekRate"] = rate
+    if payment:
+        item["paymentCurrency"] = payment
+    table.put_item(Item=item)
+
+
+@pytest.fixture
+def prod(monkeypatch):
+    """Invoiced months are booked from prod only (BOOKED_IN)."""
+    monkeypatch.setenv("ENVIRONMENT", "prod")
+
+
+def november(table):
+    for number, issuer, billing, issued, usd, sek, rate, payment, extra in NOV_INVOICES:
+        invoice(table, number, issuer, billing, issued, usd, sek, rate, payment, **extra)
+
+
+def test_golden_november_2026_is_the_exact_sum_of_the_invoices(finance, clock, prod):  # noqa: F811
+    seed(finance, services={"AWS Lambda": "60", "Amazon DynamoDB": "40.67"}, tax="25", rate="10.31")  # dev only
+    november(finance)
+    body = get()
+    assert body["source"] == "invoice" and body["state"] == "ready" and body["bookedIn"] is None
+    # the card: 25,39 + 1 856,78 + 59,70 + 24,67
+    assert body["sek"] == {"total": "1966.54", "vat": "393.34", "net": "1573.20", "costs": "1573.20",
+                           "credits": "0.00"}
+    assert body["usd"] == {"costs": "154.81", "credits": "0.00", "vat": "38.71", "total": "193.52"}
+    assert [i["number"] for i in body["invoices"]] == ["EUINSE26-509869", "EUINSE26-509870", "IINSE26-19197",
+                                                      "AMCSUS-IN-SE-2026-266"]
+    assert body["invoices"][1] == {
+        "number": "EUINSE26-509870", "issuer": "Amazon Web Services EMEA SARL", "billingEntity": "AWS",
+        "issuedDate": "2026-12-02", "type": "INVOICE", "sekEstimated": False,
+        "sek": {"beforeTax": "1485.42", "vat": "371.36", "total": "1856.78"}, "usd": {"total": "182.88"},
+        "rate": "10.15326259038"}
+    # the services stay this account's own (Cost Explorer), with Other only for their own rounding
+    assert body["services"] == [{"name": "AWS Lambda", "usd": "60.00"}, {"name": "Amazon DynamoDB", "usd": "40.67"}]
+
+    _, raw = download("sie")
+    t = vouchers(raw)
+    assert t == {"6540": Decimal("1573.20"), "2641": Decimal("393.34"), "2440": Decimal("-1966.54")}
+    assert sum(t.values()) == Decimal("0.00")
+    text = raw.decode("cp437")
+    assert "AWS faktura november 2026 EUINSE26-509869, EUINSE26-509870, IINSE26-19197, AMCSUS-IN-SE-2026-266" in text
+    assert "#TRANS 2440 {} -1966.54 " in text and "#TRANS 2641 {} 393.34 " in text and "#TRANS 6540 {} 1573.20 " in text
+
+    pdf_text = download("pdf")[1].decode("cp1252", errors="replace")
+    for part in ("EUINSE26-509869", "EUINSE26-509870", "IINSE26-19197", "AMCSUS-IN-SE-2026-266", "1 966,54",
+                 "393,34", "1 573,20", "25,39", "1 856,78", "371,36", "10,1533", "Amazon Web Services EMEA SARL", "alla konton",
+                 "Tjänster i detta konto"):
+        assert part in pdf_text, part
+
+    rows = list(csv.reader(io.StringIO(download("csv")[1].decode("utf-8-sig")), delimiter=";"))
+    totals = {r[1]: r[3] for r in rows if r[0] == "Summa"}
+    assert totals == {"Kostnader": "1573,20", "Krediter": "0,00", "Moms": "393,34", "Totalt": "1966,54"}
+    invoices = [r for r in rows if r[0] == "Faktura"]
+    assert [r[3] for r in invoices] == ["25,39", "1856,78", "59,70", "24,67"] and [r[2] for r in invoices] == \
+        ["2,50", "182,88", "5,76", "2,38"]
+    assert invoices[1][1].startswith("EUINSE26-509870, Amazon Web Services EMEA SARL, 2026-12-02, exkl. moms 1485,42")
+
+
+def test_a_typed_total_is_not_used_once_invoiced(finance, clock, prod):  # noqa: F811
+    seed(finance)
+    november(finance)
+    t = vouchers(download("sie", total_sek="1000.00")[1])
+    assert t["2440"] == Decimal("-1966.54")
+
+
+def test_invoiced_is_preliminary_until_the_fourth_even_without_every_day(finance, clock, prod):  # noqa: F811
+    clock("2026-12-02T10:00:00")
+    seed(finance, only=[1, 2])
+    november(finance)
+    body = get()
+    assert (body["source"], body["state"]) == ("invoice", "preliminary")
+    assert download("sie")[0]["filename"].endswith(".se")
+    clock("2026-12-03T23:00:00")                       # 4 December in Stockholm
+    assert get()["state"] == "ready"
+
+
+def test_without_invoices_it_stays_the_estimate(finance, clock):  # noqa: F811
+    seed(finance)
+    invoice(finance, "IINSE26-1", sek=None, rate=None, payment=None)   # no SEK: not invoiced
+    body = get()
+    assert body["source"] == "estimate" and body["sek"] == {"total": "1250.00", "vat": "250.00", "net": "1000.00"}
+    assert body["invoices"][0]["sekEstimated"] is True
+
+
+def test_a_credit_memo_and_a_reissued_invoice_are_not_double_counted(finance, clock, prod):  # noqa: F811
+    seed(finance)
+    invoice(finance, "EUINSE26-1")
+    invoice(finance, "EUINSE26-OLD", gone=True)                       # reissued: finance-rollup marked it gone
+    invoice(finance, "EUCNSE26-2", kind="CREDIT_MEMO", usd=("10.00", "2.50", "12.50"),
+            sek=("100.00", "25.00", "125.00"))
+    invoice(finance, "RCPT-3", kind="PAYMENT_RECEIPT")
+    body = get()
+    assert body["sek"]["total"] == "1125.00" and body["sek"]["vat"] == "225.00"
+    assert body["usd"]["total"] == "112.50" and [i["number"] for i in body["invoices"]] == ["EUCNSE26-2", "EUINSE26-1"]
+    t = vouchers(download("sie")[1])
+    assert t == {"6540": Decimal("900.00"), "2641": Decimal("225.00"), "2440": Decimal("-1125.00")}
+
+
+def test_an_invoice_without_tax_is_reverse_charged_on_its_own_kronor(finance, clock, prod):  # noqa: F811
+    seed(finance)
+    invoice(finance, "EUINSE26-1")
+    invoice(finance, "IINSE26-2", usd=("5.00", "0.00", "5.00"), sek=("51.11", "0.00", "51.11"))
+    t = vouchers(download("sie")[1])
+    assert t == {"6540": Decimal("1051.11"), "2641": Decimal("250.00"), "2440": Decimal("-1301.11"),
+                 "2645": Decimal("12.78"), "2614": Decimal("-12.78")}
+    assert sum(t.values()) == 0
+
+
+def test_discounts_are_credits_and_add_up(finance, clock):  # noqa: F811
+    seed(finance)
+    invoice(finance, "EUINSE26-1", discounts="20.00")
+    body = get()
+    usd = {k: Decimal(v) for k, v in body["usd"].items()}
+    assert usd["credits"] == Decimal("-20.00") and usd["costs"] == Decimal("120.00")
+    assert usd["costs"] + usd["credits"] + usd["vat"] == usd["total"]
+
+
+def test_an_invoice_without_sek_beside_one_with_sek_is_converted_and_flagged(finance, clock, prod):  # noqa: F811
+    seed(finance, rate=None)
+    invoice(finance, "EUINSE26-1")                                    # 10 SEK/USD
+    invoice(finance, "IINSE26-2", usd=("4.00", "1.00", "5.00"), sek=None, rate=None, payment=None)
+    body = get()
+    assert body["sek"]["total"] == "1300.00" and body["invoices"][1]["sekEstimated"] is True
+    assert sum(vouchers(download("sie")[1]).values()) == 0
+    assert "omräknad" in download("pdf")[1].decode("cp1252", errors="replace")
+
+
+def test_invoice_months_are_listed(finance, clock):  # noqa: F811
+    invoice(finance, "EUINSE26-433270", month="2026-10")
+    assert get()["months"] == ["2026-11", "2026-10"]
+
+
+def test_an_invoiced_month_is_booked_from_prod_only(finance, clock):  # noqa: F811
+    seed(finance)
+    november(finance)
+    body = get()                                                       # dev: the same invoices, no voucher
+    assert body["bookedIn"] == "prod" and body["sek"]["total"] == "1966.54"
+    status, answer = call(FILE, query={"month": "2026-11", "format": "sie"}, sub="sub-1")
+    assert status == 409 and answer["error"] == "booked_in_prod"
+    pdf_text = download("pdf")[1].decode("cp1252", errors="replace")
+    assert "Bokförs från prod" in pdf_text and "Leverantörsskulder" not in pdf_text and "1 966,54" in pdf_text
+    assert download("csv")[0]["filename"].endswith(".csv")
+
+
+def test_an_estimate_is_booked_in_every_environment(finance, clock):  # noqa: F811
+    seed(finance)                                                      # dev: its own account only
+    assert get()["bookedIn"] is None and vouchers(download("sie")[1])["2440"] == Decimal("-1250.00")
+
+
+def test_invoices_pulled_before_the_fourth_stay_preliminary(finance, clock, prod):  # noqa: F811
+    seed(finance)
+    invoice(finance, "EUINSE26-1", pulledAt="2026-12-02T04:30:00.000Z")
+    assert get()["state"] == "preliminary"                             # the 5th, but pulled on the 2nd
+    invoice(finance, "EUINSE26-2", pulledAt="2026-12-04T04:30:00.000Z")
+    assert get()["state"] == "ready"                                   # the latest pull counts
+
+
+def test_seen_as_an_estimate_pops_up_once_more_with_the_invoices(finance, clock):  # noqa: F811
+    seed(finance)
+    see("ready")                                                       # an older page sends no source
+    assert get()["popup"] is False
+    november(finance)
+    assert get()["popup"] is True
+    status, _ = call(SEEN, body={"month": "2026-11", "state": "ready", "source": "invoice"}, sub="sub-1")
+    assert status == 200 and get()["popup"] is False
+    call(SEEN, body={"month": "2026-11", "state": "ready", "source": "estimate"}, sub="sub-1")   # a stale tab
+    assert get()["popup"] is False
+    assert call(SEEN, body={"month": "2026-11", "state": "ready", "source": "bill"}, sub="sub-1")[0] == 400

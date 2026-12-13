@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api";
-import { type CostFileFormat, type CostReport, isMonth, monthLabel, nothingToBook, parseSek, saveFile, sekFigures } from "../costReport";
+import { type CostFileFormat, type CostReport, bookedElsewhere, invoiced, isMonth, issuerShort, monthLabel, nothingToBook, parseSek, saveFile, sekFigures } from "../costReport";
 import { fmtDay, fmtRate, fmtUsd } from "../finance";
 import { CostAmount, CostPill, fmtKr } from "../components/CostFigures";
 import { Disclosure } from "../components/ds";
 import { DriveCard, GOOGLE_PARAMS, googleReturn } from "../components/DriveCard";
 import { InfoTip } from "../components/InfoTip";
+import { CountUp } from "../components/motion";
 import { SaveButton } from "../components/save";
 import { Select } from "../components/Select";
 import { SkelCard } from "../components/Skeleton";
@@ -56,8 +57,13 @@ export default function CostsPage() {
               <li>Attach the PDF and the AWS invoice</li>
             </ol>
           </Card>
+          {data && invoiced(data) && (data.invoices?.length ?? 0) > 0 && <Invoices report={data} />}
           {data && data.state !== "waiting" && data.services.length > 0 && (
             <Disclosure className="costs-services card" title="Services" meta={`${data.services.length}`}>
+              <p className="costs-services__scope">
+                <span>{data.environment} account, USD</span>
+                <InfoTip label="About the services">Cost Explorer for this environment's AWS account only. The AWS invoices cover every account, so the services add up to less than the invoices.</InfoTip>
+              </p>
               <ul>
                 {data.services.map((s) => (
                   <li key={s.name}><span>{s.name}</span><span className="costs-services__usd">{fmtUsd(Number(s.usd))}</span></li>
@@ -72,9 +78,38 @@ export default function CostsPage() {
   );
 }
 
+/** The month's AWS invoices: number, issuer and the exact kronor of each. */
+function Invoices({ report }: { report: CostReport }) {
+  const list = report.invoices ?? [];
+  return (
+    <Card title="Invoices" info="The AWS invoices for the month, every AWS account in the organization. Kronor exactly as on each invoice, at AWS's own rate.">
+      <ul className="costs-invoices">
+        {list.map((inv) => (
+          <li key={inv.number}>
+            <span className="costs-invoices__who">
+              <span className="costs-invoices__number">{inv.number}{inv.type === "CREDIT_MEMO" ? " (credit)" : ""}</span>
+              <span className="costs-invoices__issuer">{issuerShort(inv)}{inv.issuedDate ? `, ${fmtDay(inv.issuedDate)}` : ""}</span>
+            </span>
+            <span className="costs-invoices__sum">
+              <span className="costs-invoices__sek">{inv.sek ? <CountUp value={Number(inv.sek.total)} format={fmtKr} /> : "-"}</span>
+              <span className="costs-invoices__usd">{fmtUsd(Number(inv.usd.total))}{inv.sekEstimated ? ", converted" : ""}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 const FORMATS: Record<CostFileFormat, string> = { sie: "Download for Visma", pdf: "Download PDF", csv: "Download CSV" };
 
 function about(report: CostReport, typed: boolean): string {
+  if (invoiced(report)) {
+    const state = report.state === "preliminary" ? "Preliminary: AWS can still correct the invoices until the 4th." : "Ready.";
+    const booked = report.bookedIn ? ` The same invoices are in ${report.bookedIn}: book them from there, once.` : "";
+    return `${state} Kronor exactly as on the AWS invoices, every AWS account in the organization, at AWS's own rate.${booked}`;
+  }
+  const scope = report.state === "waiting" ? "" : " Estimate of this account only: the AWS invoice covers every account and replaces it when it arrives.";
   const state = report.state === "waiting"
     ? "Not every day of the month has arrived from AWS yet. The downloads open when it has."
     : report.state === "preliminary"
@@ -83,7 +118,7 @@ function about(report: CostReport, typed: boolean): string {
   const sek = typed ? " Kronor: the amount you typed from the AWS invoice."
     : report.rate && report.sek ? ` Kronor are an estimate at ${fmtRate(Number(report.rate.usdSek))} (Riksbank, ${fmtDay(report.rate.date)}).`
       : report.state === "waiting" ? "" : " No exchange rate for this month: type the amount on the AWS invoice.";
-  return `${state}${sek}`;
+  return `${state}${scope}${sek}`;
 }
 
 function Report({ report, reload }: { report: CostReport; reload: () => void }) {
@@ -97,7 +132,10 @@ function Report({ report, reload }: { report: CostReport; reload: () => void }) 
 
   const waiting = report.state === "waiting";
   const nothing = nothingToBook(report);
-  const editable = !waiting && !nothing;
+  const elsewhere = !nothing && bookedElsewhere(report);
+  const exact = invoiced(report);
+  // The invoices give the exact kronor: nothing to type.
+  const editable = !waiting && !nothing && !exact;
   const parsed = parseSek(editable ? amount : "");
   // The API's own field answer, in our words (no rate stored: the typed amount is the way on).
   const noRate = action.error instanceof ApiError && action.error.code === "no_rate";
@@ -143,7 +181,7 @@ function Report({ report, reload }: { report: CostReport; reload: () => void }) 
       <div>
         <dt>{label}</dt>
         <dd>
-          {waiting ? "-" : <span className="costs-parts__main">{inSek ? fmtKr(inSek[part]) : usd}</span>}
+          {waiting ? "-" : <span className="costs-parts__main">{inSek ? <CountUp value={inSek[part]} format={fmtKr} /> : usd}</span>}
           {!waiting && inSek && <span className="costs-parts__usd">{usd}</span>}
         </dd>
       </div>
@@ -151,7 +189,7 @@ function Report({ report, reload }: { report: CostReport; reload: () => void }) 
   };
 
   return (
-    <Card title="To pay" info={about(report, !!parsed.value)} actions={<CostPill state={report.state} />}>
+    <Card title={exact || waiting || parsed.value ? "To pay" : "Estimate, this account"} info={about(report, !!parsed.value)} actions={<CostPill state={report.state} />}>
       <CostAmount report={report} invoiceSek={parsed.value} />
       <dl className="costs-parts">
         {small("Costs", "costs")}
@@ -159,7 +197,8 @@ function Report({ report, reload }: { report: CostReport; reload: () => void }) 
         {small("VAT", "vat")}
       </dl>
       <div className="costs-actions">
-        {nothing ? <p className="costs-nothing">Nothing to book this month</p> : button("sie", "primary")}
+        {nothing ? <p className="costs-nothing">Nothing to book this month</p>
+          : elsewhere ? <p className="costs-nothing">Booked from {report.bookedIn}</p> : button("sie", "primary")}
         {button("pdf", "ghost")}
         <button type="button" className="link costs-csv" disabled={waiting || busy !== null} onClick={() => void get("csv")}>
           {busy === "csv" ? "Preparing…" : FORMATS.csv}

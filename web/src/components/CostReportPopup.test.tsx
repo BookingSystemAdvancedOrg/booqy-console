@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api";
-import { costReport, file } from "../test/costFixture";
+import { costReport, file, invoicedReport } from "../test/costFixture";
 import { CostReportPopup } from "./CostReportPopup";
 
 function Where() {
@@ -21,7 +21,12 @@ describe("cost report pop-up", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { if (this.download) saved.push(this.download); });
     seen = vi.spyOn(api, "costReportSeen").mockResolvedValue({});
   });
-  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+  afterEach(async () => {
+    vi.useRealTimers();
+    // The second file is saved 400 ms after the first: let it land here, not in the next test.
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    vi.restoreAllMocks();
+  });
 
   const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -34,7 +39,18 @@ describe("cost report pop-up", () => {
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
     await gone();
     expect(seen).toHaveBeenCalledTimes(1);
-    expect(seen).toHaveBeenCalledWith("2026-11", "ready");
+    expect(seen).toHaveBeenCalledWith("2026-11", "ready", "estimate");
+  });
+
+  it("invoiced in dev: booked from prod, only the PDF, and the invoices are acknowledged", async () => {
+    vi.spyOn(api, "costReport").mockResolvedValue(invoicedReport({ bookedIn: "prod" }));
+    const get = vi.spyOn(api, "costReportFile").mockImplementation(async (_m, f) => file(f));
+    show();
+    expect(await screen.findByText("Booked from prod")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    await gone();
+    expect(get.mock.calls.map((c) => c[1])).toEqual(["pdf"]);
+    expect(seen).toHaveBeenCalledWith("2026-11", "ready", "invoice");
   });
 
   it.each([["the X", () => fireEvent.click(screen.getByRole("button", { name: "Close" }))],
@@ -99,7 +115,7 @@ describe("cost report pop-up", () => {
     expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
     await gone();
-    expect(seen).toHaveBeenCalledWith("2026-11", "waiting");
+    expect(seen).toHaveBeenCalledWith("2026-11", "waiting", "estimate");
   });
 
   it("acknowledges the preliminary report as preliminary", async () => {
@@ -107,7 +123,7 @@ describe("cost report pop-up", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "OK" }));
     await gone();
-    expect(seen).toHaveBeenCalledWith("2026-11", "preliminary");
+    expect(seen).toHaveBeenCalledWith("2026-11", "preliminary", "estimate");
   });
 
   it("takes focus on opening, keeps Tab inside and gives focus back", async () => {

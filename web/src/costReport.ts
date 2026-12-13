@@ -16,11 +16,42 @@ export type CostReport = {
   /** Decimal strings, 2 decimals. */
   usd: { costs: string; credits: string; vat: string; total: string };
   rate: { usdSek: string | number; date: string } | null;
-  /** An estimate at the rate above. */
-  sek: { total: string; vat: string; net: string } | null;
+  /** "invoice": the exact kronor on the month's AWS invoices (the whole organization; costs and credits
+   * included). Else an estimate of this account at the rate above, or of the typed invoice amount. */
+  sek: { total: string; vat: string; net: string; costs?: string; credits?: string } | null;
+  source?: CostSource;
+  invoices?: CostInvoice[];
+  /** Invoiced months are booked from one environment ("prod"): set in the other one, which gives no Visma file. */
+  bookedIn?: string | null;
+  /** This environment's own account (Cost Explorer), USD. */
   services: { name: string; usd: string }[];
   popup: boolean;
 };
+
+export type CostSource = "invoice" | "estimate";
+
+export type CostInvoice = {
+  number: string;
+  issuer: string;
+  billingEntity?: string;
+  issuedDate: string | null;
+  type: "INVOICE" | "CREDIT_MEMO";
+  /** null when AWS gave no SEK and no rate was found. */
+  sek: { beforeTax: string; vat: string; total: string } | null;
+  /** AWS gave no SEK for this one: converted. */
+  sekEstimated?: boolean;
+  usd: { total: string };
+  rate: string | null;
+};
+
+/** The month's figures are the AWS invoices, exact. */
+export const invoiced = (r: CostReport): boolean => r.source === "invoice";
+
+/** "Amazon Web Services EMEA SARL" -> "AWS EMEA SARL", "Amazon Web Services, Inc." (Marketplace) -> "AWS Inc. Marketplace". */
+export function issuerShort(invoice: Pick<CostInvoice, "issuer" | "billingEntity">): string {
+  const name = (invoice.issuer || "AWS").replace(/^Amazon Web Services,?/, "AWS").replace(/\s+/g, " ").trim();
+  return invoice.billingEntity === "AWS_MARKETPLACE" ? `${name} Marketplace` : name;
+}
 
 export type CostFileFormat = "sie" | "pdf" | "csv";
 export type CostFile = { filename: string; contentType: string; base64: string; warning?: string };
@@ -71,6 +102,10 @@ function scaled(a: bigint, b: bigint, c: bigint): bigint {
  * costs the rest, so costs + credits + vat is the total to the öre.
  */
 export function sekFigures(report: CostReport, invoiceSek?: string): SekFigures | null {
+  if (invoiced(report) && report.sek?.costs !== undefined && report.sek.credits !== undefined) {
+    const kr = (v: string) => Number(ore(v)) / 100;
+    return { costs: kr(report.sek.costs), credits: kr(report.sek.credits), vat: kr(report.sek.vat), total: kr(report.sek.total) };
+  }
   const usdTotal = ore(report.usd.total);
   const typed = invoiceSek !== undefined && usdTotal > 0n ? invoiceSek : undefined;
   const totalText = typed ?? report.sek?.total;
@@ -88,8 +123,12 @@ export function sekFigures(report: CostReport, invoiceSek?: string): SekFigures 
   return { costs: kronor(total - vat - credits), credits: kronor(credits), vat: kronor(vat), total: kronor(total) };
 }
 
+/** Booked from another environment: no Visma file here. */
+export const bookedElsewhere = (r: CostReport): boolean => r.state !== "waiting" && !!r.bookedIn;
+
 /** Credits cover the whole bill: there is no voucher to book. */
-export const nothingToBook = (r: CostReport) => r.state !== "waiting" && Number(r.usd.total) <= 0;
+export const nothingToBook = (r: CostReport) =>
+  r.state !== "waiting" && Number(invoiced(r) && r.sek ? r.sek.total : r.usd.total) <= 0;
 
 export const MAX_INVOICE_SEK = 10_000_000;
 

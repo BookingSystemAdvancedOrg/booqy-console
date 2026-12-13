@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { COST_STATE_TEXT, type CostReport, type CostState, sekFigures } from "../costReport";
 import { fmtSek, fmtUsd } from "../finance";
+import { CountUp } from "./motion";
 import "./costReport.css";
 
 export function CostPill({ state }: { state: CostState }) {
@@ -22,11 +23,14 @@ export function CostAmount({ report, invoiceSek }: { report: CostReport; invoice
   }
   const usd = Math.max(0, Number(report.usd.total));
   const sek = sekFigures(report, invoiceSek);
-  const big = sek ? fmtKr(Math.max(0, sek.total)) : fmtUsd(usd);
+  const value = sek ? Math.max(0, sek.total) : usd;
+  const format = sek ? fmtKr : fmtUsd;
   return (
     <p className="cost-amount">
       {/* --chars: a long amount gets smaller instead of breaking (costReport.css). */}
-      <strong className="cost-amount__big" data-testid="to-pay" style={{ "--chars": big.length } as CSSProperties}>{big}</strong>
+      <strong className="cost-amount__big" data-testid="to-pay" style={{ "--chars": format(value).length } as CSSProperties}>
+        <CountUp value={value} format={format} />
+      </strong>
       {sek && <span className="cost-amount__side">{fmtUsd(usd)}</span>}
     </p>
   );

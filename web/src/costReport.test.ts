@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { monthLabel, nothingToBook, parseSek, saveFile, sekFigures, stockholmDay } from "./costReport";
-import { costReport } from "./test/costFixture";
+import { issuerShort, monthLabel, nothingToBook, parseSek, saveFile, sekFigures, stockholmDay } from "./costReport";
+import { costReport, invoicedReport } from "./test/costFixture";
 
 vi.mock("./auth", () => ({
   accessToken: async () => "t", refreshedAccessToken: async () => null, signOut: async () => {}, notifySignedOut: () => {},
@@ -11,6 +11,13 @@ vi.mock("./auth", () => ({
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("cost report helpers", () => {
+  it("uses the invoices' exact kronor and ignores a typed amount once invoiced", () => {
+    expect(sekFigures(invoicedReport(), "1000.00")).toEqual({ costs: 1573.2, credits: 0, vat: 393.34, total: 1966.54 });
+    expect(nothingToBook(invoicedReport({ usd: { costs: "0.00", credits: "0.00", vat: "0.00", total: "0.00" } }))).toBe(false);
+    expect(issuerShort({ issuer: "Amazon Web Services EMEA SARL" })).toBe("AWS EMEA SARL");
+    expect(issuerShort({ issuer: "Amazon Web Services, Inc.", billingEntity: "AWS_MARKETPLACE" })).toBe("AWS Inc. Marketplace");
+  });
+
   it("names months and takes the date in Stockholm", () => {
     expect(monthLabel("2026-11")).toBe("November 2026");
     expect(monthLabel("2027-01")).toBe("January 2027");

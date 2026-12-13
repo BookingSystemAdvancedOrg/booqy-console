@@ -18,12 +18,16 @@ Rows in the finance table (item level only):
                                  state (single use, 10 minutes), PKCE verifier
     COSTREPORT / DRIVE           connectedSince, folders (ids), lastUpload,
                                  error, alertedMonth, busyUntil
-    COSTREPORT / UPLOAD#<month>  fileId, url, state, at
+    COSTREPORT / UPLOAD#<month>  fileId, url, state, at, fingerprint (what the
+                                 PDF showed: the estimate, or which invoices at
+                                 what total; rows without one held an estimate)
 
 EventBridge Scheduler runs {"financeTask": "costReportUpload"} daily: the
 previous month, and the three before it back to the month before Drive was
-first connected, as soon as they are downloadable, and once more when a
-preliminary one is ready. The same file is replaced, never duplicated. A
+first connected, as soon as they are downloadable, once more when a
+preliminary one is ready, and again whenever its fingerprint changes (the
+AWS invoices arrived, were added or corrected, even after ready). The same
+file is replaced, never duplicated. A
 failure emails the operators (ALERT_TOPIC_ARN) once per calendar month and
 shows on the console's card.
 
@@ -286,7 +290,7 @@ def _send(secret: dict, report) -> None:
     file = drive.put_pdf(f"cost_report_AWS_{reports.environment()}.pdf", in_month, _get(sk).get("fileId"), content)
     upload = {"month": report.month, "at": now_iso(), "state": report.state,
               "url": file.get("webViewLink") or f"https://drive.google.com/file/d/{file['id']}/view"}
-    _set(sk, {**upload, "fileId": file["id"]})
+    _set(sk, {**upload, "fileId": file["id"], "fingerprint": report.fingerprint})
     _set("DRIVE", {"lastUpload": upload}, remove=("error",))
 
 
@@ -354,8 +358,9 @@ def upload_task(event: dict) -> dict:
         try:
             for month in _due_months(_get("DRIVE").get("connectedSince") or reports.today().isoformat()):
                 report = reports.load(month)
-                done = _get(f"UPLOAD#{month}").get("state")
-                if report.state == "waiting" or done in ("ready", report.state):
+                saved = _get(f"UPLOAD#{month}")
+                same = (saved.get("fingerprint") or "estimate") == report.fingerprint
+                if report.state == "waiting" or (same and saved.get("state") in ("ready", report.state)):
                     continue
                 _send(secret, report)
                 uploaded.append(month)

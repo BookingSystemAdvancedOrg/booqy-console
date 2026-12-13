@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api";
 import { browser } from "../costReport";
-import { costReport, drive, file } from "../test/costFixture";
+import { costReport, drive, file, invoicedReport } from "../test/costFixture";
 import { pick } from "../test/select";
 import CostsPage from "./CostsPage";
 
@@ -107,6 +107,41 @@ describe("AWS costs page", () => {
     expect(screen.queryByRole("button", { name: "Download for Visma" })).toBeNull();
     expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled();
     expect(screen.getByText("Preliminary")).toBeInTheDocument();
+  });
+
+  it("invoiced in dev: booked from prod replaces the Visma button, the PDF stays", async () => {
+    report.mockResolvedValue(invoicedReport({ bookedIn: "prod" }));
+    show();
+    expect(await screen.findByText("Booked from prod")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download for Visma" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled();
+  });
+
+  it("an estimate says so, and the services are this account's", async () => {
+    show();
+    expect(await screen.findByRole("heading", { name: "Estimate, this account" })).toBeInTheDocument();
+    expect(screen.queryByText("Invoices")).toBeNull();
+    expect(screen.getByText("prod account, USD")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About the services" })).toBeInTheDocument();
+  });
+
+  it("invoiced: the exact kronor of the AWS invoices, each listed, no amount field", async () => {
+    const get = vi.spyOn(api, "costReportFile").mockImplementation(async (_m, f) => file(f));
+    report.mockResolvedValue(invoicedReport());
+    show();
+    expect(text(await screen.findByTestId("to-pay"))).toBe("1 966,54 kr");
+    expect(screen.getByRole("heading", { name: "To pay" })).toBeInTheDocument();
+    expect(parts()).toEqual([["1 573,20 kr", "$154.81"], ["0,00 kr", "$0.00"], ["393,34 kr", "$38.71"]]);
+    expect(screen.queryByLabelText("Amount on the AWS invoice (SEK)")).toBeNull();
+    const rows = [...document.querySelectorAll(".costs-invoices li")].map((li) => text(li));
+    expect(rows).toEqual([
+      "EUINSE26-509869AWS EMEA SARL, 2 Dec25,39 kr$2.50",
+      "EUINSE26-509870AWS EMEA SARL, 2 Dec1 856,78 kr$182.88",
+      "IINSE26-19197AWS Inc. Marketplace, 2 Dec59,70 kr$5.76",
+      "AMCSUS-IN-SE-2026-266AWS Inc., 3 Dec24,67 kr$2.38",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Download for Visma" }));
+    await waitFor(() => expect(get).toHaveBeenCalledWith("2026-11", "sie", undefined));
   });
 
   describe("Google Drive", () => {
