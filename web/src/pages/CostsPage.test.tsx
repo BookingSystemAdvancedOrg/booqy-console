@@ -129,12 +129,13 @@ describe("AWS costs page", () => {
     const get = vi.spyOn(api, "costReportFile").mockImplementation(async (_m, f) => file(f));
     report.mockResolvedValue(invoicedReport());
     show();
-    expect(text(await screen.findByTestId("to-pay"))).toBe("1 941,15 kr");
+    expect(text(await screen.findByTestId("to-pay"))).toBe("1 966,54 kr");
     expect(screen.getByRole("heading", { name: "To pay" })).toBeInTheDocument();
-    expect(parts()).toEqual([["1 552,89 kr", "$152.81"], ["0,00 kr", "$0.00"], ["388,26 kr", "$38.21"]]);
+    expect(parts()).toEqual([["1 573,20 kr", "$154.81"], ["0,00 kr", "$0.00"], ["393,34 kr", "$38.71"]]);
     expect(screen.queryByLabelText("Amount on the AWS invoice (SEK)")).toBeNull();
     const rows = [...document.querySelectorAll(".costs-invoices li")].map((li) => text(li));
     expect(rows).toEqual([
+      "EUINSE26-509869AWS EMEA SARL, 2 Dec25,39 kr$2.50",
       "EUINSE26-509870AWS EMEA SARL, 2 Dec1 856,78 kr$182.88",
       "IINSE26-19197AWS Inc. Marketplace, 2 Dec59,70 kr$5.76",
       "AMCSUS-IN-SE-2026-266AWS Inc., 3 Dec24,67 kr$2.38",

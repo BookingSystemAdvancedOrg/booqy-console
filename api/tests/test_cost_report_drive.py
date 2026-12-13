@@ -261,7 +261,7 @@ def test_a_ready_estimate_is_replaced_by_the_invoices(finance, connected, google
     november(finance)                                                        # the invoices arrive after ready
     assert run()["uploaded"] == ["2026-11"] and run()["uploaded"] == []
     content = google.files[google.one("cost_report_AWS_prod.pdf")]["content"]
-    assert google.one("cost_report_AWS_prod.pdf") == file_id and "1 941,15".encode("cp1252") in content
+    assert google.one("cost_report_AWS_prod.pdf") == file_id and "1 966,54".encode("cp1252") in content
 
 
 def test_an_invoice_added_or_corrected_after_ready_uploads_again(finance, connected, google, clock):  # noqa: F811

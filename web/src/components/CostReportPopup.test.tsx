@@ -21,7 +21,12 @@ describe("cost report pop-up", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { if (this.download) saved.push(this.download); });
     seen = vi.spyOn(api, "costReportSeen").mockResolvedValue({});
   });
-  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+  afterEach(async () => {
+    vi.useRealTimers();
+    // The second file is saved 400 ms after the first: let it land here, not in the next test.
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    vi.restoreAllMocks();
+  });
 
   const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 

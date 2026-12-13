@@ -11,6 +11,8 @@ export const costReport = (extra: Partial<CostReport> = {}): CostReport => ({
 
 /** November 2026 as invoiced (the golden figures of the API test). */
 export const NOV_INVOICES: CostInvoice[] = [
+  { number: "EUINSE26-509869", issuer: "Amazon Web Services EMEA SARL", billingEntity: "AWS", issuedDate: "2026-12-02", type: "INVOICE",
+    sek: { beforeTax: "20.31", vat: "5.08", total: "25.39" }, sekEstimated: false, usd: { total: "2.50" }, rate: "10.15326259038" },
   { number: "EUINSE26-509870", issuer: "Amazon Web Services EMEA SARL", billingEntity: "AWS", issuedDate: "2026-12-02", type: "INVOICE",
     sek: { beforeTax: "1485.42", vat: "371.36", total: "1856.78" }, sekEstimated: false, usd: { total: "182.88" }, rate: "10.15326259038" },
   { number: "IINSE26-19197", issuer: "Amazon Web Services, Inc.", billingEntity: "AWS_MARKETPLACE", issuedDate: "2026-12-02", type: "INVOICE",
@@ -21,8 +23,8 @@ export const NOV_INVOICES: CostInvoice[] = [
 
 export const invoicedReport = (extra: Partial<CostReport> = {}): CostReport => costReport({
   source: "invoice", invoices: NOV_INVOICES,
-  usd: { costs: "152.81", credits: "0.00", vat: "38.21", total: "191.02" },
-  sek: { total: "1941.15", vat: "388.26", net: "1552.89", costs: "1552.89", credits: "0.00" }, ...extra,
+  usd: { costs: "154.81", credits: "0.00", vat: "38.71", total: "193.52" },
+  sek: { total: "1966.54", vat: "393.34", net: "1573.20", costs: "1573.20", credits: "0.00" }, ...extra,
 });
 
 export const file = (format: string) => ({

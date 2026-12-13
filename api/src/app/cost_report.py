@@ -17,8 +17,10 @@ exact kronor on the invoices (the whole AWS organization, every account),
 summed per invoice, with AWS's own rate. The month is "preliminary" until the
 READY_FROM_DAY of the following month and its rows were pulled on or after
 that day, then "ready". The services list stays this account's Cost Explorer
-figures. Both environments read the same invoices (prod through a reader role
-in the dev account), so an invoiced month is booked from BOOKED_IN only: the
+figures. Both environments read the same invoices (through the booqy-invoice-reader
+role in the management account, which receives every invoice of the organization,
+the AWS Inc commercial copies of the Swedish tax documents already dropped), so an
+invoiced month is booked from BOOKED_IN only: the
 other environment gives no voucher (409 booked_in_prod), its PDF says so.
 
 Before that (source "estimate") the amounts are this account's USD as Cost

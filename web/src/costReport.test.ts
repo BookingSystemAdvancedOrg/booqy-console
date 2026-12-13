@@ -12,7 +12,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(
 
 describe("cost report helpers", () => {
   it("uses the invoices' exact kronor and ignores a typed amount once invoiced", () => {
-    expect(sekFigures(invoicedReport(), "1000.00")).toEqual({ costs: 1552.89, credits: 0, vat: 388.26, total: 1941.15 });
+    expect(sekFigures(invoicedReport(), "1000.00")).toEqual({ costs: 1573.2, credits: 0, vat: 393.34, total: 1966.54 });
     expect(nothingToBook(invoicedReport({ usd: { costs: "0.00", credits: "0.00", vat: "0.00", total: "0.00" } }))).toBe(false);
     expect(issuerShort({ issuer: "Amazon Web Services EMEA SARL" })).toBe("AWS EMEA SARL");
     expect(issuerShort({ issuer: "Amazon Web Services, Inc.", billingEntity: "AWS_MARKETPLACE" })).toBe("AWS Inc. Marketplace");
