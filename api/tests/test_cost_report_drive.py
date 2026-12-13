@@ -14,7 +14,7 @@ import pytest
 
 from conftest import REGION, Ctx, call
 from test_billing import finance  # noqa: F401 - fixture
-from test_cost_report import clock, seed  # noqa: F401 - fixture
+from test_cost_report import clock, invoice, november, seed  # noqa: F401 - fixture
 
 DRIVE = "GET /platform/cost-report/drive"
 CONNECT = "POST /platform/cost-report/drive/connect"
@@ -248,6 +248,34 @@ def test_task_uploads_once_then_replaces_the_same_file_when_ready(finance, conne
     last = drive_status()["lastUpload"]
     assert last["month"] == "2026-11" and last["state"] == "ready" and last["url"].endswith(file_id) and last["at"]
     assert set(last) == {"month", "at", "url", "state"}
+
+
+def test_a_ready_estimate_is_replaced_by_the_invoices(finance, connected, google, clock, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("ENVIRONMENT", "prod")
+    seed(finance)
+    assert run()["uploaded"] == ["2026-11"]
+    file_id = google.one("cost_report_AWS_prod.pdf")
+    finance.update_item(Key={"PK": "COSTREPORT", "SK": "UPLOAD#2026-11"},   # saved before fingerprints
+                        UpdateExpression="REMOVE fingerprint")
+    assert run()["uploaded"] == []                                           # it held the estimate
+    november(finance)                                                        # the invoices arrive after ready
+    assert run()["uploaded"] == ["2026-11"] and run()["uploaded"] == []
+    content = google.files[google.one("cost_report_AWS_prod.pdf")]["content"]
+    assert google.one("cost_report_AWS_prod.pdf") == file_id and "1 941,15".encode("cp1252") in content
+
+
+def test_an_invoice_added_or_corrected_after_ready_uploads_again(finance, connected, google, clock):  # noqa: F811
+    seed(finance)
+    invoice(finance, "EUINSE26-1")
+    assert run()["uploaded"] == ["2026-11"] and run()["uploaded"] == []
+    file_id = google.one("cost_report_AWS_dev.pdf")
+    assert "Bokförs från prod".encode("cp1252") in google.files[file_id]["content"]   # dev: no voucher
+    invoice(finance, "IINSE26-2", usd=("5.00", "1.25", "6.25"), sek=("50.00", "12.50", "62.50"))
+    assert run()["uploaded"] == ["2026-11"]
+    invoice(finance, "IINSE26-2", usd=("5.00", "1.25", "6.25"), sek=("40.00", "10.00", "50.00"))   # corrected
+    assert run()["uploaded"] == ["2026-11"] and run()["uploaded"] == []
+    assert google.one("cost_report_AWS_dev.pdf") == file_id
+    assert "1 300,00".encode("cp1252") in google.files[file_id]["content"]
 
 
 def test_prod_shares_the_month_folder(finance, connected, google, clock, monkeypatch):  # noqa: F811

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, api } from "../api";
-import { type CostReport, nothingToBook, monthLabel, saveFile, stockholmDay } from "../costReport";
+import { type CostReport, bookedElsewhere, invoiced, nothingToBook, monthLabel, saveFile, stockholmDay } from "../costReport";
 import { quietly } from "../live";
 import { CostAmount, CostPill } from "./CostFigures";
 import { SaveButton, confirmLeave } from "./save";
@@ -100,6 +100,8 @@ function Popup({ report, onDone }: { report: CostReport; onDone: () => void }) {
   const label = monthLabel(report.month);
   const waiting = report.state === "waiting";
   const nothing = nothingToBook(report);
+  const elsewhere = !nothing && bookedElsewhere(report);
+  const pdfOnly = nothing || elsewhere;
   // No exchange rate: the Visma file needs the invoice amount, typed on the page.
   // Also when the rate went away after this pop-up was fetched (retrying cannot help).
   const needsAmount = !nothing && (report.sek === null || (download.error instanceof ApiError && download.error.code === "no_rate"));
@@ -108,15 +110,15 @@ function Popup({ report, onDone }: { report: CostReport; onDone: () => void }) {
   const dismiss = useCallback(() => {
     if (!acked.current) {
       acked.current = true;
-      void Promise.resolve().then(() => api.costReportSeen(report.month, report.state)).catch(() => {});
+      void Promise.resolve().then(() => api.costReportSeen(report.month, report.state, report.source ?? "estimate")).catch(() => {});
     }
     onDone();
-  }, [report.month, report.state, onDone]);
+  }, [report.month, report.state, report.source, onDone]);
 
   // Both files are fetched before either is saved, so a retry never leaves doubles.
   const get = async () => {
     const ok = await download.run(async () => {
-      const files = await Promise.all((nothing ? (["pdf"] as const) : (["sie", "pdf"] as const))
+      const files = await Promise.all((pdfOnly ? (["pdf"] as const) : (["sie", "pdf"] as const))
         .map((format) => api.costReportFile(report.month, format)));
       files.forEach((file, i) => { if (i === 0) saveFile(file); else window.setTimeout(() => saveFile(file), 400 * i); });
       return true;
@@ -143,11 +145,12 @@ function Popup({ report, onDone }: { report: CostReport; onDone: () => void }) {
         ) : (
           <>
             <div className="cost-popup__head">
-              <span className="kpi__label">To pay</span>
+              <span className="kpi__label">{invoiced(report) ? "To pay" : "Estimate, this account"}</span>
               <CostPill state={report.state} />
             </div>
             <CostAmount report={report} />
             {nothing && <p className="costs-nothing">Nothing to book this month</p>}
+            {elsewhere && <p className="costs-nothing">Booked from {report.bookedIn}</p>}
             {needsAmount ? (
               <>
                 <p className="costs-nothing">Type the invoice amount in the report</p>
@@ -158,7 +161,7 @@ function Popup({ report, onDone }: { report: CostReport; onDone: () => void }) {
               <>
                 <ErrorNotice error={download.error} />
                 <SaveButton type="button" kind="primary" busy={download.busy} busyLabel="Preparing…"
-                            label={download.error ? "Retry" : nothing ? "Download PDF" : "Download for Visma"}
+                            label={download.error ? "Retry" : pdfOnly ? "Download PDF" : "Download for Visma"}
                             onClick={() => void get()} />
                 <div className="cost-popup__row">
                   <button type="button" className="btn btn--ghost" onClick={open}>Open report</button>
