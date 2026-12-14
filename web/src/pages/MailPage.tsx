@@ -143,7 +143,7 @@ function Compose({ onSent }: { onSent: (message: string) => void }) {
             <input className="input" value={subject} maxLength={150} onChange={(e) => setSubject(e.target.value)}
                    placeholder="Nyheter i Booqy: bordsbokning i 3D" autoFocus />
           </Field>
-          <Field label="Message" required hint={BODY_HINT} error={test.fields.body ?? send.fields.body}>
+          <Field label="Message" required tip={BODY_HINT} error={test.fields.body ?? send.fields.body}>
             <textarea className="input mail-body" rows={14} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)}
                       placeholder={"Hej!\n\nHär kommer månadens nyheter…"} />
           </Field>

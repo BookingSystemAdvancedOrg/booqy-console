@@ -38,28 +38,31 @@ describe("deltas and periods", () => {
   });
 
   it("says what a chip compares with on tap, as a tooltip", async () => {
-    render(<Delta trend={trendOf(100, 100, "revenue", "previous period")} />);
-    const chip = screen.getByRole("button", { name: /unchanged vs previous period/ });
+    render(<Delta trend={trendOf(1200, 1000, "revenue", "previous period")} />);
+    const chip = screen.getByRole("button", { name: /up 20\u00a0% vs previous period/ });
     chip.click();
-    expect(await screen.findByText("Unchanged vs previous period")).toBeInTheDocument();
+    expect(await screen.findByText(/^Up 20\s% vs previous period$/)).toBeInTheDocument();
     expect(chip).toHaveAttribute("aria-expanded", "true");
   });
 
   it("keeps the tip open when a tap brings hover and focus before the click", () => {
-    render(<Delta trend={trendOf(100, 100, "revenue", "previous period")} />);
-    const chip = screen.getByRole("button", { name: /unchanged vs previous period/ });
+    render(<Delta trend={trendOf(1200, 1000, "revenue", "previous period")} />);
+    const chip = screen.getByRole("button", { name: /up 20\u00a0% vs previous period/ });
     act(() => { fireEvent.mouseEnter(chip.parentElement!); fireEvent.focus(chip); fireEvent.click(chip); });
     expect(chip).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("shows an unchanged figure as 0 % and a new one as the arrow alone", () => {
+  it("shows no chip for an unchanged figure, only the (i) with the sentence, and a new one as the arrow alone", () => {
     const { container } = render(<>
       <Delta trend={trendOf(100, 100, "revenue", "previous period")} />
       <Delta trend={trendOf(5000, 0, "revenue", "previous period")} />
     </>);
     const shown = [...container.querySelectorAll('[aria-hidden="true"]')].map((e) => e.textContent).join(" ");
     expect(shown).not.toMatch(/unchanged|new/);
-    expect(screen.getByText(/^0\s%$/)).toBeInTheDocument();
+    expect(screen.queryByText(/^0\s%$/)).toBeNull();
+    expect(container.querySelectorAll(".delta")).toHaveLength(1);
+    expect(screen.getByText("Unchanged vs previous period")).toHaveClass("sr-only");
+    expect(screen.queryByRole("button", { name: "Unchanged vs previous period" })).toBeNull();
     expect(container.querySelectorAll(".delta .trend-arrow")).toHaveLength(1);     // the new figure: the arrow alone
   });
 });

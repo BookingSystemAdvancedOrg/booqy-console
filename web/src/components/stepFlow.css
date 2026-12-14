@@ -1,7 +1,7 @@
 /* Steps on one page (StepFlow.tsx): the sticky progress bar, the step cards
    and their rewards. Motion is transform and opacity only. */
 
-:root { --flow-spring: var(--ease-spring); }
+:root { --flow-spring: var(--ease-out); }   /* no overshoot (owner plan 2026-12-14) */
 
 /* --- the progress bar: a real glass pill under the top bar (glass/consoleGlass.ts: bar) --- */
 .flow-progress {
@@ -17,33 +17,33 @@
 @media (min-width: 768px) {
   .flow-progress { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "track pct step"; }
 }
+/* receipt tape: a solid print fill on a faint track, a dashed perforation at
+   every step boundary (--steps, StepFlow.tsx); the fill moves in 600 ms ease-out */
 .flow-progress__track {
   grid-area: track; position: relative; height: 12px; border-radius: var(--r-pill); overflow: hidden;
-  background: color-mix(in srgb, var(--paper-shade) 55%, transparent); box-shadow: inset 0 1px 2px rgb(58 36 24 / 0.18);
+  background: color-mix(in srgb, var(--print) 10%, transparent);
+}
+.flow-progress__track::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--steps, 8) - 1px),
+    color-mix(in srgb, var(--paper) 70%, transparent) calc(100% / var(--steps, 8) - 1px) calc(100% / var(--steps, 8)));
+  -webkit-mask: repeating-linear-gradient(180deg, #000 0 2px, transparent 2px 4px);
+          mask: repeating-linear-gradient(180deg, #000 0 2px, transparent 2px 4px);
+}
+:root[data-theme="dark"] .flow-progress__track::after {
+  background: repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--steps, 8) - 1px),
+    rgb(26 18 14 / 0.7) calc(100% / var(--steps, 8) - 1px) calc(100% / var(--steps, 8)));
 }
 .flow-progress__fill {
   position: absolute; inset: 0; transform-origin: left center; border-radius: inherit;
-  background: linear-gradient(90deg, #350001, #9e1d26 55%, #a88462);
-  transition: transform 900ms var(--flow-spring);
+  background: var(--print);
+  transition: transform 600ms var(--ease-out);
 }
-:root[data-theme="dark"] .flow-progress__fill { background: linear-gradient(90deg, #9e1d26, #c2554d 50%, #d5c4ae); }
-.flow-progress__glow {
-  position: absolute; inset: -6px; border-radius: inherit; pointer-events: none; opacity: 0;
-  background: radial-gradient(60% 140% at var(--glow-x, 50%) 50%, rgb(255 236 214 / 0.95), transparent 70%);
-  animation: flow-glow 900ms ease-out 120ms both;
-}
-@keyframes flow-glow { 0% { opacity: 0; } 30% { opacity: 0.9; } 100% { opacity: 0; } }
-.flow-progress__shine {
-  position: absolute; inset: 0; width: 40%; pointer-events: none;
-  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.85), transparent);
-  animation: flow-shine 900ms var(--ease-io) 1 both;
-}
-@keyframes flow-shine { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
-.flow-progress--won { animation: save-pop 520ms var(--flow-spring) both; }
+.flow-progress--won { animation: celebrate-finish 520ms var(--ease-out) both; }
 .flow-progress__pct { grid-area: pct; font: 760 15px/1 var(--mono); font-variant-numeric: tabular-nums; min-width: 4.6ch; text-align: right; }
 .flow-progress__step {
   grid-area: step; display: inline-flex; align-items: center; gap: 6px; min-width: 0;
-  font: 600 11px/1.2 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--print-2); white-space: nowrap;
+  font: 500 12.5px/1.3 var(--sans); letter-spacing: 0; color: var(--print-2); white-space: nowrap;
 }
 .flow-progress__name { overflow: hidden; text-overflow: ellipsis; }
 .flow-progress__step .drawn-tick { color: var(--ok); }
@@ -109,16 +109,14 @@
   .flow-progress { padding: 10px 14px; margin-bottom: 18px; }
 }
 
-/* --- sparks and confetti ------------------------------------------------------------------ */
+/* --- sparks ------------------------------------------------------------------------------- */
 /* inside the tick (.step__num), so the sparks scroll with it and stay under the sticky bars */
 .step__num { position: relative; }
 .spark-layer { position: absolute; left: 50%; top: 50%; z-index: 2; width: 0; height: 0; pointer-events: none; }
 .spark-layer i { position: absolute; left: 0; top: 0; width: 7px; height: 7px; border-radius: 50%; will-change: transform, opacity; }
-.confetti-layer { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 300; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .flow-progress__fill { transition: none; }
-  .flow-progress__glow, .flow-progress__shine { display: none; }
   .flow-progress--won, .form-page .step.step--enter, .submit-bar--enter, .step--done .step__num,
   .step--done .step__num .drawn-tick path { animation: none !important; }
   .info-tip__pop { animation: none !important; }
@@ -135,10 +133,48 @@
 /* --- peak-end moments (components/Celebrate.ts) ---------------------------------------- */
 .celebrate--step { animation: save-pop 360ms var(--ease-out) both; }
 .celebrate--step .drawn-tick path { animation: tick-draw 300ms var(--ease-out) 60ms both; }
-.celebrate--finish { animation: celebrate-finish 520ms var(--ease-spring) both; }
+.celebrate--finish { animation: celebrate-finish 520ms var(--ease-out) both; }
 .celebrate--finish .drawn-tick path { animation: tick-draw 420ms var(--ease-out) 80ms both; }
-@keyframes celebrate-finish { 0% { transform: scale(1); } 45% { transform: scale(1.04); } 100% { transform: scale(1); } }
+@keyframes celebrate-finish { 0% { transform: scale(1); } 45% { transform: scale(1.02); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) {
   .celebrate--step, .celebrate--finish, .celebrate--step .drawn-tick path, .celebrate--finish .drawn-tick path { animation: none !important; }
 }
 .run-tick { vertical-align: -3px; color: var(--ok); }
+
+/* --- New customer's ticket (PrintedTicket): white paper, mono print, a torn
+   bottom edge, fed down out of a printer slot (the rail) in 600 ms ease-out,
+   a 2 px settle, lines stepping in 40 ms apart. Transform and opacity only. */
+.ticket-slot { position: relative; overflow: hidden; padding: 6px 10px 4px; margin: 0 0 14px; }
+.ticket-slot::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 8px; z-index: 2; border-radius: 4px;
+  background: linear-gradient(var(--steel) 0 5px, var(--steel-lo) 5px 6px, var(--steel) 6px);
+  box-shadow: 0 6px 10px -6px rgb(58 36 24 / 0.5);
+}
+.printed-ticket {
+  position: relative; max-width: 320px; margin: 0 auto; padding: 16px 18px 18px;
+  background: #fbfaf6; color: #1a120e; box-shadow: 0 10px 18px -10px rgb(0 0 0 / 0.35);
+  font: 500 12.5px/1.5 var(--mono);
+  -webkit-mask: linear-gradient(#000 0 0) top / 100% calc(100% - 6px) no-repeat,
+                conic-gradient(from -45deg at 50% 100%, #0000 0deg, #000 1deg 89deg, #0000 90deg) bottom / 12px 6px repeat-x;
+          mask: linear-gradient(#000 0 0) top / 100% calc(100% - 6px) no-repeat,
+                conic-gradient(from -45deg at 50% 100%, #0000 0deg, #000 1deg 89deg, #0000 90deg) bottom / 12px 6px repeat-x;
+}
+.printed-ticket__title { margin: 0 0 8px; padding-bottom: 8px; font: 700 14px/1.3 var(--mono); border-bottom: 1.5px dashed rgb(26 18 14 / 0.35); overflow-wrap: anywhere; }
+.printed-ticket__lines { margin: 0; display: grid; gap: 2px; }
+.printed-ticket__line { display: flex; justify-content: space-between; gap: 16px; }
+.printed-ticket__line dt { color: #4a4a46; }
+.printed-ticket__line dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+.printed-ticket--feed { animation: ticket-feed 600ms var(--ease-out) both; }
+.printed-ticket--feed .printed-ticket__title, .printed-ticket--feed .printed-ticket__line {
+  animation: ticket-line 1ms steps(1, end) both; animation-delay: calc(160ms + var(--i, 0) * 40ms);
+}
+.printed-ticket--feed .printed-ticket__title { --i: -1; }
+@keyframes ticket-feed {
+  0% { transform: translateY(-100%); }
+  82% { transform: translateY(2px); }
+  100% { transform: none; }
+}
+@keyframes ticket-line { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .printed-ticket--feed, .printed-ticket--feed .printed-ticket__title, .printed-ticket--feed .printed-ticket__line { animation: none !important; }
+}

@@ -106,7 +106,7 @@
      rare pops. Press 100 ms, small UI 150, most UI 200, panels 280, exits 130. */
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1); /* no overshoot (owner plan 2026-12-14): an operator tool does not bounce */
   --dur-press: 100ms;
   --dur-panel: 280ms;
   --dur-exit: 130ms;
@@ -279,63 +279,17 @@
   display: block;
 }
 
-.cta.is-flying:not(:disabled) .cta-plane-fly {
-  animation: cta-fly var(--dur-cta) var(--ease-std) infinite;
-}
-
-@keyframes cta-fly {
-  0% {
-    transform: translate(0, 0);
-    opacity: 1;
-  }
-  42% {
-    transform: translate(18px, -18px);
-    opacity: 0;
-  }
-  43% {
-    transform: translate(-18px, 18px);
-    opacity: 0;
-  }
-  100% {
-    transform: translate(0, 0);
-    opacity: 1;
-  }
-}
-
 .cta-label {
   position: relative;
   display: inline-grid;
-  overflow: hidden;
 }
 
-.cta-text,
-.cta-win {
-  grid-area: 1 / 1;
-  /* a hover on the page's main button, used all day: quick (ux-motion #8, #20) */
-  transition:
-    transform var(--dur-base) var(--ease-out),
-    opacity var(--dur-base) var(--ease-out);
+/* Hover, used all day: the plane nudges 2 px towards where it flies, the "+"
+   turns a quarter (ux-motion #8, #20). No label swap, no pop-in icon. */
+.cta-plane-fly {
+  display: block;
+  transition: transform 160ms var(--ease-out);
 }
-
-.cta-win {
-  justify-self: center;
-  transform: translateY(100%);
-  opacity: 0;
-}
-
-@media (hover: hover) {
-  .cta:hover:not(:disabled) .cta-text {
-    transform: translateY(-100%);
-    opacity: 0;
-  }
-  .cta:hover:not(:disabled) .cta-win {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-/* Add CTA (CtaAddLink): the "+" turns a quarter and fades while a person with
-   a plus pops in with a small overshoot. One-shot on hover, back on leave. */
 .cta-add {
   position: relative;
   display: inline-grid;
@@ -344,31 +298,16 @@
   height: 18px;
 }
 .cta-add .icon {
-  grid-area: 1 / 1;
   display: block;
-  transition:
-    transform var(--dur-add) var(--ease-std),
-    opacity var(--dur-base) var(--ease-out);
-}
-.cta-add-person {
-  opacity: 0;
-  transform: translateX(-6px) scale(0.4);
-}
-.cta--add .cta-add-person {
-  transition:
-    transform var(--dur-add) var(--ease-spring),
-    opacity var(--dur-base) var(--ease-out);
+  transition: transform 200ms var(--ease-out);
 }
 @media (hover: hover) {
+  .cta:hover:not(:disabled) .cta-plane-fly {
+    transform: translate(2px, -2px);
+  }
   .cta--add:hover .cta-add-plus,
   .cta--add:focus-visible .cta-add-plus {
-    opacity: 0;
-    transform: rotate(90deg) scale(0.3);
-  }
-  .cta--add:hover .cta-add-person,
-  .cta--add:focus-visible .cta-add-person {
-    opacity: 1;
-    transform: none;
+    transform: rotate(90deg);
   }
 }
 
@@ -383,11 +322,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cta.is-flying .cta-plane-fly {
-    animation: none !important;
-  }
-  .cta-text,
-  .cta-win,
+  .cta-plane-fly,
   .cta-add .icon,
   .topbar__nav a[href="/tenants/new"] .icon {
     transition: none !important;

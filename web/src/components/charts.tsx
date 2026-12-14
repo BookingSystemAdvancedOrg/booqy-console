@@ -94,7 +94,7 @@ export function BarLineChart({ points, barLabel, lineLabel, ariaLabel, format = 
         {points.map((p, i) => (
           <g key={p.key}>
             <rect x={x(i) - barW / 2} y={y(p.bar)} width={barW} height={Math.max(0, PAD.top + innerH - y(p.bar))}
-                  className="chart__bar chart__bar--grow" style={{ "--i": i } as CSSProperties} />
+                  className={`chart__bar chart__bar--grow${a === i ? " chart__bar--on" : ""}${i === points.length - 1 ? " chart__bar--latest" : ""}`} style={{ "--i": i } as CSSProperties} />
             {i % labelEvery === 0 && (
               <text x={x(i)} y={H - 10} textAnchor="middle" className="chart__tick">{shortDay(p.key)}</text>
             )}

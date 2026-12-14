@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../api", () => ({ api: mocks, ApiError: class extends Error {} }));
 
 import NewTenantPage, { setupFailure } from "./NewTenantPage";
-import { burst, confetti } from "../components/StepFlow";
+import { burst } from "../components/StepFlow";
 import { pick, selectValue } from "../test/select";
 
 const OWNER_TAKEN = "OwnerEmailInUse: The owner email is already registered to another tenant (t-9). Use a different address for this tenant.";
@@ -429,20 +429,20 @@ describe("NewTenantPage steps", () => {
     });
   });
 
-  it("with reduced motion: no sparks or confetti, and setup starts at once", async () => {
+  it("with reduced motion: no sparks, setup starts at once and the ticket is simply there", async () => {
     expect(burst(document.body)).toBeNull();
-    expect(confetti()).toBeNull();
     renderPage();
     await fillAndCreate();
-    expect(document.querySelector(".spark-layer, .confetti-layer")).toBeNull();
+    expect(document.querySelector(".spark-layer")).toBeNull();
     expect(screen.getByRole("status", { name: "Setting up Test Pizza" })).toBeInTheDocument();
+    const ticket = screen.getByRole("group", { name: "Ticket for Test Pizza" });
+    expect(ticket).not.toHaveClass("printed-ticket--feed");
+    expect(ticket).toHaveTextContent("PlanStarter");
   });
 
   it("with motion: celebrates once, ignores a second Create, then sets up", async () => {
     const mm = window.matchMedia;
     window.matchMedia = ((q: string) => ({ ...mm(q), matches: false })) as typeof window.matchMedia;
-    const ctx = { scale() {}, clearRect() {}, save() {}, restore() {}, translate() {}, rotate() {}, fillRect() {}, beginPath() {}, arc() {}, fill() {} };
-    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
     try {
       sessionStorage.clear();   // the finish fires once per customer per session
       mocks.tenant.mockResolvedValue({ tenant: { status: "provisioning" } });
@@ -450,7 +450,7 @@ describe("NewTenantPage steps", () => {
       await fillAndCreate();
       // the celebration: the button says Created, the form is still there
       const btn = screen.getByRole("button", { name: "Created" });
-      expect(document.querySelector(".confetti-layer")).not.toBeNull();
+      expect(document.querySelector(".confetti-layer")).toBeNull();   // no confetti: the ticket is the peak
       await act(async () => { fireEvent.click(btn); });
       await act(async () => { fireEvent.submit(btn.closest("form")!); });
       expect(mocks.createTenant).toHaveBeenCalledTimes(1);
@@ -458,8 +458,9 @@ describe("NewTenantPage steps", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
       expect(screen.getByRole("status", { name: "Setting up Test Pizza" })).toBeInTheDocument();
       expect(mocks.createTenant).toHaveBeenCalledTimes(1);
+      // the ticket feeds out of its slot, once
+      expect(screen.getByRole("group", { name: "Ticket for Test Pizza" })).toHaveClass("printed-ticket--feed");
     } finally {
-      getContext.mockRestore();
       window.matchMedia = mm;
     }
   });

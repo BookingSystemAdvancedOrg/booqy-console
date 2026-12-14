@@ -296,13 +296,22 @@ function kindOf(el: Element): keyof typeof VOICES {
 
 function visual(el: Element, x: number | null, y: number | null) {
   const cls = el.matches(BLOCK) ? "is-pressed" : "is-pressed-text";
+  el.classList.remove("is-released");
   el.classList.add(cls);
-  window.setTimeout(() => el.classList.remove(cls), 160);
-  if (x != null && y != null) signal(x, y, el.closest(QUIET) !== null);
+  // down in 100 ms, back up over 160 ms (calm.css: .is-released carries the slower return)
+  window.setTimeout(() => {
+    el.classList.remove(cls);
+    if (cls !== "is-pressed") return;
+    el.classList.add("is-released");
+    window.setTimeout(() => el.classList.remove("is-released"), 180);
+  }, 160);
+  if (x != null && y != null) signal(x, y, !el.matches(LOUD));
 }
 
-/** Dense places pressed all day: one short ring, no echo (ux-motion #20). */
-const QUIET = ".table, .select-list, .palette, .date-cal, [data-glide]";
+/** Pressed all day, so one short quiet ring everywhere (ux-motion #20, owner
+ * plan 2026-12-14); the full signal (dot and two rings) only for the rare,
+ * big presses: the page's primary CTA and the bottom bar's centre "+". */
+export const LOUD = ".btn--primary.cta, .tabbar__new";
 
 // the signal: a dot and two rings where you press, anywhere on the page
 function signal(x: number, y: number, quiet = false) {

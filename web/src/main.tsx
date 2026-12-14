@@ -12,6 +12,8 @@ import { installPress } from "./press";
 import { BusyBar } from "./components/BusyBar";
 import { confirmLeave, discardUnsaved, hasUnsaved, restoreUnsaved } from "./components/save";
 import { installGlide } from "./glide";
+import { installEntering } from "./entering";
+import { MenuButton } from "./components/RowActions";
 import { installDropGuard } from "./components/useFileDrop";
 import { installConsoleGlass } from "./glass/consoleGlass";
 import { installDesktopGlass } from "./desktopGlass";
@@ -32,6 +34,8 @@ import "./phoneTables.css";
 import "./phoneTargets.css";
 import "./oneLine.css";
 // Last: every edge transparent (no-edges rule, see the file).
+import "./calm.css";
+import "./focus.css";
 import "./noEdges.css";
 import { CommandPalette, Icon, PaletteTrigger, type IconName, type PaletteItem } from "./components/ds";
 import { SkelCard, SkelKpis, SkelPage, SkelShell } from "./components/Skeleton";
@@ -81,6 +85,7 @@ function preloadPages() {
 
 installPress();
 installGlide();
+installEntering();
 installDropGuard();
 installConsoleGlass();
 installDesktopGlass();
@@ -187,6 +192,7 @@ function ConsolePalette({ onSignOut }: { onSignOut: () => void }) {
 
 function Shell() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [user, setUser] = useState<Operator | null | undefined>(undefined);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [appHint, closeAppHint] = useDesktopHint();
@@ -244,6 +250,17 @@ function Shell() {
         <Link to="/" className="brand" aria-label="Booqy Console - customers"><Logo className="brand__logo" /><span className="brand__app">Console</span></Link>
         {IS_DEV && <span className="env">dev</span>}
         <PaletteTrigger />
+        {/* Tablets (761 to 1023 px): you, Settings, Download app and Sign out fold into the avatar (owner plan 2026-12-14). */}
+        <span className="topbar__account">
+          <MenuButton label={`Account, ${user.name || user.email}`} iconOnly className="topbar__account-btn"
+                      icon={<MyAvatar name={user.name} email={user.email} />} items={[
+            { key: "profile", label: "My profile", onSelect: () => { if (confirmLeave()) navigate("/profile"); } },
+            { key: "settings", label: "Settings", onSelect: () => { if (confirmLeave()) navigate("/settings"); } },
+            ...(SHOW_DOWNLOAD ? [{ key: "download", label: "Download app", onSelect: () => { if (confirmLeave()) navigate("/settings#desktop-app"); } }] : []),
+            ...(SHOW_INSTALL ? [{ key: "install", label: "Install app", onSelect: () => { if (confirmLeave()) navigate("/settings#desktop-app"); } }] : []),
+            { key: "signout", label: "Sign out", onSelect: () => setConfirmSignOut(true) },
+          ]} />
+        </span>
         <nav className="topbar__nav">
           {/* The headings only show in the side menu on wide screens. */}
           {NAV.map((group) => (

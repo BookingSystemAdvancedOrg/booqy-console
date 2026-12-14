@@ -16,10 +16,13 @@ function seen(): boolean {
   }
 }
 
-/** Never inside the desktop app (also with reduced transparency) and only in a desktop browser, the same rule as the menu; once. */
+/** Wide enough for the side menu (1,024 px): on phones and tablets the note sat above every page title (owner plan 2026-12-14). */
+export const HINT_MIN_WIDTH = 1024
+
+/** Never inside the desktop app (also with reduced transparency), only in a desktop browser at 1,024 px or wider, the same rule as the menu; once. */
 export function shouldShowDesktopHint(): boolean {
   if (typeof window === 'undefined') return false
-  return showDownloadNav() && !seen()
+  return window.innerWidth >= HINT_MIN_WIDTH && showDownloadNav() && !seen()
 }
 
 /** Shown once: remembered as soon as it is on screen. */

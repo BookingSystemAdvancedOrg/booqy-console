@@ -66,3 +66,27 @@
   .select-list, .select-list--up, .select-list--sheet, .select-scrim { animation: none; }
   .select__chevron { transition: none; }
 }
+
+/* Filters chip and sheet (FilterSheet.tsx): only at 760 px and below, where the
+   page's own toolbar folds away (finance.css). */
+.filter-chip { display: none; }
+@media (max-width: 760px) {
+  .filter-chip {
+    display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; margin: 0 0 14px;
+    padding: 0 16px; font: 600 14px/1.2 var(--sans);
+  }
+  .filter-chip__value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--print-2); }
+}
+.filter-sheet { z-index: 860; display: grid; gap: 14px; outline: none; }
+.filter-sheet__scrim { z-index: 859; }
+.filter-sheet__body .toolbar { display: grid; gap: 14px; margin: 0; }
+.filter-sheet__body .range, .filter-sheet__body .range__field, .filter-sheet__body .customer-filter, .filter-sheet__body .input { width: 100%; }
+.filter-sheet__body .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; flex-wrap: nowrap; }
+.filter-sheet__body .chips .chip { justify-content: center; min-height: 44px; white-space: nowrap; }
+.filter-sheet__done { width: 100%; min-height: 48px; }
+/* closes faster than it opened: 140 ms ease-in (ux-motion #18) */
+.filter-sheet[data-closing] { animation: select-sheet-out 140ms var(--ease-in, ease-in) both; }
+.filter-sheet__scrim[data-closing] { animation: select-fade-out 140ms var(--ease-in, ease-in) both; }
+@media (prefers-reduced-motion: reduce) {
+  .filter-sheet, .filter-sheet[data-closing], .filter-sheet__scrim[data-closing] { animation: none; }
+}

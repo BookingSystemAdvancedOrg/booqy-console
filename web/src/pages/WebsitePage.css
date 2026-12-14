@@ -1,6 +1,5 @@
 /* Website page (booqy.se statistics). Tokens only: the light and dark themes come from styles.css. */
 .web-toolbar { align-items: flex-end; }
-.web-compare { font: 500 12px/1.4 var(--mono); color: var(--fg-2); }
 
 .web-live { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1.5px dashed var(--fg-line); border-radius: var(--r-md); font: 600 13px/1 var(--mono); color: var(--fg); }
 .web-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--trend-good); box-shadow: 0 0 0 0 var(--trend-good); animation: web-pulse 2s ease-out infinite; }
@@ -41,4 +40,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .web-live i { animation: none; }
+}
+
+/* the period: one gliding pick-one group (glide.ts, as Finance), the comparison in its (i) */
+.web-period { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; max-width: 100%; }
+/* phones: the four periods in one row (phoneTables.css would stack the glide track) */
+@media (max-width: 640px) {
+  .web-period { display: flex; width: 100%; }
+  .web-period > .chips[data-glide="track"] { flex: 1; min-width: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

@@ -4,21 +4,20 @@
  *   step of New customer): the element pops 0.94 -> 1.03 -> 1 in 360 ms, a
  *   tick inside it draws in 300 ms, a chime. No sparks.
  * - "finish": the end of onboarding a customer (Create, the customer going
- *   live): the element pops on a spring in 520 ms, confetti for 1.6 s, the
- *   fanfare.
+ *   live): the element pops once (1.02, no overshoot) in 520 ms and the
+ *   fanfare plays. No confetti (owner plan 2026-12-14): New customer's peak
+ *   is its ticket printing (PrintedTicket in StepFlow.tsx), which calls this
+ *   as it settles.
  *
  * With "reduce motion" nothing moves: the sound stays (as the click does).
  * Sound follows the sound setting (press.ts). With an `id` it fires at most
  * once per id per session, so a reload or a live refresh never repeats it. */
 import { playChime } from "../press";
 import { prefersReducedMotion } from "./motion";
-import { confetti } from "./StepFlow";
 
 export type CelebrateKind = "step" | "finish";
 
 const KEY = "booqy-celebrated";
-/** How long the confetti falls for a finish. */
-export const FINISH_CONFETTI_MS = 1600;
 
 function seen(): string[] {
   try {
@@ -42,7 +41,7 @@ export function claimOnce(id: string): boolean {
   return true;
 }
 
-/** Plays the moment on `el` (may be null: sound and confetti only). Returns
+/** Plays the moment on `el` (may be null: the sound only). Returns
  * false when it did not fire (already celebrated under this id). */
 export function celebrate(el: Element | null, kind: CelebrateKind, id?: string): boolean {
   if (id && !claimOnce(id)) return false;
@@ -56,6 +55,5 @@ export function celebrate(el: Element | null, kind: CelebrateKind, id?: string):
     el.classList.add(cls);
     window.setTimeout(() => el.classList.remove(cls), 1200);
   }
-  if (kind === "finish") confetti(120, FINISH_CONFETTI_MS);
   return true;
 }

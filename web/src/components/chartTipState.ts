@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import type { FocusEvent, KeyboardEvent, PointerEvent } from "react";
 
-export type TipTone = "ink" | "red" | "warn" | "ok" | "steel";
+export type TipTone = "ink" | "wine" | "tan" | "sand" | "red" | "warn" | "ok" | "steel";
 export interface TipRow { label?: string; value: string; tone?: TipTone; line?: boolean }
 export interface TipContent { heading: string; rows: TipRow[]; note?: string }
 
