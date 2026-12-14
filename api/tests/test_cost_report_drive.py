@@ -32,6 +32,7 @@ NOV_FILES = ["AWS/2026/11/2026-12-02 AWS EUINSE26-509869 25,39 kr.pdf",
              "AWS/2026/11/2026-12-02 AWS IINSE26-19197 59,70 kr.pdf",
              "AWS/2026/11/2026-12-03 AWS AMCSUS-IN-SE-2026-266 24,67 kr.pdf",
              "AWS/2026/11/cost_report_AWS_prod.pdf"]
+NOV_NUMBERS = ["EUINSE26-509869", "EUINSE26-509870", "IINSE26-19197", "AMCSUS-IN-SE-2026-266"]
 
 
 class Invoicing:
@@ -91,6 +92,11 @@ class Google:
             return 403, json.dumps({"error": {"errors": [{"reason": "storageQuotaExceeded"}]}}).encode()
         if parsed.path == "/drive/v3/files" and method == "GET":
             q = query["q"]
+            if "name = " not in q:                                          # a folder's listing, oldest first
+                parent = re.search(r"'([^']*)' in parents", q).group(1)
+                hits = [{"id": i, "name": f["name"]} for i, f in self.files.items() if not f["trashed"]
+                        and f["mimeType"] != FOLDER and parent in f["parents"]]
+                return 200, json.dumps({"files": hits}).encode()
             name = re.search(r"name = '([^']*)'", q).group(1)
             folder = f"mimeType = '{FOLDER}'" in q
             parent = re.search(r"'([^']*)' in parents", q)
@@ -370,8 +376,8 @@ def test_invoice_pdfs_follow_aws_and_survive_drive_mistakes(finance, connected, 
     lost = google.one("2026-12-02 AWS IINSE26-19197 59,70 kr.pdf")
     google.files[lost]["trashed"] = True
     fetched = len(google.aws_pdfs)
-    send_now()
-    assert google.paths() == NOV_FILES and google.aws_pdfs[fetched:] == ["IINSE26-19197"]
+    send_now()                                                               # Send now writes every file anew
+    assert google.paths() == NOV_FILES and sorted(google.aws_pdfs[fetched:]) == sorted(NOV_NUMBERS)
     # AWS cancels an invoice: its PDF goes to the bin with the next upload
     finance.update_item(Key={"PK": "PLATFORM", "SK": "AWSINVOICE#2026-11#IINSE26-19197"},
                         UpdateExpression="SET gone = :t", ExpressionAttributeValues={":t": True})
@@ -430,6 +436,82 @@ def test_send_now_never_duplicates_and_recovers(finance, connected, google, cloc
     before = len(google.files)
     send_now()
     assert len(google.files) == before
+
+
+def test_send_now_overwrites_the_months_files_and_bins_only_booqys_old_copies(finance, connected, google,  # noqa: F811
+                                                                             clock):
+    seed(finance)
+    november(finance)
+    assert run()["uploaded"] == ["2026-11"] and google.paths() == NOV_FILES
+    big = "2026-12-02 AWS EUINSE26-509870 1 856,78 kr.pdf"
+    kept = {name: google.one(name) for name in [p.rsplit("/", 1)[1] for p in NOV_FILES]}
+    month = google.files[kept[big]]["parents"]
+    for file_id in kept.values():
+        google.files[file_id]["content"] = b"stale"
+    extra = [google.add(big, "application/pdf", month),                       # a second copy of an invoice
+             google.add("cost_report_AWS_prod.pdf", "application/pdf", month),  # and of the summary
+             google.add("cost_report_AWS_dev.pdf", "application/pdf", month),   # dev's old copy
+             google.add("2026-12-02 AWS EUINSE26-509870 1 800,00 kr.pdf", "application/pdf", month)]  # old amount
+    own = google.add("Kvitto bank.pdf", "application/pdf", month)            # the owner's own file stays
+    fetched = len(google.aws_pdfs)
+    send_now()
+    assert google.paths() == sorted(NOV_FILES + ["AWS/2026/11/Kvitto bank.pdf"])
+    assert all(google.files[i]["trashed"] for i in extra) and not google.files[own]["trashed"]
+    assert {name: google.one(name) for name in kept} == kept                  # same files, same links
+    assert all(google.files[i]["content"] != b"stale" for i in kept.values())
+    assert google.files[kept[big]]["content"] == b"%PDF-1.7 AWS invoice EUINSE26-509870"
+    assert sorted(google.aws_pdfs[fetched:]) == sorted(NOV_NUMBERS)
+    saved = drive_status()["lastUpload"]
+    assert saved["month"] == "2026-11"
+
+
+def test_send_now_writes_over_files_the_accountant_renamed(finance, connected, google, clock):  # noqa: F811
+    seed(finance)
+    november(finance)
+    assert run()["uploaded"] == ["2026-11"] and google.paths() == NOV_FILES
+    big = google.one("2026-12-02 AWS EUINSE26-509870 1 856,78 kr.pdf")
+    summary = google.one("cost_report_AWS_prod.pdf")
+    google.files[big].update(name="2026-12-02 AWS EUINSE26-509870 1 856,78 kr BOKFÖRD.pdf", content=b"stale")
+    google.files[summary].update(name="cost_report_AWS_prod BOKFÖRD.pdf", content=b"stale")
+    before = len(google.files)
+    send_now()
+    assert len(google.files) == before                                       # nothing new created
+    assert not google.files[big]["trashed"] and not google.files[summary]["trashed"]
+    assert google.files[big]["name"].endswith("BOKFÖRD.pdf")                 # the rename stays
+    assert google.files[big]["content"] == b"%PDF-1.7 AWS invoice EUINSE26-509870"
+    assert google.files[summary]["content"] not in (b"stale", b"")
+    renamed = ["AWS/2026/11/2026-12-02 AWS EUINSE26-509870 1 856,78 kr BOKFÖRD.pdf",
+               "AWS/2026/11/cost_report_AWS_prod BOKFÖRD.pdf"]
+    assert google.paths() == sorted([p for p in NOV_FILES if "509870" not in p and "cost_report" not in p] + renamed)
+    saved = finance.get_item(Key={"PK": "COSTREPORT", "SK": "UPLOAD#2026-11"})["Item"]
+    assert saved["invoiceFiles"]["EUINSE26-509870"] == big and saved["fileId"] == summary
+    assert summary in drive_status()["lastUpload"]["url"]
+
+
+def test_send_now_bins_a_renamed_invoice_aws_dropped(finance, connected, google, clock):  # noqa: F811
+    seed(finance)
+    november(finance)
+    assert run()["uploaded"] == ["2026-11"]
+    dropped = google.one("2026-12-02 AWS IINSE26-19197 59,70 kr.pdf")
+    google.files[dropped]["name"] = "IINSE26-19197 BOKFÖRD.pdf"
+    finance.update_item(Key={"PK": "PLATFORM", "SK": "AWSINVOICE#2026-11#IINSE26-19197"},
+                        UpdateExpression="SET gone = :t", ExpressionAttributeValues={":t": True})
+    send_now()
+    assert google.files[dropped]["trashed"]
+    assert google.paths() == [p for p in NOV_FILES if "IINSE26-19197" not in p]
+
+
+def test_send_now_changes_nothing_when_aws_holds_back_a_pdf(finance, connected, google, clock):  # noqa: F811
+    seed(finance)
+    november(finance)
+    assert run()["uploaded"] == ["2026-11"]
+    dup = google.add("cost_report_AWS_dev.pdf", "application/pdf",
+                     google.files[google.one("cost_report_AWS_prod.pdf")]["parents"])
+    before = {i: dict(f) for i, f in google.files.items()}
+    google.no_pdf = {"IINSE26-19197"}
+    status, body = call(UPLOAD, body={"month": "2026-11"}, sub="sub-1")
+    assert status == 502 and body["error"] == "aws_invoice_pdf_failed"
+    assert google.files == before and not google.files[dup]["trashed"]
 
 
 def test_a_remembered_file_that_vanished_is_found_by_name(finance, connected, google, clock):  # noqa: F811
@@ -569,3 +651,19 @@ def test_http_returns_error_answers_and_names_an_unreachable_google(monkeypatch)
     with pytest.raises(drive.DriveError) as e:
         drive._http("GET", "https://www.googleapis.com/x", {})
     assert e.value.code == "drive_unreachable"
+
+
+def test_send_now_saves_where_the_files_are_before_binning(finance, connected, google, clock, monkeypatch):  # noqa: F811
+    from app import drive
+    seed(finance)
+    november(finance)
+    assert run()["uploaded"] == ["2026-11"]
+    summary = google.one("cost_report_AWS_prod.pdf")
+    google.add("cost_report_AWS_prod.pdf", "application/pdf", google.files[summary]["parents"])   # a newer copy
+
+    def busy(self, file_id):
+        raise drive.DriveError("drive_unreachable", "429")
+    monkeypatch.setattr(drive.Drive, "trash", busy)
+    status, _ = call(UPLOAD, body={"month": "2026-11"}, sub="sub-1")
+    assert status == 502
+    assert drive._get("UPLOAD#2026-11")["fileId"] == summary and not google.files[summary]["trashed"]
