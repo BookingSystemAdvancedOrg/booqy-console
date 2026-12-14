@@ -60,6 +60,8 @@ export type DriveStatus = {
   state: "not_configured" | "disconnected" | "connected";
   lastUpload: { month: string; at: string; url: string; state: "preliminary" | "ready" } | null;
   error: { code: string; message: string } | null;
+  /** Dev: only prod saves to Google Drive, so here the card is a demo. */
+  demo?: boolean;
 };
 
 export const COST_STATE_TEXT: Record<CostState, string> = { ready: "Ready", preliminary: "Preliminary", waiting: "Being prepared" };
