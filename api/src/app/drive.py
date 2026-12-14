@@ -44,8 +44,10 @@ Routes:
 """
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import re
 import secrets
 import time
 import urllib.error
@@ -261,6 +263,19 @@ class Drive:
         files = got.get("files") or []
         return files[0]["id"] if files else None
 
+    def files_in(self, parent: str) -> list[dict]:
+        """Every file (not folder) in a folder, oldest first: [{id, name}]."""
+        query = f"'{parent}' in parents and trashed = false and mimeType != '{FOLDER_TYPE}'"
+        files, page = [], None
+        while True:
+            got = self._call("GET", f"{FILES_URL}?" + urllib.parse.urlencode(
+                {"q": query, "orderBy": "createdTime", "pageSize": 1000, "fields": "nextPageToken,files(id,name)",
+                 **({"pageToken": page} if page else {})}))
+            files += got.get("files") or []
+            page = got.get("nextPageToken")
+            if not page:
+                return files
+
     def folder(self, name: str, parent: str | None, known: str | None) -> str:
         # The top folder may be moved anywhere; year and month stay inside it.
         if self.alive(known, parent):
@@ -304,8 +319,15 @@ def _drive(secret: dict) -> "Drive":
     return Drive(token["access_token"])
 
 
-def _send(secret: dict, report) -> None:
-    """Uploads (or replaces) the report's PDF and remembers where."""
+# Names Booqy gives the files it saves, so an overwrite bins only its own copies
+# and never a document someone else put in the month's folder.
+_OWN_FILE = re.compile(r"^(cost_report_AWS_[a-z]+\.pdf|\d{4}-\d{2}-\d{2} AWS( kredit)? \S+ -?[\d\u00a0 ]+,\d{2} kr\.pdf)$")
+
+
+def _send(secret: dict, report, overwrite: bool = False) -> None:
+    """Uploads (or replaces) the report's PDF and remembers where. With overwrite
+    (Send now) every file of the month is written again from AWS, and Booqy's
+    older or duplicate copies in that folder go to the bin."""
     drive = _drive(secret)
     year, number = report.month[:4], report.month[5:7]
     folders = dict(_get("DRIVE").get("folders") or {})
@@ -316,6 +338,9 @@ def _send(secret: dict, report) -> None:
     content, _odd = reports.pdf_bytes(report, reports.sek_of(report))
     sk = f"UPLOAD#{report.month}"
     saved = _get(sk)
+    if overwrite:
+        _overwrite(drive, in_month, sk, saved, report, content)
+        return
     file = drive.put_pdf(f"cost_report_AWS_{reports.environment()}.pdf", in_month, saved.get("fileId"), content)
     # Each card charge's own document: AWS's PDF of every invoice. An invoice never
     # changes, so it is fetched once; one AWS dropped (cancelled, reissued) goes to the bin.
@@ -333,10 +358,50 @@ def _send(secret: dict, report) -> None:
             drive.put_pdf(name, in_month, None, pdfs.get(number))["id"]
         invoice_files[number] = file_id
         _set(sk, {"invoiceFiles": invoice_files})            # kept per file: a failure resumes there
+    _saved(sk, report, file)
+
+
+def _saved(sk: str, report, file: dict) -> None:
     upload = {"month": report.month, "at": now_iso(), "state": report.state,
               "url": file.get("webViewLink") or f"https://drive.google.com/file/d/{file['id']}/view"}
     _set(sk, {**upload, "fileId": file["id"], "fingerprint": report.fingerprint})
     _set("DRIVE", {"lastUpload": upload}, remove=("error",))
+
+
+def _overwrite(drive: "Drive", in_month: str, sk: str, saved: dict, report, content: bytes) -> None:
+    """Send now: the month's folder ends up holding exactly the current summary
+    and one fresh AWS PDF per invoice. Each is written over the file Booqy
+    remembers for it while that is still in the folder (even renamed, say by the
+    accountant), else over the oldest file of its name, so links stay the same.
+    Every other copy Booqy made there (duplicates, another environment's
+    summary, an invoice AWS dropped or renamed) goes to the bin, which keeps it
+    30 days. Files with other names are left alone. All PDFs are fetched before
+    anything is written or binned, so a failed download changes nothing in Drive."""
+    bookable = _bookable(report)
+    summary = f"cost_report_AWS_{reports.environment()}.pdf"
+    bodies = _InvoicePdfs().get_all([i.number for i in bookable])
+    # (name, remembered id, content) per wanted file
+    wanted = [(invoice_file_name(i), (saved.get("invoiceFiles") or {}).get(i.number), body)
+              for i, body in zip(bookable, bodies)]
+    wanted.append((summary, saved.get("fileId"), content))
+    oldest: dict[str, str] = {}
+    for f in drive.files_in(in_month):
+        oldest.setdefault(f["name"], f["id"])
+    targets = [known if drive.alive(known, in_month) else oldest.get(name) for name, known, _ in wanted]
+    written = [drive.put_pdf(name, in_month, target, body)
+               for (name, _, body), target in zip(wanted, targets)]
+    # Saved before anything is binned: should binning fail, the console still
+    # points at the files just written, never at a copy in the bin.
+    _set(sk, {"invoiceFiles": {i.number: f["id"] for i, f in zip(bookable, written)}})
+    _saved(sk, report, written[-1])
+    keep = {f["id"] for f in written}
+    numbers = {i.number for i in bookable}
+    for number, file_id in (saved.get("invoiceFiles") or {}).items():
+        if number not in numbers and file_id not in keep and drive.alive(file_id, in_month):
+            drive.trash(file_id)                                # AWS dropped it, whatever its name now
+    for f in drive.files_in(in_month):
+        if f["id"] not in keep and _OWN_FILE.match(f["name"]):
+            drive.trash(f["id"])
 
 
 def _bookable(report) -> list:
@@ -371,6 +436,14 @@ class _InvoicePdfs:
             else:
                 self._client = boto3.client("invoicing", region_name="us-east-1")
         return self._client
+
+    def get_all(self, numbers: list[str]) -> list[bytes]:
+        """Every PDF at once, so Send now stays well inside the API's 29 s."""
+        if not numbers:
+            return []
+        self._invoicing()                                     # role assumed once, before the threads
+        with ThreadPoolExecutor(max_workers=min(8, len(numbers))) as pool:
+            return list(pool.map(self.get, numbers))
 
     def get(self, number: str) -> bytes:
         try:
@@ -589,7 +662,7 @@ def upload_now(req):
             raise ApiError(409, "drive_busy", "An upload is already running. Try again in a few minutes.")
         try:
             try:
-                _send(secret, report)
+                _send(secret, report, overwrite=True)
             except (KeyError, TypeError) as e:
                 raise DriveError("drive_failed", repr(e)[:200]) from e
         except DriveError as e:
