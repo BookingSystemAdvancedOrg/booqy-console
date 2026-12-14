@@ -66,10 +66,15 @@ export function DriveCard({ month, back }: { month: string | null; back: GoogleR
 
   const s = drive.data;
   const last = s?.lastUpload;
+  const demo = s?.demo === true;
   // The last upload's failure, worded by its code (errors.ts: who acts).
   const failed = s?.error ? new ApiError(502, s.error.code, s.error.message) : null;
   return (
-    <Card title="Google Drive" info="Every month the report PDF goes to the folder AWS (kept in IT Hjälparna Nordic AB, Booqy, faktura), then the year and the month.">
+    <Card title="Google Drive"
+          info={demo
+            ? "Demo. Only prod saves the report to Google Drive, so nothing is sent from here."
+            : "Every month the report PDF goes to the folder AWS (kept in IT Hjälparna Nordic AB, Booqy, faktura), then the year and the month."}
+          actions={demo ? <span className="tag">Demo</span> : undefined}>
       <div className="drive">
         <ErrorNotice error={backError} />
         {!s && !drive.error && (
@@ -94,7 +99,7 @@ export function DriveCard({ month, back }: { month: string | null; back: GoogleR
               {last?.state === "preliminary" && <div><dt>Version</dt><dd>Preliminary</dd></div>}
             </dl>
             <div className="drive__actions">
-              <SaveButton type="button" kind="ghost" label="Send now" busy={send.busy} busyLabel="Sending…" done={send.done} doneLabel="Sent"
+              <SaveButton type="button" kind="ghost" label="Send now" busy={send.busy} busyLabel="Sending…" done={send.done} doneLabel={demo ? "Demo, not sent" : "Sent"}
                           disabled={!month} title={month ? `Send the report for ${monthLabel(month)}` : "This month's report isn't ready yet"}
                           onClick={() => void sendNow()} />
               {last && /^https:\/\//.test(last.url) && <a className="btn btn--ghost" href={last.url} target="_blank" rel="noreferrer">Open file</a>}

@@ -2,10 +2,13 @@
 
     AWS / <YYYY> / <MM> / cost_report_AWS_<environment>.pdf
 
-<YYYY>/<MM> is the month the report covers. Prod and dev write their own file
-into the same folders, so both must use the same Google Cloud project (with
-the drive.file scope an app only sees what it created itself) and the same
-Google account.
+<YYYY>/<MM> is the month the report covers. Only prod writes there
+(UPLOADS_FROM): the AWS invoices cover every account, so one PDF a month is
+the one to book. Dev shows the same card as a demo: Send now and the daily
+task never reach Drive, and the copies dev saved before this went to the
+Drive bin on its next daily run. Both use the same Google Cloud project and
+Google account (with the drive.file scope an app only sees what it created
+itself).
 
 OAuth 2.0 web client, scope drive.file only, offline access, PKCE. The secret
 COST_REPORT_DRIVE_SECRET_ARN holds {client_id, client_secret} (filled in by
@@ -20,7 +23,8 @@ Rows in the finance table (item level only):
                                  error, alertedMonth, busyUntil
     COSTREPORT / UPLOAD#<month>  fileId, url, state, at, fingerprint (what the
                                  PDF showed: the estimate, or which invoices at
-                                 what total; rows without one held an estimate)
+                                 what total; rows without one held an estimate),
+                                 withdrawnAt (dev: its copy went to the bin)
 
 EventBridge Scheduler runs {"financeTask": "costReportUpload"} daily: the
 previous month, and the three before it back to the month before Drive was
@@ -51,7 +55,7 @@ import urllib.request
 from botocore.exceptions import BotoCoreError, ClientError
 
 from . import cost_report as reports
-from .core import ApiError, client, env, from_ddb, log, now_iso, to_ddb, to_ddb_value
+from .core import ApiError, client, env, from_ddb, log, now_iso, query_all, to_ddb, to_ddb_value
 
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -59,6 +63,7 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 FILES_URL = "https://www.googleapis.com/drive/v3/files"
 UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 FOLDER_TYPE = "application/vnd.google-apps.folder"
+UPLOADS_FROM = "prod"  # the one environment that writes to Google Drive (uploads_here)
 ROOT_FOLDER = "AWS"  # the owner keeps it in IT Hjälparna Nordic AB / Booqy / faktura
 STATE_SECONDS = 600
 BUSY_SECONDS = 330              # outlives the function's 300 s timeout; released when an upload ends
@@ -259,6 +264,11 @@ class Drive:
         return self._call("POST", f"{FILES_URL}?fields=id", "application/json",
                           json.dumps(metadata).encode("utf-8"))["id"]
 
+    def trash(self, file_id: str) -> None:
+        """To the bin (kept 30 days there), never deleted for good."""
+        self._call("PATCH", f"{FILES_URL}/{urllib.parse.quote(file_id, safe='')}?fields=id", "application/json",
+                   json.dumps({"trashed": True}).encode("utf-8"), missing_ok=True)
+
     def put_pdf(self, name: str, parent: str, known: str | None, content: bytes) -> dict:
         """Replaces the file's content, or creates it: {id, webViewLink}."""
         file_id = known if self.alive(known, parent) else self.find(name, parent, folder=False)
@@ -274,11 +284,21 @@ class Drive:
                           f"multipart/related; boundary={boundary}", body)
 
 
-def _send(secret: dict, report) -> None:
-    """Uploads (or replaces) the report's PDF and remembers where."""
+def uploads_here() -> bool:
+    """Only prod writes to Google Drive: the AWS invoices cover every account, so
+    one PDF a month is the one to book. Dev shows the same card as a demo."""
+    return reports.environment() == UPLOADS_FROM
+
+
+def _drive(secret: dict) -> "Drive":
     token = _token({"grant_type": "refresh_token", "refresh_token": secret["refresh_token"],
                     "client_id": secret["client_id"], "client_secret": secret["client_secret"]})
-    drive = Drive(token["access_token"])
+    return Drive(token["access_token"])
+
+
+def _send(secret: dict, report) -> None:
+    """Uploads (or replaces) the report's PDF and remembers where."""
+    drive = _drive(secret)
     year, number = report.month[:4], report.month[5:7]
     folders = dict(_get("DRIVE").get("folders") or {})
     root = folders["root"] = drive.folder(ROOT_FOLDER, None, folders.get("root"))
@@ -345,12 +365,33 @@ def _alert(error: DriveError, month: str) -> None:
         _set("DRIVE", {}, remove=("alertedMonth",))
 
 
+def _withdraw_earlier(secret: dict) -> list[str]:
+    """Dev uploaded its own copy before only prod did: those go to the bin, once."""
+    rows = query_all(TableName=reports.finance_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :u)",
+                     ExpressionAttributeValues={":pk": {"S": reports.PK}, ":u": {"S": "UPLOAD#"}})
+    rows = [r for r in rows if r.get("fileId")]
+    if not rows:
+        return []
+    drive = _drive(secret)
+    for row in rows:
+        drive.trash(row["fileId"])
+        _set(row["SK"], {"withdrawnAt": now_iso()}, remove=("fileId", "url", "fingerprint"))
+    _set("DRIVE", {}, remove=("lastUpload",))
+    return sorted(r["month"] for r in rows)
+
+
 def upload_task(event: dict) -> dict:
     secret = _secret()
     if secret is None:
         return {"status": "not_configured"}
     if not secret.get("refresh_token"):
         return {"status": "disconnected"}
+    if not uploads_here():
+        try:
+            return {"status": "demo", "withdrawn": _withdraw_earlier(secret)}
+        except DriveError as e:
+            _record_error(e)
+            return {"status": "failed", "error": e.code, "uploaded": []}
     uploaded, failed, month = [], None, reports.previous_month()  # month: the one being worked on
     with _Busy() as free:
         if not free:
@@ -380,7 +421,7 @@ def upload_task(event: dict) -> dict:
 def status() -> dict:
     secret = _secret()
     if secret is None:
-        return {"state": "not_configured", "lastUpload": None, "error": None}
+        return {"state": "not_configured", "lastUpload": None, "error": None, "demo": not uploads_here()}
     row = _get("DRIVE")
     connected = bool(secret.get("refresh_token"))
     last = row.get("lastUpload")
@@ -390,6 +431,7 @@ def status() -> dict:
         "lastUpload": {k: last.get(k) for k in ("month", "at", "url", "state")} if last else None,
         "error": {"code": error["code"], "message": ERRORS.get(error["code"], ERRORS["drive_failed"])}
         if error else None,
+        "demo": not uploads_here(),
     }
 
 
@@ -461,6 +503,9 @@ def upload_now(req):
     if not secret.get("refresh_token"):
         raise ApiError(409, "drive_not_connected", "Google Drive isn't connected. Press Connect Google Drive first.")
     report = reports.downloadable(month)
+    if not uploads_here():
+        log.info(json.dumps({"drive": "demo", "month": report.month, "actor": req.actor}))
+        return 200, status()                         # dev: the demo goes this far, nothing reaches Drive
     with _Busy() as free:
         if not free:
             raise ApiError(409, "drive_busy", "An upload is already running. Try again in a few minutes.")

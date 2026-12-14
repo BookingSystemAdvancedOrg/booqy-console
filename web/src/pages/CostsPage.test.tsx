@@ -204,6 +204,17 @@ describe("AWS costs page", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent("Booqy's fault");
     });
 
+    it("dev is a demo: marked so, and Send now says nothing was sent", async () => {
+      status.mockResolvedValue(drive({ demo: true, lastUpload: null }));
+      const upload = vi.spyOn(api, "costDriveUpload").mockResolvedValue(drive({ demo: true, lastUpload: null }));
+      show();
+      expect(await screen.findByText("Demo")).toBeInTheDocument();
+      await screen.findByTestId("to-pay");
+      fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+      await waitFor(() => expect(upload).toHaveBeenCalledWith("2026-11"));
+      expect(await screen.findByText("Demo, not sent")).toBeInTheDocument();
+    });
+
     it("a failed Send now shows one message", async () => {
       vi.spyOn(api, "costDriveUpload").mockRejectedValue(new ApiError(502, "drive_storage_full", "x"));
       show();

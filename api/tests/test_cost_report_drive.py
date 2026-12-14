@@ -80,6 +80,8 @@ class Google:
             item = self.files.get(parsed.path.rsplit("/", 1)[1])
             if item is None:
                 return 404, b"{}"
+            if method == "PATCH":
+                item.update(json.loads(data))
             return 200, json.dumps({k: item[k] for k in ("id", "trashed", "parents")}).encode()
         if parsed.path == "/upload/drive/v3/files" and method == "POST":
             boundary = headers["Content-Type"].split("boundary=")[1].encode()
@@ -108,6 +110,7 @@ def secret(finance, monkeypatch):  # noqa: F811
     sm = boto3.client("secretsmanager", region_name=REGION)
     arn = sm.create_secret(Name="dev-cost-report/google-drive")["ARN"]      # as Terraform: no value
     monkeypatch.setenv("COST_REPORT_DRIVE_SECRET_ARN", arn)
+    monkeypatch.setenv("ENVIRONMENT", "prod")                              # the one that writes to Drive
     monkeypatch.setenv("PLATFORM_ADMIN_APP_URL", "https://admin.example.se")
 
     class Secret:
@@ -163,7 +166,7 @@ def test_not_configured_without_env(secret, google, monkeypatch, arn, url):
     if arn == "":
         monkeypatch.delenv("COST_REPORT_DRIVE_SECRET_ARN")
     monkeypatch.setenv("PLATFORM_ADMIN_APP_URL", url)
-    assert drive_status() == {"state": "not_configured", "lastUpload": None, "error": None}
+    assert drive_status() == {"state": "not_configured", "lastUpload": None, "error": None, "demo": False}
     assert run() == {"status": "not_configured"}
 
 
@@ -189,7 +192,7 @@ def test_connect_uses_pkce_and_drive_file_only(secret, google, clock):  # noqa: 
     challenge = base64.urlsafe_b64encode(hashlib.sha256(exchange["code_verifier"].encode()).digest()).rstrip(b"=")
     assert query["code_challenge"] == challenge.decode() and exchange["redirect_uri"] == query["redirect_uri"]
     assert secret.get() == {**CLIENT, "refresh_token": REFRESH}
-    assert drive_status() == {"state": "connected", "lastUpload": None, "error": None}
+    assert drive_status() == {"state": "connected", "lastUpload": None, "error": None, "demo": False}
 
 
 def _state(sub="sub-1"):
@@ -236,14 +239,14 @@ def test_task_uploads_once_then_replaces_the_same_file_when_ready(finance, conne
     assert google.files == {}
     seed(finance, pulled="2026-12-02T04:30:00.000Z")
     assert run()["uploaded"] == ["2026-11"]
-    assert google.paths() == ["AWS/2026/11/cost_report_AWS_dev.pdf"]
-    file_id = google.one("cost_report_AWS_dev.pdf")
+    assert google.paths() == ["AWS/2026/11/cost_report_AWS_prod.pdf"]
+    file_id = google.one("cost_report_AWS_prod.pdf")
     assert google.files[file_id]["content"].startswith(b"%PDF") and "Preliminär".encode("cp1252") in \
         google.files[file_id]["content"]
     assert run()["uploaded"] == []                                           # same state: not again
     seed(finance)
     assert run()["uploaded"] == ["2026-11"] and run()["uploaded"] == []
-    assert google.one("cost_report_AWS_dev.pdf") == file_id and len(google.files) == 4
+    assert google.one("cost_report_AWS_prod.pdf") == file_id and len(google.files) == 4
     assert "Preliminär".encode("cp1252") not in google.files[file_id]["content"]
     last = drive_status()["lastUpload"]
     assert last["month"] == "2026-11" and last["state"] == "ready" and last["url"].endswith(file_id) and last["at"]
@@ -268,27 +271,36 @@ def test_an_invoice_added_or_corrected_after_ready_uploads_again(finance, connec
     seed(finance)
     invoice(finance, "EUINSE26-1")
     assert run()["uploaded"] == ["2026-11"] and run()["uploaded"] == []
-    file_id = google.one("cost_report_AWS_dev.pdf")
-    assert "Bokförs från prod".encode("cp1252") in google.files[file_id]["content"]   # dev: no voucher
+    file_id = google.one("cost_report_AWS_prod.pdf")
     invoice(finance, "IINSE26-2", usd=("5.00", "1.25", "6.25"), sek=("50.00", "12.50", "62.50"))
     assert run()["uploaded"] == ["2026-11"]
     invoice(finance, "IINSE26-2", usd=("5.00", "1.25", "6.25"), sek=("40.00", "10.00", "50.00"))   # corrected
     assert run()["uploaded"] == ["2026-11"] and run()["uploaded"] == []
-    assert google.one("cost_report_AWS_dev.pdf") == file_id
+    assert google.one("cost_report_AWS_prod.pdf") == file_id
     assert "1 300,00".encode("cp1252") in google.files[file_id]["content"]
 
 
-def test_prod_shares_the_month_folder(finance, connected, google, clock, monkeypatch):  # noqa: F811
+def test_dev_is_a_demo_and_bins_its_earlier_copies(finance, connected, google, clock, monkeypatch):  # noqa: F811
     seed(finance)
-    run()
-    # prod has its own table: it knows no ids and finds the folders by name
-    finance.delete_item(Key={"PK": "COSTREPORT", "SK": "DRIVE"})
+    november(finance)
+    assert run()["uploaded"] == ["2026-11"]                                  # prod's file
+    prod_file = google.one("cost_report_AWS_prod.pdf")
+    # dev has its own table: a copy it saved before only prod uploaded
     finance.delete_item(Key={"PK": "COSTREPORT", "SK": "UPLOAD#2026-11"})
+    monkeypatch.setenv("ENVIRONMENT", "dev")
+    parent = google.files[prod_file]["parents"]
+    dev_file = google.add("cost_report_AWS_dev.pdf", "application/pdf", parent, b"%PDF")
+    finance.put_item(Item={"PK": "COSTREPORT", "SK": "UPLOAD#2026-11", "month": "2026-11", "fileId": dev_file,
+                           "url": f"https://drive.google.com/{dev_file}", "state": "ready", "at": "2026-12-02"})
+    before = len(google.files)
+    assert run() == {"status": "demo", "withdrawn": ["2026-11"]}
+    assert google.files[dev_file]["trashed"] and google.paths() == ["AWS/2026/11/cost_report_AWS_prod.pdf"]
+    assert run() == {"status": "demo", "withdrawn": []} and len(google.files) == before
+    body = send_now()                                                        # the demo: answered, nothing sent
+    assert body["demo"] is True and body["lastUpload"] is None
+    assert google.paths() == ["AWS/2026/11/cost_report_AWS_prod.pdf"] and len(google.files) == before
     monkeypatch.setenv("ENVIRONMENT", "prod")
-    assert run()["uploaded"] == ["2026-11"]
-    assert google.paths() == ["AWS/2026/11/cost_report_AWS_dev.pdf",
-                              "AWS/2026/11/cost_report_AWS_prod.pdf"]
-    assert len([f for f in google.files.values() if f["mimeType"] == FOLDER]) == 3
+    assert drive_status()["demo"] is False
 
 
 def send_now(month="2026-11"):
@@ -303,12 +315,12 @@ def test_send_now_never_duplicates_and_recovers(finance, connected, google, cloc
     send_now()
     assert len(google.files) == 4
     google.files[google.one("11")]["trashed"] = True                 # month folder binned: anew
-    google.files[google.one("cost_report_AWS_dev.pdf")]["trashed"] = True
+    google.files[google.one("cost_report_AWS_prod.pdf")]["trashed"] = True
     send_now()
-    assert google.paths() == ["AWS/2026/11/cost_report_AWS_dev.pdf"]
+    assert google.paths() == ["AWS/2026/11/cost_report_AWS_prod.pdf"]
     google.files[google.one("2026")]["parents"] = ["somewhere-else"]  # year folder moved out: anew
     send_now()
-    assert "AWS/2026/11/cost_report_AWS_dev.pdf" in google.paths()
+    assert "AWS/2026/11/cost_report_AWS_prod.pdf" in google.paths()
     root = google.one("AWS")
     google.files[root]["parents"] = [google.add("Bokföring", FOLDER, None)]   # top folder moved: followed
     before = len(google.files)
@@ -319,11 +331,11 @@ def test_send_now_never_duplicates_and_recovers(finance, connected, google, cloc
 def test_a_remembered_file_that_vanished_is_found_by_name(finance, connected, google, clock):  # noqa: F811
     seed(finance)
     send_now()
-    old = google.one("cost_report_AWS_dev.pdf")
-    copy = google.add("cost_report_AWS_dev.pdf", "application/pdf", google.files[old]["parents"])
+    old = google.one("cost_report_AWS_prod.pdf")
+    copy = google.add("cost_report_AWS_prod.pdf", "application/pdf", google.files[old]["parents"])
     del google.files[old]
     send_now()
-    assert google.one("cost_report_AWS_dev.pdf") == copy
+    assert google.one("cost_report_AWS_prod.pdf") == copy
 
 
 def test_send_now_needs_a_report_and_a_connection(finance, connected, google, clock):  # noqa: F811
@@ -346,7 +358,7 @@ def test_catches_up_missed_months_since_the_connection_only(finance, connected, 
     seed(finance, "2027-03", pulled="2027-04-05T04:30:00.000Z")
     assert run()["uploaded"] == ["2026-12", "2027-01", "2027-02", "2027-03"]
     assert drive_status()["lastUpload"]["month"] == "2027-03"
-    assert "AWS/2027/01/cost_report_AWS_dev.pdf" in google.paths()
+    assert "AWS/2027/01/cost_report_AWS_prod.pdf" in google.paths()
     assert not [p for p in google.paths() if "/2026/10/" in p]
 
 
