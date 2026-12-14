@@ -74,7 +74,19 @@ def see(shown, month="2026-11", sub="sub-1"):
 
 
 def vouchers(sie: bytes) -> dict:
-    return {m[0]: Decimal(m[1]) for m in re.findall(r"#TRANS (\d{4}) \{\} (-?\d+\.\d{2}) ", sie.decode("cp437"))}
+    """Every account summed over all the file's vouchers."""
+    sums: dict = {}
+    for account, amount in re.findall(r"#TRANS (\d{4}) \{\} (-?\d+\.\d{2}) ", sie.decode("cp437")):
+        sums[account] = sums.get(account, Decimal("0")) + Decimal(amount)
+    return sums
+
+
+def each_voucher(sie: bytes) -> list:
+    """[(text, {account: amount})] per #VER, in order."""
+    out = []
+    for text, body in re.findall(r'#VER "" "" \d{8} "([^"]*)"\r\n\{\r\n(.*?)\r\n\}', sie.decode("cp437"), re.S):
+        out.append((text, {a: Decimal(m) for a, m in re.findall(r"#TRANS (\d{4}) \{\} (-?\d+\.\d{2}) ", body)}))
+    return out
 
 
 def test_ready_report_for_the_previous_month(finance, clock):  # noqa: F811
@@ -386,9 +398,17 @@ def test_golden_november_2026_is_the_exact_sum_of_the_invoices(finance, clock, p
     t = vouchers(raw)
     assert t == {"6540": Decimal("1573.20"), "2641": Decimal("393.34"), "2440": Decimal("-1966.54")}
     assert sum(t.values()) == Decimal("0.00")
-    text = raw.decode("cp437")
-    assert "AWS faktura november 2026 EUINSE26-509869, EUINSE26-509870, IINSE26-19197, AMCSUS-IN-SE-2026-266" in text
-    assert "#TRANS 2440 {} -1966.54 " in text and "#TRANS 2641 {} 393.34 " in text and "#TRANS 6540 {} 1573.20 " in text
+    # one verifikation per card charge, each exactly its invoice
+    assert each_voucher(raw) == [
+        ("AWS faktura EUINSE26-509869 november 2026",
+         {"6540": Decimal("20.31"), "2641": Decimal("5.08"), "2440": Decimal("-25.39")}),
+        ("AWS faktura EUINSE26-509870 november 2026",
+         {"6540": Decimal("1485.42"), "2641": Decimal("371.36"), "2440": Decimal("-1856.78")}),
+        ("AWS faktura IINSE26-19197 november 2026",
+         {"6540": Decimal("47.78"), "2641": Decimal("11.92"), "2440": Decimal("-59.70")}),
+        ("AWS faktura AMCSUS-IN-SE-2026-266 november 2026",
+         {"6540": Decimal("19.69"), "2641": Decimal("4.98"), "2440": Decimal("-24.67")}),
+    ]
 
     pdf_text = download("pdf")[1].decode("cp1252", errors="replace")
     for part in ("EUINSE26-509869", "EUINSE26-509870", "IINSE26-19197", "AMCSUS-IN-SE-2026-266", "1 966,54",

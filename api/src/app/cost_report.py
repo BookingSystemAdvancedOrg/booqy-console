@@ -431,26 +431,29 @@ def _vat_odd(tax: Decimal, net: Decimal) -> bool:
     return not (abs(net) > 0 and VAT_RATIO_MIN <= abs(tax) / abs(net) <= VAT_RATIO_MAX)
 
 
+def _invoice_lines(invoice: Invoice):
+    """One invoice, exactly its kronor: with VAT 6540 net / 2641 VAT / 2440 total;
+    without tax the reverse charge on its amount. ([(account, amount)], odd VAT?)"""
+    sek = invoice.kronor
+    if not sek or not sek["total"]:
+        return [], False
+    total, tax = sek["total"], sek["tax"]
+    if tax:
+        lines = [("6540", total - tax), ("2641", tax), ("2440", -total)]
+        return lines, _vat_odd(tax, total - tax)
+    own = money(total * REVERSE_VAT)
+    return [("6540", total), ("2440", -total), ("2645", own), ("2614", -own)], False
+
+
 def _invoice_voucher(report: Report):
-    """Per invoice, exactly its kronor: with VAT 6540 net / 2641 VAT / 2440 total;
-    without tax the reverse charge on its amount. Same accounts summed."""
+    """All invoices together, same accounts summed (shown on the page and the PDF)."""
     sums: dict = {account: ZERO for account in ("6540", "2641", "2440", "2645", "2614")}
     odd = False
     for invoice in report.invoices:
-        sek = invoice.kronor
-        if not sek or not sek["total"]:
-            continue
-        total, tax = sek["total"], sek["tax"]
-        if tax:
-            odd = odd or _vat_odd(tax, total - tax)
-            sums["6540"] += total - tax
-            sums["2641"] += tax
-        else:
-            own = money(total * REVERSE_VAT)
-            sums["6540"] += total
-            sums["2645"] += own
-            sums["2614"] -= own
-        sums["2440"] -= total
+        lines, invoice_odd = _invoice_lines(invoice)
+        odd = odd or invoice_odd
+        for account, amount in lines:
+            sums[account] += amount
     return [(account, amount) for account, amount in sums.items() if amount], odd
 
 
@@ -467,13 +470,20 @@ def voucher_text(report: Report) -> str:
 # --- files -------------------------------------------------------------------------
 
 def sie_bytes(report: Report, sek: Sek | None) -> tuple[bytes, bool]:
-    """SIE type 4 with one voucher, the conventions of application
-    shared/accounting_export.py (PC8 = codepage 437, CRLF, debit positive).
-    Series and number are empty: Visma numbers it. No #RAR: the voucher date
-    places it in the company's own fiscal year."""
+    """SIE type 4, the conventions of application shared/accounting_export.py
+    (PC8 = codepage 437, CRLF, debit positive). Invoiced: one voucher per AWS
+    invoice, so each card charge is its own verifikation with its own PDF;
+    otherwise one voucher for the month. Series and number are empty: Visma
+    numbers them. No #RAR: the voucher date places it in the fiscal year."""
     lines, odd = voucher(report, sek)
-    text = f'"{voucher_text(report)}"'
     day = report.last_day.replace("-", "")
+    if report.invoiced:
+        vouchers = [(f"AWS faktura {i.number} {month_name_sv(report.month)}", _invoice_lines(i)[0])
+                    for i in report.invoices]
+        vouchers = [(text, ver) for text, ver in vouchers if ver]
+    else:
+        vouchers = [(voucher_text(report), lines)]
+    used = sorted({account for _, ver in vouchers for account, _ in ver})
     out = [
         "#FLAGGA 0",
         '#PROGRAM "Booqy" 1.0',
@@ -484,10 +494,11 @@ def sie_bytes(report: Report, sek: Sek | None) -> tuple[bytes, bool]:
         f'#FNAMN "{ORG["name"]}"',
         "#VALUTA SEK",
     ]
-    out += [f'#KONTO {account} "{ACCOUNTS[account]}"' for account in sorted(a for a, _ in lines)]
-    out += [f'#VER "" "" {day} {text}', "{"]
-    out += [f"   #TRANS {account} {{}} {amount:.2f} {day} {text}" for account, amount in lines]
-    out.append("}")
+    out += [f'#KONTO {account} "{ACCOUNTS[account]}"' for account in used]
+    for text, ver in vouchers:
+        out += [f'#VER "" "" {day} "{text}"', "{"]
+        out += [f'   #TRANS {account} {{}} {amount:.2f} {day} "{text}"' for account, amount in ver]
+        out.append("}")
     return ("\r\n".join(out) + "\r\n").encode("cp437", errors="replace"), odd
 
 

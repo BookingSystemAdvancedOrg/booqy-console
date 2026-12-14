@@ -24,11 +24,32 @@ UPLOAD = "POST /platform/cost-report/drive/upload"
 CLIENT = {"client_id": "cid.apps.googleusercontent.com", "client_secret": "client-secret-value"}
 REFRESH, ACCESS = "refresh-token-value", "access-token-value"
 FOLDER = "application/vnd.google-apps.folder"
+AWS_PDF = "https://aws-invoices.example/"
+
+
+NOV_FILES = ["AWS/2026/11/2026-12-02 AWS EUINSE26-509869 25,39 kr.pdf",
+             "AWS/2026/11/2026-12-02 AWS EUINSE26-509870 1 856,78 kr.pdf",
+             "AWS/2026/11/2026-12-02 AWS IINSE26-19197 59,70 kr.pdf",
+             "AWS/2026/11/2026-12-03 AWS AMCSUS-IN-SE-2026-266 24,67 kr.pdf",
+             "AWS/2026/11/cost_report_AWS_prod.pdf"]
+
+
+class Invoicing:
+    """boto3's invoicing client: a presigned URL per invoice PDF."""
+    def __init__(self, google, kwargs):
+        self.google, self.kwargs = google, kwargs
+
+    def get_invoice_pdf(self, InvoiceId):
+        if self.google.fail == "aws_pdf" or InvoiceId in self.google.no_pdf:
+            from botocore.exceptions import ClientError
+            raise ClientError({"Error": {"Code": "AccessDeniedException"}}, "GetInvoicePDF")
+        return {"InvoicePDF": {"InvoiceId": InvoiceId, "DocumentUrl": AWS_PDF + InvoiceId}}
 
 
 class Google:
     def __init__(self):
-        self.files, self.n, self.token_calls, self.fail = {}, 0, [], None
+        self.files, self.n, self.token_calls, self.fail, self.aws_pdfs = {}, 0, [], None, []
+        self.no_pdf = set()
         self.grant = {"refresh_token": REFRESH, "scope": "https://www.googleapis.com/auth/drive.file"}
 
     def add(self, name, mime, parents, content=b""):
@@ -62,6 +83,9 @@ class Google:
                 return 400, b'{"error": "invalid_grant"}'
             grant = self.grant if form["grant_type"] == "authorization_code" else {}
             return 200, json.dumps({"access_token": ACCESS, **grant}).encode()
+        if url.startswith(AWS_PDF):                                         # AWS's presigned invoice PDF
+            self.aws_pdfs.append(url[len(AWS_PDF):])
+            return 200, b"%PDF-1.7 AWS invoice " + url[len(AWS_PDF):].encode()
         assert headers["Authorization"] == f"Bearer {ACCESS}"
         if self.fail == "quota" and method in ("POST", "PATCH"):
             return 403, json.dumps({"error": {"errors": [{"reason": "storageQuotaExceeded"}]}}).encode()
@@ -102,6 +126,15 @@ def google(monkeypatch):
     from app import drive
     fake = Google()
     monkeypatch.setattr(drive, "_http", fake)
+    fake.invoicing = []
+    real = drive.boto3.client
+
+    def boto_client(service, **kwargs):
+        if service != "invoicing":
+            return real(service, **kwargs)
+        fake.invoicing.append(kwargs)
+        return Invoicing(fake, kwargs)
+    monkeypatch.setattr(drive.boto3, "client", boto_client)
     return fake
 
 
@@ -294,13 +327,84 @@ def test_dev_is_a_demo_and_bins_its_earlier_copies(finance, connected, google, c
                            "url": f"https://drive.google.com/{dev_file}", "state": "ready", "at": "2026-12-02"})
     before = len(google.files)
     assert run() == {"status": "demo", "withdrawn": ["2026-11"]}
-    assert google.files[dev_file]["trashed"] and google.paths() == ["AWS/2026/11/cost_report_AWS_prod.pdf"]
+    assert google.files[dev_file]["trashed"] and google.paths() == NOV_FILES
     assert run() == {"status": "demo", "withdrawn": []} and len(google.files) == before
     body = send_now()                                                        # the demo: answered, nothing sent
     assert body["demo"] is True and body["lastUpload"] is None
-    assert google.paths() == ["AWS/2026/11/cost_report_AWS_prod.pdf"] and len(google.files) == before
+    assert google.paths() == NOV_FILES and len(google.files) == before
     monkeypatch.setenv("ENVIRONMENT", "prod")
     assert drive_status()["demo"] is False
+
+
+def test_each_card_charge_gets_its_own_aws_invoice_pdf(finance, connected, google, clock, monkeypatch):  # noqa: F811
+    seed(finance)
+    november(finance)
+    monkeypatch.setenv("AWS_INVOICE_ROLE_ARN", "arn:aws:iam::388343452097:role/booqy-invoice-reader")
+    from app import core
+    assumed = []
+    monkeypatch.setattr(core.client("sts"), "assume_role", lambda **kw: assumed.append(kw) or {"Credentials": {
+        "AccessKeyId": "AK", "SecretAccessKey": "SK", "SessionToken": "ST"}})
+    google.fail = "aws_pdf"                                                  # AWS refuses: told, nothing half-booked
+    assert run() == {"status": "failed", "error": "aws_invoice_pdf_failed", "uploaded": []}
+    assert drive_status()["error"]["code"] == "aws_invoice_pdf_failed"
+    google.fail = None
+    assert run()["uploaded"] == ["2026-11"]
+    assert google.paths() == NOV_FILES                                       # the summary and one PDF per charge
+    pdf = google.files[google.one("2026-12-02 AWS EUINSE26-509870 1 856,78 kr.pdf")]["content"]
+    assert pdf == b"%PDF-1.7 AWS invoice EUINSE26-509870"
+    assert {a["RoleArn"] for a in assumed} == {"arn:aws:iam::388343452097:role/booqy-invoice-reader"}
+    assert {k["aws_session_token"] for k in google.invoicing} == {"ST"}
+    fetched = len(google.aws_pdfs)
+    assert run()["uploaded"] == [] and len(google.aws_pdfs) == fetched      # an invoice is saved once
+    invoice(finance, "EUINSE26-1", usd=("1.00", "0.25", "1.25"), sek=("10.00", "2.50", "12.50"),
+            kind="CREDIT_MEMO")                                              # a credit note arrives later
+    assert run()["uploaded"] == ["2026-11"] and google.aws_pdfs[fetched:] == ["EUINSE26-1"]
+    assert "AWS/2026/11/2026-12-02 AWS kredit EUINSE26-1 -12,50 kr.pdf" in google.paths()
+
+
+def test_invoice_pdfs_follow_aws_and_survive_drive_mistakes(finance, connected, google, clock):  # noqa: F811
+    seed(finance)
+    november(finance)
+    assert run()["uploaded"] == ["2026-11"] and google.paths() == NOV_FILES
+    # someone bins one invoice PDF in Drive: Send now puts it back, the others stay as they are
+    lost = google.one("2026-12-02 AWS IINSE26-19197 59,70 kr.pdf")
+    google.files[lost]["trashed"] = True
+    fetched = len(google.aws_pdfs)
+    send_now()
+    assert google.paths() == NOV_FILES and google.aws_pdfs[fetched:] == ["IINSE26-19197"]
+    # AWS cancels an invoice: its PDF goes to the bin with the next upload
+    finance.update_item(Key={"PK": "PLATFORM", "SK": "AWSINVOICE#2026-11#IINSE26-19197"},
+                        UpdateExpression="SET gone = :t", ExpressionAttributeValues={":t": True})
+    assert run()["uploaded"] == ["2026-11"]
+    assert "AWS/2026/11/2026-12-02 AWS IINSE26-19197 59,70 kr.pdf" not in google.paths()
+    assert len(google.paths()) == len(NOV_FILES) - 1
+
+
+def test_a_month_aws_has_no_pdf_for_does_not_hold_up_the_next(finance, connected, google, clock):  # noqa: F811
+    seed(finance)
+    november(finance)
+    google.no_pdf = {"EUINSE26-509869"}
+    clock("2027-01-05T10:00:00")
+    seed(finance, "2026-12", pulled="2027-01-05T04:30:00.000Z")
+    invoice(finance, "EUINSE26-DEC", month="2026-12", issued="2027-01-02")
+    result = run()
+    assert result["status"] == "failed" and result["error"] == "aws_invoice_pdf_failed"
+    assert result["uploaded"] == ["2026-12"]                                 # December still saved
+    assert "AWS/2026/12/2027-01-02 AWS EUINSE26-DEC 1 250,00 kr.pdf" in google.paths()
+
+
+def test_an_aws_download_that_times_out_is_aws_not_google(finance, connected, google, clock, monkeypatch):  # noqa: F811
+    from app import drive
+    seed(finance)
+    november(finance)
+    real = drive._http
+
+    def flaky(method, url, headers, data=None):
+        if url.startswith(AWS_PDF):
+            raise drive.DriveError("drive_unreachable", "timed out")
+        return real(method, url, headers, data)
+    monkeypatch.setattr(drive, "_http", flaky)
+    assert run()["error"] == "aws_invoice_pdf_failed"
 
 
 def send_now(month="2026-11"):

@@ -52,6 +52,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
 from . import cost_report as reports
@@ -80,7 +81,14 @@ ERRORS = {
     "drive_storage_full": "Google Drive is full. Free up space in the Google account, then press Send now.",
     "drive_unreachable": "Google didn't answer. Booqy tries again tomorrow, or press Send now later.",
     "drive_failed": "Booqy's fault: the upload to Google Drive failed. Booqy tries again tomorrow.",
+    "aws_invoice_pdf_failed": "Booqy's fault: AWS didn't hand over an invoice PDF. Booqy tries again tomorrow, "
+                              "or press Send now later.",
 }
+
+
+# Failures no other month can get past; any other one only stops its own month.
+WHOLE_DRIVE = {"drive_access_lost", "drive_client_invalid", "drive_api_disabled", "drive_storage_full",
+               "drive_unreachable"}
 
 
 class DriveError(Exception):
@@ -307,11 +315,77 @@ def _send(secret: dict, report) -> None:
     _set("DRIVE", {"folders": folders})
     content, _odd = reports.pdf_bytes(report, reports.sek_of(report))
     sk = f"UPLOAD#{report.month}"
-    file = drive.put_pdf(f"cost_report_AWS_{reports.environment()}.pdf", in_month, _get(sk).get("fileId"), content)
+    saved = _get(sk)
+    file = drive.put_pdf(f"cost_report_AWS_{reports.environment()}.pdf", in_month, saved.get("fileId"), content)
+    # Each card charge's own document: AWS's PDF of every invoice. An invoice never
+    # changes, so it is fetched once; one AWS dropped (cancelled, reissued) goes to the bin.
+    invoice_files = dict(saved.get("invoiceFiles") or {})
+    wanted = {i.number: i for i in _bookable(report)}
+    for number in [n for n in invoice_files if n not in wanted]:
+        drive.trash(invoice_files.pop(number))
+        _set(sk, {"invoiceFiles": invoice_files})
+    pdfs = _InvoicePdfs()
+    for number, invoice in wanted.items():
+        if drive.alive(invoice_files.get(number), in_month):
+            continue
+        name = invoice_file_name(invoice)
+        file_id = drive.find(name, in_month, folder=False) or \
+            drive.put_pdf(name, in_month, None, pdfs.get(number))["id"]
+        invoice_files[number] = file_id
+        _set(sk, {"invoiceFiles": invoice_files})            # kept per file: a failure resumes there
     upload = {"month": report.month, "at": now_iso(), "state": report.state,
               "url": file.get("webViewLink") or f"https://drive.google.com/file/d/{file['id']}/view"}
     _set(sk, {**upload, "fileId": file["id"], "fingerprint": report.fingerprint})
     _set("DRIVE", {"lastUpload": upload}, remove=("error",))
+
+
+def _bookable(report) -> list:
+    return [i for i in report.invoices if i.kronor] if report.invoiced else []
+
+
+def invoice_file_name(invoice) -> str:
+    """2026-12-02 AWS EUINSE26-509870 1 856,78 kr.pdf: the date and amount on the
+    card statement, so each bank line finds its document."""
+    kind = " kredit" if invoice.type == "CREDIT_MEMO" else ""
+    return f"{invoice.issued} AWS{kind} {invoice.number} {reports.kr(invoice.kronor['total'])} kr.pdf"
+
+
+class _InvoicePdfs:
+    """AWS's own PDF of an invoice (the VAT invoice to book), read in the
+    management account through its read-only role (AWS_INVOICE_ROLE_ARN),
+    assumed once per upload and only when a PDF is needed."""
+
+    def __init__(self):
+        self._client = None
+
+    def _invoicing(self):
+        if self._client is None:
+            role = env("AWS_INVOICE_ROLE_ARN", "")
+            if role:
+                creds = client("sts").assume_role(RoleArn=role, RoleSessionName="booqy-cost-report-drive",
+                                                  DurationSeconds=900)["Credentials"]
+                self._client = boto3.client("invoicing", region_name="us-east-1",
+                                            aws_access_key_id=creds["AccessKeyId"],
+                                            aws_secret_access_key=creds["SecretAccessKey"],
+                                            aws_session_token=creds["SessionToken"])
+            else:
+                self._client = boto3.client("invoicing", region_name="us-east-1")
+        return self._client
+
+    def get(self, number: str) -> bytes:
+        try:
+            url = self._invoicing().get_invoice_pdf(InvoiceId=number)["InvoicePDF"]["DocumentUrl"]
+        except (ClientError, BotoCoreError, KeyError) as e:
+            raise DriveError("aws_invoice_pdf_failed", f"{number} {type(e).__name__}") from e
+        if not str(url).startswith("https://"):
+            raise DriveError("aws_invoice_pdf_failed", f"{number} no https url")
+        try:
+            status, raw = _http("GET", url, {})
+        except DriveError as e:                               # AWS's download, not Google, did not answer
+            raise DriveError("aws_invoice_pdf_failed", f"{number} {e.detail}") from e
+        if status != 200 or not raw.startswith(b"%PDF"):
+            raise DriveError("aws_invoice_pdf_failed", f"{number} {status}")
+        return raw
 
 
 def _record_error(error: DriveError) -> None:
@@ -392,26 +466,30 @@ def upload_task(event: dict) -> dict:
         except DriveError as e:
             _record_error(e)
             return {"status": "failed", "error": e.code, "uploaded": []}
-    uploaded, failed, month = [], None, reports.previous_month()  # month: the one being worked on
+    uploaded, failed, failed_month = [], None, reports.previous_month()
     with _Busy() as free:
         if not free:
             return {"status": "busy"}
-        try:
-            for month in _due_months(_get("DRIVE").get("connectedSince") or reports.today().isoformat()):
+        for month in _due_months(_get("DRIVE").get("connectedSince") or reports.today().isoformat()):
+            try:
                 report = reports.load(month)
                 saved = _get(f"UPLOAD#{month}")
-                same = (saved.get("fingerprint") or "estimate") == report.fingerprint
+                same = (saved.get("fingerprint") or "estimate") == report.fingerprint \
+                    and {i.number for i in _bookable(report)} <= set(saved.get("invoiceFiles") or {})
                 if report.state == "waiting" or (same and saved.get("state") in ("ready", report.state)):
                     continue
                 _send(secret, report)
                 uploaded.append(month)
-        except DriveError as e:
-            failed = e
-        except (KeyError, TypeError) as e:                   # an answer from Google without what it must hold
-            failed = DriveError("drive_failed", repr(e)[:200])
+            except DriveError as e:
+                failed, failed_month = (failed, failed_month) if failed else (e, month)
+            except (KeyError, TypeError) as e:               # an answer from Google without what it must hold
+                failed, failed_month = (failed, failed_month) if failed else \
+                    (DriveError("drive_failed", repr(e)[:200]), month)
+            if failed and failed.code in WHOLE_DRIVE:        # every month would fail the same way
+                break
         if failed:
             _record_error(failed)
-            _alert(failed, month)
+            _alert(failed, failed_month)
             return {"status": "failed", "error": failed.code, "uploaded": uploaded}
     return {"status": "done", "uploaded": uploaded}
 
