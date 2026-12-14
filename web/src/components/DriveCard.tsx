@@ -73,7 +73,7 @@ export function DriveCard({ month, back }: { month: string | null; back: GoogleR
     <Card title="Google Drive"
           info={demo
             ? "Demo. Only prod saves the report to Google Drive, so nothing is sent from here."
-            : "Every month the report PDF goes to the folder AWS (kept in IT Hjälparna Nordic AB, Booqy, faktura), then the year and the month."}
+            : "Every month the report PDF and AWS's own PDF of each invoice (one per card charge, to book) go to the folder AWS (kept in IT Hjälparna Nordic AB, Booqy, faktura), then the year and the month."}
           actions={demo ? <span className="tag">Demo</span> : undefined}>
       <div className="drive">
         <ErrorNotice error={backError} />

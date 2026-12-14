@@ -100,6 +100,7 @@ const CODE_TEXT: Record<string, Known> = {
   drive_storage_full: { text: "Google Drive is full. Free up space in the Google account, then press Send now." },
   drive_unreachable: { text: "Google didn't answer. Booqy tries again tomorrow, or press Send now later." },
   drive_failed: { text: "The upload to Google Drive failed.", actor: "booqy" },
+  aws_invoice_pdf_failed: { text: "AWS didn't hand over an invoice PDF. Booqy tries again tomorrow, or press Send now later.", actor: "booqy" },
   no_rate: { text: "There is no exchange rate for this month. Type the amount on the AWS invoice (SEK), then download again." },
   report_not_ready: { text: "This month's report isn't ready yet. Wait until tomorrow, then download it." },
   nothing_to_book: { text: "Nothing to book this month. Credits covered the whole bill." },

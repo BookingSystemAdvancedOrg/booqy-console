@@ -91,6 +91,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 79, text: "AWS costs page" },
   { n: 80, text: "AWS costs, exact invoices" },
   { n: 81, text: "Google Drive, prod only" },
+  { n: 82, text: "AWS invoice PDFs in Drive" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;
