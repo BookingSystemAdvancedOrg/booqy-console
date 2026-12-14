@@ -1,3 +1,4 @@
+import "../components/usersTab.css";
 import { Avatar } from "../components/Avatar";
 import { emailName, getMyAvatar, subscribeMyAvatar } from "../avatar";
 import { AvatarLightbox } from "../components/AvatarLightbox";
@@ -92,6 +93,10 @@ export default function OperatorsPage({ me }: { me: string }) {
                         {o.role === "owner" && <span className="tag tag--owner">owner</span>}
                         {self && <span className="tag" aria-hidden="true">you</span>}
                       </span>
+                      {/* phones: one quiet line instead of the pills (usersTab.css) */}
+                      {(self || o.role === "owner") && (
+                        <span className="operator-meta" aria-hidden="true">{[self && "You", o.role === "owner" && "Owner"].filter(Boolean).join(", ")}</span>
+                      )}
                     </td>
                     <td className="cell-stack cell-fill fold-line" data-label="Email"><span className="one-line" title={o.email}>{o.email}</span></td>
                     <td className="cell-badge"><span className={`status status--${s.cls}`}>{s.label}</span></td>

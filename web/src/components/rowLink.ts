@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import type { MouseEvent } from "react";
+import { morphTo, plainClick } from "../viewTransition";
 
 /**
  * Whole-row clicks for lists. A row with class "row-link" lights up on hover
@@ -15,13 +16,28 @@ function ignore(e: MouseEvent): boolean {
   return Boolean(target.closest("a, button, input, select, label, textarea, .row-actions-box, [data-row-stop]")) || Boolean(window.getSelection()?.toString());
 }
 
-/** For rows that open a page: Cmd or Ctrl opens it in a new tab, like a link. */
+/** For rows that open a page: Cmd or Ctrl opens it in a new tab, like a link.
+ * With `shared`, the row's name (.row-link__name) morphs into the page's
+ * title (`shared.to`, viewTransition.ts) and `shared.state` rides along. */
 export function useRowOpen() {
   const navigate = useNavigate();
-  return (e: MouseEvent, to: string) => {
+  return (e: MouseEvent, to: string, shared?: { to: string; state?: unknown }) => {
     if (ignore(e)) return;
-    if (e.metaKey || e.ctrlKey) window.open(to, "_blank", "noopener");
-    else navigate(to);
+    if (e.metaKey || e.ctrlKey) { window.open(to, "_blank", "noopener"); return; }
+    if (!shared) { navigate(to); return; }
+    const name = (e.currentTarget as Element).querySelector(".row-link__name");
+    morphTo(() => navigate(to, { state: shared.state }), { from: name, to: shared.to });
+  };
+}
+
+/** The same morph for the row's own name link (a plain click; Cmd-click still opens a tab). */
+export function useMorphLink() {
+  const navigate = useNavigate();
+  return (e: MouseEvent<HTMLAnchorElement>, to: string, shared: { to: string; state?: unknown; back?: boolean }) => {
+    if (!plainClick(e)) return;
+    e.preventDefault();
+    const from = e.currentTarget;
+    morphTo(() => navigate(to, { state: shared.state }), { from, to: shared.to, back: shared.back });
   };
 }
 

@@ -21,11 +21,11 @@ export const CONSOLE_GLASS: GlassRegistry = {
   pop: [
     { selector: '.palette, .lightbox', on: 'scrim' },
     {
-      selector: '.ws-sheet, .connection-notice, .date-cal, .select-list, .feat-pop, .info-tip__pop, .bg-menu, .help-panel, .booqy-update, .booqy-updated, #booqy-shell-update',
+      selector: '.ws-sheet, .menu-pop, .connection-notice, .date-cal, .select-list, .feat-pop, .info-tip__pop, .bg-menu, .help-panel, .booqy-update, .booqy-updated, #booqy-shell-update',
       over: 'content',
     },
   ],
-  control: { selector: '[data-glide="track"], .month-pick, .chips--plain .chip, .help-launcher', over: 'content' },
+  control: { selector: '[data-glide="track"], .month-pick, .help-launcher', over: 'content' },
 };
 
 export function installConsoleGlass(): LiquidGlass {

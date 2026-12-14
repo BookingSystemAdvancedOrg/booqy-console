@@ -1,5 +1,8 @@
-import { FormEvent, useEffect, useRef, useState, useLayoutEffect } from "react";
-import { useLocation, useParams, useSearchParams } from "react-router-dom";
+import { FormEvent, Fragment, useEffect, useRef, useState, useLayoutEffect } from "react";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { MenuButton } from "../components/RowActions";
+import { prefersReducedMotion } from "../components/motion";
+import { morphTo, plainClick } from "../viewTransition";
 import { api, ApiError } from "../api";
 import {
   Card, ChangedNote, ErrorNotice, Field, Modal, Notice, Reason, Status, compact, errorMessage, fmtDate, useAction, useLoad } from "../components/ui";
@@ -36,13 +39,18 @@ import { SetupCard } from "../components/SetupCard";
 const PLATFORM_DOMAIN = import.meta.env.VITE_PLATFORM_DOMAIN;
 
 const TABS = ["Overview", "Locations", "Users", "Plan", "Billing", "Payments", "Domains", "Website", "Integrations", "Activity", "Suspend or offboard"] as const;
+/** Not a tab beside the everyday ones (Hick's law, owner plan 2026-12-14): opened from the head's More menu. */
+const DANGER: Tab = "Suspend or offboard";
 type Tab = (typeof TABS)[number];
 
 export default function TenantPage() {
   const { tenantId = "" } = useParams();
   const [search, setSearch] = useSearchParams();
   // "Add me as Booqy super user" on New customer: how it went, when there is something to say.
-  const selfGrant = (useLocation().state as { selfGrant?: SelfGrant } | null)?.selfGrant;
+  const navState = useLocation().state as { selfGrant?: SelfGrant; name?: string } | null;
+  const selfGrant = navState?.selfGrant;
+  const navigate = useNavigate();
+  const tabsRef = useRef<HTMLElement>(null);
   const [tab, setTab] = useState<Tab>(search.get("stripe") ? "Payments" : search.get("tab") === "billing" ? "Billing" : search.get("tab") === "website" ? "Website" : "Overview");
   const { data, error, loading, reload } = useLoad(() => api.tenant(tenantId), [tenantId]);
   // Refresh also loads a tab (Billing, Website, Users) whose own first load failed.
@@ -63,6 +71,14 @@ export default function TenantPage() {
       data.domains.some((d) => ["pending_dns", "pending_validation", "removing"].includes(d.status)) ||
       data.zones.some((z) => ZONE_BUSY.includes(z.status)));
   const waiting = data && data.zones.some(zoneWaiting);
+  // Phones and tablets scroll the tab row sideways: keep the chosen tab in the middle of it.
+  useEffect(() => {
+    const bar = tabsRef.current;
+    const on = bar?.querySelector<HTMLElement>(".tab--on");
+    if (!bar || !on || bar.scrollWidth <= bar.clientWidth) return;
+    const left = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+    bar.scrollTo?.({ left, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }, [tab, data !== null]);
   // Watched it set up on this visit: the moment it goes live is the end of onboarding.
   const sawSetup = useRef(false);
   if (data?.tenant.status === "provisioning") sawSetup.current = true;
@@ -75,7 +91,8 @@ export default function TenantPage() {
   if (loading && !data) return (
     <SkelPage label="Loading the customer">
       <SkelBlock w={160} h={14} />
-      <div className="page-head"><SkelBlock w={300} h={34} /></div>
+      {/* opened from the list: the name is known already, so the title is there (and the name's morph lands on it) */}
+      <div className="page-head">{navState?.name ? <h1 data-vt-title="">{navState.name}</h1> : <SkelBlock w={300} h={34} />}</div>
       <SkelBlock w={520} h={48} round />
       <div className="cols">
         <SkelCard lines={6} />
@@ -98,14 +115,23 @@ export default function TenantPage() {
 
   return (
     <>
-      <div className="back-row"><BackButton to="/" onClick={(e) => { if (!confirmLeave()) e.preventDefault(); }}>Customers</BackButton></div>
+      <div className="back-row"><BackButton to="/" onClick={(e) => {
+        if (!confirmLeave()) { e.preventDefault(); return; }
+        if (!plainClick(e)) return;
+        // the title morphs back into its row's name (viewTransition.ts)
+        e.preventDefault();
+        morphTo(() => navigate("/"), { from: document.querySelector("[data-vt-title]"), to: `[data-vt-for="${t.tenantId}"]`, back: true });
+      }}>Customers</BackButton></div>
       <div className="page-head">
         <div>
-          <h1>{t.name} <Status value={t.status} />{t.planId === FREE_PLAN_ID && <> <FreeBadge until={t.billing?.freeUntil ?? null} /></>}
+          <h1><span data-vt-title="">{t.name}</span> <Status value={t.status} />{t.planId === FREE_PLAN_ID && <> <FreeBadge until={t.billing?.freeUntil ?? null} /></>}
             {!isProd() && <> <DevKindBadge kind={devKind(t)} /></>}</h1>
           <p className="muted mono small">{t.slug} · {t.tenantId}</p>
         </div>
-        <RefreshButton reload={refresh} />
+        <div className="row page-head__actions">
+          <span className="refresh-icon"><RefreshButton reload={refresh} /></span>
+          <MenuButton label="More" items={[{ key: "danger", label: DANGER, danger: true, onSelect: () => goTab(DANGER) }]} />
+        </div>
       </div>
 
       {search.get("created") && t.status === "provisioning" && (
@@ -133,9 +159,9 @@ export default function TenantPage() {
       )}
       <ErrorNotice error={error} />
 
-      <nav className="tabs">
-        {TABS.filter((name) => name !== "Integrations" || hasIntegrations(t)).map((name) => (
-          <button key={name} className={`tab${tab === name ? " tab--on" : ""}${name === "Suspend or offboard" ? " tab--danger" : ""}`} data-help={`tenant-tab:${helpSlug(name)}`}
+      <nav className="tabs tabs--scroll" ref={tabsRef}>
+        {TABS.filter((name) => name !== DANGER && (name !== "Integrations" || hasIntegrations(t))).map((name) => (
+          <button key={name} className={`tab${tab === name ? " tab--on" : ""}`} data-help={`tenant-tab:${helpSlug(name)}`}
                   onClick={() => goTab(name)}>
             {name}
             {name === "Locations" && <span className="tab__n">{t.locationCount}/{t.entitlements.maxLocations}</span>}
@@ -162,7 +188,10 @@ export default function TenantPage() {
       {tab === "Website" && <WebsiteTab tenant={t} refreshed={refreshed} />}
       {tab === "Integrations" && hasIntegrations(t) && <Integrations tenant={t} />}
       {tab === "Activity" && <Activity detail={data} />}
-      {tab === "Suspend or offboard" && <Danger tenant={t} onChanged={reload} />}
+      {tab === DANGER && <>
+        <div className="back-row"><BackButton onClick={() => goTab("Overview")}>Overview</BackButton></div>
+        <Danger tenant={t} onChanged={reload} />
+      </>}
     </>
   );
 }
@@ -286,11 +315,11 @@ function Overview({ detail, onSaved, fixField, onFixed }: {
     <div className="cols">
       <Card title="Company" saved={saved} actions={!editing && <button className="btn btn--ghost" onClick={() => { setF(initial()); setBase(live); setEditing(true); }}>Edit</button>}>
         {!editing ? (
-          <dl className="dl">
-            {fields.map(([k, label]) => <Row key={k} label={label} value={t[k] as string} />)}
-            <Row label="Address" value={t.address && `${t.address.street}, ${formatPostalCode(t.address.postalCode)} ${t.address.city}`} />
-            <Row label="Notes" value={t.notes} />
-          </dl>
+          <CompanyRows rows={[
+            ...fields.map(([k, label]): [string, string | null | undefined] => [label, t[k] as string]),
+            ["Address", t.address && `${t.address.street}, ${formatPostalCode(t.address.postalCode)} ${t.address.city}`],
+            ["Notes", t.notes],
+          ]} />
         ) : (
           <form onSubmit={save} noValidate>
             <ErrorNotice error={a.error} />
@@ -298,7 +327,7 @@ function Overview({ detail, onSaved, fixField, onFixed }: {
               {fields.map(([k, label, hint]) => (
                 <Field key={k} label={label} required={k === "name" || k === "ownerName" || k === "ownerEmail"} changed={k !== "vatNumber" && dirty.changed(k)}
                        note={k === "vatNumber" ? undefined : note(k)}
-                       hint={k === "orgNumber" ? "10 digits, the dash is added for you" : k === "vatNumber" ? "SE + org. number + 01, filled in from the org. number" : hint}
+                       tip={k === "orgNumber" ? "10 digits, the dash is added for you" : k === "vatNumber" ? "SE + org. number + 01, filled in from the org. number" : hint}
                        error={a.fields[k] ?? (f[k] === ((t[k] as string) ?? "") ? failure[k] : undefined) ?? (k === "orgNumber" ? orgNumberProblem(f.orgNumber) : undefined)}>
                   {k === "contactPhone" || k === "ownerPhone" ? (
                     <PhoneInput id={`e-${k}`} className="input" value={f[k]} onChange={(v) => setF({ ...f, [k]: v })} />
@@ -343,7 +372,38 @@ function Overview({ detail, onSaved, fixField, onFixed }: {
 }
 
 function Row({ label, value }: { label: string; value?: string | null }) {
-  return (<><dt>{label}</dt><dd>{value || <span className="muted">-</span>}</dd></>);
+  return (<><dt>{label}</dt><dd>{value || <span className="muted dl-empty">-</span>}</dd></>);
+}
+
+/** The company's facts. With four or more not filled in, the filled ones are
+ * listed and the rest fold into one quiet row ("6 empty", with Edit) that
+ * opens in place (owner plan 2026-12-14): the card reads as "not filled in
+ * yet", not as broken. */
+export function CompanyRows({ rows }: { rows: [string, string | null | undefined][] }) {
+  const [open, setOpen] = useState(false);
+  const empty = rows.filter(([, v]) => !v);
+  const fold = empty.length >= 4 && !open;
+  const shown = fold ? rows.filter(([, v]) => !!v) : rows;
+  return (
+    <dl className="dl">
+      {shown.map(([label, value]) => (
+        <Fragment key={label}>
+          <dt className={open && !value ? "dl-reveal" : undefined}>{label}</dt>
+          <dd className={open && !value ? "dl-reveal" : undefined}>{value || <span className="muted dl-empty">-</span>}</dd>
+        </Fragment>
+      ))}
+      {empty.length >= 4 && (
+        <dt className="dl-fold-row">
+          {/* stays in place when opened, so keyboard focus keeps its spot */}
+          <button type="button" className="dl-fold" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            {open ? "Hide empty" : `${empty.length} empty`}
+            <svg className="dl-fold__chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+                 strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6.5 9.5L12 15l5.5-5.5" /></svg>
+          </button>
+        </dt>
+      )}
+    </dl>
+  );
 }
 
 // ----------------------------------------------------------------- locations
@@ -1048,7 +1108,7 @@ function DeleteCustomer({ tenant, onChanged }: { tenant: Tenant; onChanged: () =
 }
 
 /** The end of onboarding a customer, seen live: the one peak moment for it
- * (tick, pop, confetti and the fanfare), once per customer per session. */
+ * (tick, pop and the fanfare), once per customer per session. */
 function LiveNotice({ tenantId, name, onDismiss }: { tenantId: string; name: string; onDismiss: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { celebrate(ref.current, "finish", `live:${tenantId}`); }, [tenantId]);

@@ -1,0 +1,202 @@
+/* The calm pass (owner plan 2026-12-14): the console as a restaurant's back-office
+   printer. Quiet chrome, wine red once per screen, the paper moves: things feed
+   down from the rail on one ease-out (cubic-bezier(0.16, 1, 0.3, 1)), no bounce,
+   quiet on screens used all day. Loaded after the other sheets (before focus.css
+   and noEdges.css), so these rules win. Transform and opacity only; with
+   "reduce motion" everything here holds still. */
+
+:root {
+  /* wine, the one accent: lifted in dark mode so it reads on soot */
+  --wine: #350001;
+  /* the tan ramp for the rest of a ring */
+  --tan: #a88462;
+  --sand: #c9ab8b;
+  /* wine in a ring sits next to the print colour: a lighter step so the two parts read apart */
+  --wine-ring: #9b3a33;
+}
+:root[data-theme="dark"] {
+  --wine: #c2554d;
+  --tan: #d5c4ae;
+  --sand: #a88462;
+  --wine-ring: #c2554d;
+}
+
+/* page entry (page fade, cards feeding down from the rail, kpi stagger): styles.css */
+
+/* --- lists print in (entering.ts) -------------------------------------------
+   First mount only: rows drop 4 px, 30 ms apart, the 8th and later together. */
+tbody > tr:nth-child(1) { --row-i: 0; }
+tbody > tr:nth-child(2) { --row-i: 1; }
+tbody > tr:nth-child(3) { --row-i: 2; }
+tbody > tr:nth-child(4) { --row-i: 3; }
+tbody > tr:nth-child(5) { --row-i: 4; }
+tbody > tr:nth-child(6) { --row-i: 5; }
+tbody > tr:nth-child(7) { --row-i: 6; }
+.table-wrap.is-entering tbody > tr {
+  animation: row-in 200ms var(--ease-out) both;
+  animation-delay: calc(var(--row-i, 7) * 30ms);
+}
+@keyframes row-in { from { opacity: 0; transform: translateY(-4px); } }
+
+/* --- shared element: a customer's name becomes the page title (viewTransition.ts) ---
+   Scoped by data-vt on <html>, so the theme and backdrop transitions keep theirs. */
+:root[data-vt] [data-vt-shared] { view-transition-name: tenant-name; }
+:root[data-vt]::view-transition-old(root),
+:root[data-vt]::view-transition-new(root) { animation-duration: 160ms; animation-timing-function: linear; }
+:root[data-vt="open"]::view-transition-group(tenant-name) { animation-duration: 300ms; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+:root[data-vt="back"]::view-transition-group(tenant-name) { animation-duration: 200ms; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+:root[data-vt="back"]::view-transition-old(root),
+:root[data-vt="back"]::view-transition-new(root) { animation-duration: 140ms; }
+:root[data-vt]::view-transition-old(tenant-name),
+:root[data-vt]::view-transition-new(tenant-name) { height: 100%; width: auto; object-fit: contain; object-position: left center; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-vt]::view-transition-group(*),
+  :root[data-vt]::view-transition-old(*),
+  :root[data-vt]::view-transition-new(*) { animation: none !important; }
+}
+
+/* --- press: the button presses into the page -------------------------------- */
+.is-pressed { scale: 0.97; transition: scale 100ms var(--ease-out); }
+.is-released { transition: scale 160ms var(--ease-out); }
+.btn--primary.is-pressed:not(:disabled) { box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25); }
+@media (prefers-reduced-motion: reduce) {
+  .is-pressed { scale: none; opacity: 0.75; transition: opacity 90ms linear; }
+  .is-released { transition: opacity 90ms linear; }
+}
+
+/* --- "More" menus and the tablet account menu (RowActions.tsx: MenuButton) ---
+   From the trigger (--origin), scale 0.96 to 1 with opacity in 180 ms ease-out,
+   gone in 110 ms ease-in. */
+.menu-btn { gap: 6px; }
+.menu-btn__chevron { flex: none; transition: rotate 160ms var(--ease-out); }
+.menu-btn[aria-expanded="true"] .menu-btn__chevron { rotate: 180deg; }
+.menu-btn--icon { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; justify-content: center; }
+.menu-btn--icon .avatar { pointer-events: none; }
+.menu-btn.is-busy { cursor: progress; }
+.menu-pop {
+  position: fixed; left: 0; top: 0; z-index: 880; display: grid; min-width: 210px; padding: 6px;
+  border-radius: var(--r-md, 12px); color: var(--print);
+  /* denser than a dropdown: a short list over buttons and tabs must read on its own */
+  --lg-veil-center: 0.97; --lg-veil-rim: 0.7; --lg-bezel: 10px; --lg-refract: 4px;   /* a one-item menu is all rim otherwise */ --lg-flat: rgb(var(--bq-snow-rgb) / 0.94);
+  transform-origin: var(--origin, top right);
+  animation: menu-in 180ms var(--ease-out) both;
+}
+:root[data-theme="dark"] .menu-pop { --lg-flat: rgb(36 25 19 / 0.94); }
+@keyframes menu-in { from { opacity: 0; transform: scale(0.96); } }
+.menu-pop[data-closing] { pointer-events: none; animation: menu-out 110ms var(--ease-in) both; }
+@keyframes menu-out { to { opacity: 0; transform: scale(0.96); } }
+.menu-pop .row-action { justify-content: flex-start; width: 100%; min-height: 40px; padding: 8px 12px; border-radius: calc(var(--r-md, 12px) - 4px); font-size: 14px; }
+.menu-pop .row-action:disabled { opacity: 0.45; }
+@media (pointer: coarse) { .menu-pop .row-action { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) {
+  .menu-pop, .menu-pop[data-closing] { animation: none; }
+  .menu-btn__chevron { transition: none; }
+}
+
+/* tablets: the user cluster is the avatar (main.tsx), so the nav fits in two rows */
+.topbar__account { display: none; }
+@media (min-width: 761px) and (max-width: 1023px) {
+  .topbar__account { display: inline-flex; flex: none; }
+  .topbar .topbar__user { display: none; }
+  .topbar__account-btn.btn--ghost { background: transparent; }
+}
+
+/* --- customer tabs: one row that scrolls sideways (TenantPage) ---------------- */
+@media (max-width: 1000px) {
+  :root .tabs.tabs--scroll,
+  :root .tabs.tabs--scroll[data-glide="track"] {
+    display: flex !important; flex-wrap: nowrap !important; width: 100%; max-width: 100%;
+    grid-template-columns: none; overflow-x: auto !important; overflow-y: hidden; overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity; border-radius: var(--r-pill) !important;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  }
+  :root .tabs.tabs--scroll > :is(button, a) {
+    flex: none !important; scroll-snap-align: center; white-space: nowrap !important; padding: 0 14px; line-height: 1;
+  }
+}
+
+/* --- touch targets (WCAG 2.5.5, Fitts): 44 px to touch, the same look ---------- */
+@media (pointer: coarse) {
+  .info-tip__btn { position: relative; }
+  .info-tip__btn::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+  .tabs > :is(button, a), .chips > :is(button, a) { min-height: 44px; }
+  .app-hint__close { width: 44px; height: 44px; }
+  .app-hint__text a { display: inline-block; padding-block: 13px; margin-block: -13px; }
+}
+
+/* --- labels: sentence case in the sans, mono only for the receipt itself ------- */
+.brand__app { font: 500 12.5px/1 var(--sans); letter-spacing: 0; text-transform: none; }
+@media (min-width: 1024px) {
+  .topbar .topbar__heading { font: 500 12.5px/1.3 var(--sans); letter-spacing: 0; text-transform: none; }
+}
+.costs-parts dt, .drive__last dt, .costs-services__scope, .step-sum dt, .step__sub h3, .select-group__label {
+  font: 500 12.5px/1.3 var(--sans); letter-spacing: 0; text-transform: none; color: var(--print-2);
+}
+.ring__center-label { font: 500 12.5px var(--sans); letter-spacing: 0; text-transform: none; }
+.modal__head h3 { font: 600 16px/1.3 var(--sans); letter-spacing: -0.005em; text-transform: none; }
+
+/* --- figures: the print colour; the chip carries the tone ----------------------
+   Only the page's lead figure (MRR, Visitors) turns green or red as it counts;
+   a loss (.kpi--bad) and outstanding money (.kpi--warn) keep their colour. */
+.kpi:not(.kpi--lead, .kpi--bad) .kpi__value:is(.trend-value--good, .trend-value--bad),
+.kpi:not(.kpi--lead, .kpi--bad) .kpi__value:is(.trend-value--good, .trend-value--bad) .count-num { color: var(--print); }
+/* the chip is the secondary action: it fades in with a 2 px rise once the count has settled */
+.kpi .delta-tip { animation: delta-in 120ms var(--ease-out) 700ms both; }
+@keyframes delta-in { from { opacity: 0; transform: translateY(2px); } }
+/* a live change: the tile ticks like a till (motion.tsx tillTick) */
+.kpi.till-tick::after {
+  content: ""; display: block; position: absolute; inset: 0; height: auto; margin: 0; z-index: 0;
+  border-radius: inherit; pointer-events: none; background: color-mix(in srgb, var(--print) 8%, transparent);
+  animation: till-tick 600ms var(--ease-out) both;
+}
+@keyframes till-tick { from { opacity: 1; } to { opacity: 0; } }
+
+/* --- rings: few hues (Ring.tsx) ---------------------------------------------- */
+.ring__seg--wine { stroke: var(--wine-ring); }
+.ring__seg--tan { stroke: var(--tan); }
+.ring__seg--sand { stroke: var(--sand); }
+.ring__swatch--wine, .chart-tip__swatch--wine { background: var(--wine-ring); }
+.ring__swatch--tan, .chart-tip__swatch--tan { background: var(--tan); }
+.ring__swatch--sand, .chart-tip__swatch--sand { background: var(--sand); }
+.ring__seg { transition: none; }
+
+/* --- Website visits: bars lighter than the data, the latest (or hovered) in wine --- */
+.web-traffic .chart__bar { fill: color-mix(in srgb, var(--print) 22%, transparent); }
+.web-traffic .chart__bar--latest, .web-traffic .chart__bar--on { fill: var(--wine); }
+.web-traffic .chart__svg:has(.chart__bar--on) .chart__bar--latest:not(.chart__bar--on) { fill: color-mix(in srgb, var(--print) 22%, transparent); }
+.web-traffic .chart__line { stroke: var(--print); stroke-width: 1.5; }
+.web-traffic .chart__dot { fill: var(--print); }
+.web-traffic .legend__bar { background: color-mix(in srgb, var(--print) 22%, transparent); }
+.web-traffic .legend__line { background: var(--print); }
+/* bars grow from the baseline, 12 ms apart, the whole cascade within 300 ms */
+.web-traffic .chart__bar--grow { animation-duration: 300ms; animation-timing-function: var(--ease-out); animation-delay: calc(min(var(--i, 0), 25) * 12ms); }
+
+/* --- Customers on tablets: the columns that fit, every number labelled -------- */
+.customers-table td, .customers-table .num-tab { font-variant-numeric: tabular-nums; }
+@media (min-width: 641px) and (max-width: 1100px) {
+  .customers-table [data-col] { display: none; }
+}
+@media (max-width: 640px) {
+  .table.table.customers-table > tbody > tr.row-link > td.cell-badge.cell-badge--same { display: none; }
+}
+
+/* --- empty facts: a quiet dash, many fold into one row (TenantPage CompanyRows) --- */
+.dl .dl-empty { color: var(--print-2); font-weight: 400; }
+.dl .dl-fold-row { grid-column: 1 / -1; margin: 0; }
+.dl-fold {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; border: 0; background: none;
+  font: 500 12.5px/1.3 var(--sans); color: var(--print-2); cursor: pointer;
+}
+.dl-fold:hover { color: var(--print); }
+.dl-fold__chev { flex: none; transition: transform 200ms var(--ease-out); }
+.dl-fold[aria-expanded="true"] .dl-fold__chev { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .dl-fold__chev { transition: none; } }
+@media (pointer: coarse) { .dl-fold { min-height: 44px; } }
+.dl .dl-reveal { animation: dl-reveal 200ms var(--ease-out) both; }
+@keyframes dl-reveal { from { opacity: 0; transform: translateY(-4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .page, .card, .card--saved, .table-wrap, .kpi, .table-wrap.is-entering tbody > tr,
+  .kpi .delta-tip, .kpi.till-tick::after, .dl .dl-reveal, .web-traffic .chart__bar--grow { animation: none !important; }
+}

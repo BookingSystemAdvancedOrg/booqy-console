@@ -11,7 +11,7 @@ import type { Features, Limits, LocationInput } from "../types";
 import { FEATURE_KEYS, FEATURE_LABELS, LIMIT_KEYS, LIMITS, type LimitKey } from "../contracts";
 import { SaveButton, useDirty } from "../components/save";
 import { CountUp, prefersReducedMotion } from "../components/motion";
-import { DrawnTick, InfoTip, StepCard, StepProgress, Summary, revealStep } from "../components/StepFlow";
+import { DrawnTick, InfoTip, PrintedTicket, StepCard, StepProgress, Summary, revealStep } from "../components/StepFlow";
 import { celebrate } from "../components/Celebrate";
 import { SelfGrantNotice, grantSelf, type SelfGrant } from "../components/BooqyAccessCard";
 import { STEPS, progressPct, stepOfField, stepProblems, type StepId } from "./newTenantSteps";
@@ -94,7 +94,7 @@ export function setupFailure(lastError: string | undefined): { fields: Record<st
 const SETUP_POLL_MS = 2500;
 const SETUP_MAX_MS = 180_000;
 // How long the finish celebration shows before the setup screen (none with reduced motion).
-const CELEBRATE_MS = 1100;
+const CELEBRATE_MS = 700;
 
 /** Field errors listed by label; each one jumps to its input. */
 function FieldErrors({ fields }: { fields: Record<string, string> }) {
@@ -336,7 +336,7 @@ export default function NewTenantPage() {
     }
     const res = await run(() => api.createTenant(body as never));
     if (res) {
-      // The one peak: the bar shines once, confetti, the fanfare; then setup as before.
+      // The one peak: Create turns green, then the setup card prints the customer's ticket (PrintedTicket) with the fanfare.
       setTenantId(res.tenantId);
       // Beside the setup, never part of it: the customer is created whatever this answers.
       if (addMe) {
@@ -345,7 +345,6 @@ export default function NewTenantPage() {
       }
       setWon(true);
       setAnnounce(`${f.name} created`);
-      celebrate(null, "finish", `created:${res.tenantId}`);
       if (!prefersReducedMotion()) celebrateTimer.current = window.setTimeout(() => { celebrateTimer.current = null; setPhase("setup"); }, CELEBRATE_MS);
       else setPhase("setup");
     }
@@ -397,6 +396,11 @@ export default function NewTenantPage() {
           </div>
         </div>
         <Card title="Setting up the customer">
+          <PrintedTicket id={tenantId ?? f.slug} title={f.name} lines={[
+            ["Slug", f.slug],
+            ["Plan", isFree ? freeLabel(freeUntil) : plan?.name ?? ""],
+            ["Locations", String(locations.filter((l) => l.name || l.address).length)],
+          ]} />
           <Printing label={`Setting up ${f.name}`} />
           <p className="small muted">You can leave this page.</p>
         </Card>
@@ -435,18 +439,18 @@ export default function NewTenantPage() {
           <Field label="Restaurant / brand name" required error={errs.name}>
             <input id="f-name" className="input" value={f.name} onChange={set("name")} placeholder="Pizzeria Roma" autoFocus />
           </Field>
-          <Field label="Slug" required error={errs.slug}
-                 hint={PLATFORM_DOMAIN ? `Website: ${f.slug || "slug"}.${PLATFORM_DOMAIN}` : "Lowercase id, used in the site address. Can't be changed later."}>
+          <Field label="Slug" required error={errs.slug} tip="Lowercase id, used in the site address. Can't be changed later."
+                 hint={PLATFORM_DOMAIN ? `Website: ${f.slug || "slug"}.${PLATFORM_DOMAIN}` : undefined}>
             <input id="f-slug" className="input mono" disabled={saved} value={f.slug} onChange={(e) => { setSlugTouched(true); set("slug")(e); }} />
           </Field>
           <Field label="Legal name" error={errs.legalName}>
             <input id="f-legalName" className="input" value={f.legalName} onChange={set("legalName")} placeholder="Roma Restaurang AB" />
           </Field>
-          <Field label="Org. number" error={errs.orgNumber ?? orgProblem} hint="10 digits, the dash is added for you">
+          <Field label="Org. number" error={errs.orgNumber ?? orgProblem} tip="10 digits, the dash is added for you">
             <input id="f-orgNumber" className="input mono" inputMode="numeric" maxLength={11} value={f.orgNumber}
                    onChange={set("orgNumber")} placeholder="556677-8899" />
           </Field>
-          <Field label="VAT number" error={errs.vatNumber} hint="SE + org. number + 01, filled in from the org. number">
+          <Field label="VAT number" error={errs.vatNumber} tip="SE + org. number + 01, filled in from the org. number">
             <input id="f-vatNumber" className="input mono" value={vatPreview(f.orgNumber)} readOnly tabIndex={-1}
                    placeholder="SE··········01" aria-describedby="f-orgNumber" />
           </Field>
@@ -469,7 +473,7 @@ export default function NewTenantPage() {
             <Field label="Owner full name" required error={errs.ownerName}>
               <input id="f-ownerName" className="input" value={f.ownerName} onChange={set("ownerName")} />
             </Field>
-            <Field label="Owner business email" required error={errs.ownerEmail} hint="Used to sign in">
+            <Field label="Owner business email" required error={errs.ownerEmail} tip="Used to sign in">
               <input id="f-ownerEmail" className="input" type="email" value={f.ownerEmail} onChange={set("ownerEmail")} />
             </Field>
             <Field label="Owner phone" error={errs.ownerPhone}>
@@ -488,13 +492,13 @@ export default function NewTenantPage() {
             <Field label="Contact phone" error={errs.contactPhone}>
               <PhoneInput id="f-contactPhone" className="input" value={f.contactPhone} onChange={(v) => set("contactPhone")({ target: { value: v } })} />
             </Field>
-            <Field label="Billing email" error={errs.billingEmail} hint="Where your invoices to them go">
+            <Field label="Billing email" error={errs.billingEmail} tip="Where your invoices to them go">
               <input id="f-billingEmail" className="input" type="email" value={f.billingEmail} onChange={set("billingEmail")} />
             </Field>
-            <Field label="Sender name" error={errs.senderName} hint="Email From name and SMS sender, max 11 chars">
+            <Field label="Sender name" error={errs.senderName} tip="Email From name and SMS sender, max 11 chars">
               <input id="f-senderName" className="input" maxLength={11} value={f.senderName} onChange={set("senderName")} placeholder="Roma" />
             </Field>
-            <Field label="Reply-to email" error={errs.replyToEmail} hint="Where guests' replies go">
+            <Field label="Reply-to email" error={errs.replyToEmail} tip="Where guests' replies go">
               <input id="f-replyToEmail" className="input" type="email" value={f.replyToEmail} onChange={set("replyToEmail")} />
             </Field>
           </div>
@@ -602,7 +606,7 @@ export default function NewTenantPage() {
             {startInvoicing && (
               <div className="grid">
                 <Field label="Agreement starts (optional)" error={errs["billing.startDate"]}
-                       hint="Empty = today">
+                       tip="Empty = today">
                   <DateInput id="f-billing.startDate" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
                 </Field>
               </div>

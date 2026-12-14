@@ -2,26 +2,26 @@ import type { CSSProperties, ReactNode } from "react";
 
 /**
  * While a page fetches its data: the page is already in place, built from
- * the same cards, tiles and tables as the real one, with sharp glass blocks
- * where text, numbers and rows will land and a slow glass sheen over the
- * cards. When the data arrives it lands where the operator already sees the
- * boxes. Each page assembles its own skeleton from these parts, with its own
- * layout classes, so nothing jumps. Same look as Booqy Admin. Reduced
- * motion: the blocks hold still. Styles: "Skeletons" in styles.css.
+ * the same cards, tiles and tables as the real one, with blocks where text,
+ * numbers and rows will land. Loading is the printing receipt (owner plan
+ * 2026-12-14): every block prints out from the left in 14 steps, line by
+ * line from the top (60 ms apart, `--i`), and starts again every 1.6 s,
+ * like the Printing strip. When the data arrives it lands where the operator
+ * already sees the boxes. Each page assembles its own skeleton from these
+ * parts, with its own layout classes, so nothing jumps. Reduced motion: the
+ * blocks hold still. Styles: "Skeletons" in styles.css.
  */
 
 type Size = number | string;
 
 /** One sharp glass block. */
-export function SkelBlock({ w = "100%", h = 14, round, className = "", style }: {
+export function SkelBlock({ w = "100%", h = 14, round, className = "", style, line }: {
   w?: Size; h?: Size; round?: boolean; className?: string; style?: CSSProperties;
+  /** Which printed line it is, from the top (0 first): sets its delay. */
+  line?: number;
 }) {
-  return <span className={`skel-block${round ? " skel-round" : ""}${className ? ` ${className}` : ""}`} style={{ width: w, height: h, ...style }} />;
-}
-
-/** The sheen that sweeps across a card. */
-function Sheen() {
-  return <i className="skel-sheen" aria-hidden="true" />;
+  const at = line === undefined ? undefined : ({ "--i": Math.min(line, 12) } as CSSProperties);
+  return <span className={`skel-block${round ? " skel-round" : ""}${className ? ` ${className}` : ""}`} style={{ width: w, height: h, ...at, ...style }} />;
 }
 
 /** Outermost: tells screen readers the page is loading. */
@@ -33,7 +33,7 @@ const LINE_WIDTHS = ["94%", "86%", "72%", "90%", "64%", "80%"];
 
 /** Lines of text, like a paragraph. */
 export function SkelLines({ n = 3 }: { n?: number }) {
-  return <div className="skel-lines">{Array.from({ length: n }, (_, i) => <SkelBlock key={i} w={LINE_WIDTHS[i % LINE_WIDTHS.length]} />)}</div>;
+  return <div className="skel-lines">{Array.from({ length: n }, (_, i) => <SkelBlock key={i} line={i + 1} w={LINE_WIDTHS[i % LINE_WIDTHS.length]} />)}</div>;
 }
 
 /** List rows: one wide column and a few narrow ones. */
@@ -42,8 +42,8 @@ export function SkelRows({ n = 4, cols = 3 }: { n?: number; cols?: number }) {
     <div className="skel-rows">
       {Array.from({ length: n }, (_, i) => (
         <div key={i} className="skel-row">
-          <SkelBlock w="38%" />
-          {Array.from({ length: cols - 1 }, (_, j) => <SkelBlock key={j} w="14%" />)}
+          <SkelBlock w="38%" line={i + 1} />
+          {Array.from({ length: cols - 1 }, (_, j) => <SkelBlock key={j} w="14%" line={i + 1} />)}
         </div>
       ))}
     </div>
@@ -56,7 +56,7 @@ const BARS = [18, 30, 22, 46, 34, 58, 40, 70, 52, 38, 64, 48, 80, 56, 36, 44, 28
 export function SkelChart({ height = 200 }: { height?: number }) {
   return (
     <div className="skel-chart" style={{ height }}>
-      {BARS.map((h, i) => <SkelBlock key={i} className="skel-bar" h={`${h}%`} style={{ animationDelay: `${i * 40}ms` }} />)}
+      {BARS.map((h, i) => <SkelBlock key={i} className="skel-bar" h={`${h}%`} style={{ animationDelay: `${60 + i * 30}ms` }} />)}
     </div>
   );
 }
@@ -67,8 +67,7 @@ export function SkelCard({ rows = 4, cols = 3, lines, chart, children }: {
 }) {
   return (
     <section className="card skel-card" aria-hidden="true">
-      <Sheen />
-      <header className="card__head"><SkelBlock w={170} h={16} /></header>
+      <header className="card__head"><SkelBlock w={170} h={16} line={0} /></header>
       <div className="card__body">
         {children ?? (chart ? <SkelChart /> : lines ? <SkelLines n={lines} /> : <SkelRows n={rows} cols={cols} />)}
       </div>
@@ -82,9 +81,8 @@ export function SkelKpis({ n = 4, className = "" }: { n?: number; className?: st
     <section className={`kpis${className ? ` ${className}` : ""}`} aria-hidden="true">
       {Array.from({ length: n }, (_, i) => (
         <div key={i} className="kpi skel-card">
-          <Sheen />
-          <SkelBlock w="46%" h={12} />
-          <SkelBlock w="40%" h={32} style={{ borderRadius: 'var(--r-md)' }} />
+          <SkelBlock w="46%" h={12} line={0} />
+          <SkelBlock w="40%" h={32} line={1} style={{ borderRadius: 'var(--r-md)' }} />
         </div>
       ))}
     </section>
@@ -97,12 +95,11 @@ const CELL_WIDTHS = ["70%", "55%", "40%", "62%", "48%", "58%"];
 export function SkelTable({ rows = 5, cols = 4 }: { rows?: number; cols?: number }) {
   return (
     <div className="table-wrap skel-card" aria-hidden="true">
-      <Sheen />
       <table className="table">
-        <thead><tr>{Array.from({ length: cols }, (_, j) => <th key={j}><SkelBlock w="50%" h={11} /></th>)}</tr></thead>
+        <thead><tr>{Array.from({ length: cols }, (_, j) => <th key={j}><SkelBlock w="50%" h={11} line={0} /></th>)}</tr></thead>
         <tbody>
           {Array.from({ length: rows }, (_, i) => (
-            <tr key={i}>{Array.from({ length: cols }, (_, j) => <td key={j}><SkelBlock w={CELL_WIDTHS[(i + j) % CELL_WIDTHS.length]} /></td>)}</tr>
+            <tr key={i}>{Array.from({ length: cols }, (_, j) => <td key={j}><SkelBlock w={CELL_WIDTHS[(i + j) % CELL_WIDTHS.length]} line={i + 1} /></td>)}</tr>
           ))}
         </tbody>
       </table>

@@ -60,47 +60,29 @@ export function BackButton({ to, onClick, children = "Back", className = "" }: {
 }
 
 /* --- Primary CTA ----------------------------------------------------------
-   The page's one main button. On hover the label swaps for a short win phrase
-   and the paper plane loops off to the upper right and back in; on mouse-out it
-   finishes its loop and lands. Reduced motion: no flight, no slide (ds.css).
-   Screen readers hear only the label. */
-export function CtaButton({ label, win = "Kör!", className = "", onPointerEnter, onPointerLeave, ...rest }:
-  Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & { label: ReactNode; win?: string }) {
-  const [flying, setFlying] = useState(false);
-  const stopping = useRef(false);
+   The page's one main button, pressed all day, so it stays quiet (ux-motion
+   #20, owner plan 2026-12-14: no label swaps): on hover the paper plane nudges
+   2 px up and right. Reduced motion: still (ds.css). */
+export function CtaButton({ label, className = "", ...rest }:
+  Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & { label: ReactNode }) {
   return (
-    <button type="button" {...rest}
-            className={`btn btn--primary cta${flying ? " is-flying" : ""} ${className}`.trim()}
-            onPointerEnter={(e) => { if (e.pointerType === "mouse") { stopping.current = false; setFlying(true); } onPointerEnter?.(e); }}
-            onPointerLeave={(e) => { stopping.current = true; onPointerLeave?.(e); }}>
+    <button type="button" {...rest} className={`btn btn--primary cta ${className}`.trim()}>
       <span className="cta-plane" aria-hidden="true">
-        <span className="cta-plane-fly" onAnimationIteration={() => { if (stopping.current) setFlying(false); }}>
-          <Icon name="send" size={16} />
-        </span>
+        <span className="cta-plane-fly"><Icon name="send" size={16} /></span>
       </span>
-      <span className="cta-label">
-        <span className="cta-text">{label}</span>
-        <span className="cta-win" aria-hidden="true">{win}</span>
-      </span>
+      <span className="cta-label"><span className="cta-text">{label}</span></span>
     </button>
   );
 }
 
 /* --- Add CTA ------------------------------------------------------------------
    The paper plane's sibling for adding something new: on hover the "+" turns
-   and fades while a person with a plus pops in, and the label swaps to a short
-   welcome. Transform and opacity only; reduced motion: no movement. */
-export function CtaAddLink({ to, label, win, className = "" }: { to: string; label: ReactNode; win: string; className?: string }) {
+   a quarter in 200 ms. Transform only; reduced motion: no movement. */
+export function CtaAddLink({ to, label, className = "" }: { to: string; label: ReactNode; className?: string }) {
   return (
     <Link to={to} className={`btn btn--primary cta cta--add ${className}`.trim()}>
-      <span className="cta-add" aria-hidden="true">
-        <Icon name="plus" size={16} className="cta-add-plus" />
-        <Icon name="user-plus" size={16} className="cta-add-person" />
-      </span>
-      <span className="cta-label">
-        <span className="cta-text">{label}</span>
-        <span className="cta-win" aria-hidden="true">{win}</span>
-      </span>
+      <span className="cta-add" aria-hidden="true"><Icon name="plus" size={16} className="cta-add-plus" /></span>
+      <span className="cta-label"><span className="cta-text">{label}</span></span>
     </Link>
   );
 }

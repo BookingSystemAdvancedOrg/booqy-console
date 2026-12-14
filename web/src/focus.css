@@ -1,0 +1,22 @@
+/* One keyboard focus indicator (WCAG 1.4.11, owner plan 2026-12-14): a solid
+   2 px ring in the print colour, 2 px off the control. Espresso on light
+   glass and paper, cream in dark mode: at least 3:1 against every surface,
+   also over the ribbons. The old 3 px translucent tan box-shadow (about 1.6:1)
+   is gone: --focus and --field-ring are transparent, so the rules that still
+   name them draw nothing. Loaded just before noEdges.css, so it wins over the
+   per-component "outline: none".
+   Kept: the table row inset outline (styles.css, phoneTables.css), and fields
+   inside a box that lights up as a whole (the Settings search, the palette). */
+:root, :root[data-theme="dark"] {
+  --focus: transparent;
+  --field-ring: transparent;
+}
+
+:focus-visible:not(tr, .stree-search-box input, .palette-input) {
+  outline-style: solid !important;
+  outline-width: 2px !important;
+  outline-color: var(--print) !important;
+  outline-offset: 2px !important;
+}
+/* inside a row that scrolls sideways the ring sits inside the control, so the scroller does not clip it */
+.tabs :focus-visible:not(tr), .chips :focus-visible:not(tr), .table-wrap :focus-visible:not(tr) { outline-offset: -2px !important; }

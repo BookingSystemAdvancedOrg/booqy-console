@@ -46,7 +46,7 @@ describe("CommandPalette", () => {
 
 describe("CtaButton and Disclosure", () => {
   it("names the button by its label only", () => {
-    render(<CtaButton label="Rebuild" win="Kör!" />);
+    render(<CtaButton label="Rebuild" />);
     expect(screen.getByRole("button", { name: "Rebuild" })).toHaveClass("btn", "btn--primary", "cta");
   });
   it("starts closed", () => {

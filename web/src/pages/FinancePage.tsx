@@ -12,6 +12,8 @@ import { NO_TREND, toneClass, trendOf } from "../trend";
 import type { Trend, TrendTone } from "../trend";
 import type { FinanceFx, FinanceOverview, FinanceTenantRow, TenantSummary } from "../types";
 import { RefreshButton, SaveButton } from "../components/save";
+import { MenuButton } from "../components/RowActions";
+import { FilterSheet } from "../components/FilterSheet";
 import { SkelCard, SkelKpis, SkelPage, SkelTable } from "../components/Skeleton";
 import { useRowOpen } from "../components/rowLink";
 import { helpSlug } from "../features/help/helpId";
@@ -92,6 +94,64 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
   const empty = !!data && data.tenants.length === 0 && data.series.length === 0;
   const pastDue = data?.attention.pastDue.length ?? 0;
   const noFigures = !!data && !empty && data.series.length === 0;
+  const picked = choices.find((p) => p.from === periodFrom);
+  const choiceLabel = picked ? periodLabel(picked) : "";
+
+  const filters = (
+    <div className="toolbar finance-toolbar">
+      <div className="range">
+        <label className="range__field range__field--period">
+          <Select aria-label="Billing period" title="Billing period" value={periodFrom} onChange={setPeriodFrom}
+                  options={choices.map((p) => ({ value: p.from, label: `${periodLabel(p)}${p.current ? " (now)" : ""}` }))} />
+        </label>
+      </div>
+      <div className="chips" role="group" aria-label="How many periods">
+        {SPANS.map((s) => (
+          <button key={s.id} className={`chip${span === s.id ? " chip--on" : ""}`} aria-pressed={span === s.id}
+                  onClick={() => setSpan(s.id)}>{s.label}</button>
+        ))}
+      </div>
+      <label className="switch">
+        <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} />
+        <span>Include inactive customers</span>
+      </label>
+      {customer && (data?.locations?.length ?? 0) > 0 && (
+        <label className="range__field">
+          <Select value={locationId ?? ""} aria-label="Location" title="Location" onChange={(v) => setLocationId(v || null)}
+                  options={[{ value: "", label: "All locations" }, ...data!.locations!.map((l) => ({ value: l.locationId, label: l.name ?? l.locationId }))]} />
+        </label>
+      )}
+      <div className="customer-filter">
+        {customer ? (
+          <span className="chip chip--on chip--customer">
+            {customer.name}
+            <button className="chip__x" aria-label="Show all customers" onClick={() => { setCustomer(null); setLocationId(null); }}>✕</button>
+          </span>
+        ) : (
+          <>
+            <input className="input search" placeholder="Customer: name, org. number or slug…" value={needle}
+                   aria-label="Filter by customer" onChange={(e) => setNeedle(e.target.value)} />
+            {needle.trim() && (
+              <ul className="suggestions" role="listbox">
+                {suggestions.map((t) => (
+                  <li key={t.tenantId}>
+                    <button role="option" aria-selected={false} onClick={() => { setCustomer(t); setLocationId(null); setNeedle(""); }}>
+                      <strong>{t.name}</strong> <span className="muted mono small">{t.slug}</span> <Status value={t.status} />
+                    </button>
+                  </li>
+                ))}
+                {suggestions.length === 0 && (tenants.error
+                  ? <li className="suggestions__none"><ErrorNotice error={tenants.error} onRetry={() => void tenants.reload()} /></li>
+                  : tenants.loading && !tenants.data
+                    ? <li className="muted small suggestions__none" role="status">Loading customers…</li>
+                    : <li className="muted small suggestions__none">No customer matches.</li>)}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -109,21 +169,20 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
             </InfoTip>
           </p>
         </div>
-        <div className="row">
-          <button className="btn btn--ghost" disabled={!data || data.tenants.length === 0}
-                  title="One row per customer for the chosen period (revenue SEK ex VAT, cost USD)"
-                  onClick={() => data && downloadCsv(csvName("customers", data.period), customersCsv(rows))}>
-            Export customers (CSV)
-          </button>
-          <button className="btn btn--ghost" disabled={!data || data.series.length === 0}
-                  title="One row per day for the chosen period (the chart data)"
-                  onClick={() => data && downloadCsv(csvName("daily", data.period), dailyCsv(data.series))}>
-            Export daily (CSV)
-          </button>
-          <RefreshButton reload={() => (view === "Payments" && paymentsReload.current ? paymentsReload.current() : reload())} />
-          <SaveButton kind="ghost" type="button" label="Import from Stripe" busy={sync.busy} busyLabel="Reading Stripe…" done={sync.done} doneLabel="Imported"
-                      onClick={async () => { if (await sync.run(() => api.financeStripeSync())) void reload(); }} />
-          <CtaButton label="Rebuild" win="Kör!" onClick={() => setRebuild(true)} />
+        {/* One visible action (owner plan 2026-12-14): Rebuild; Refresh is the round icon, the rest under More. */}
+        <div className="row page-head__actions">
+          <span className="refresh-icon"><RefreshButton reload={() => (view === "Payments" && paymentsReload.current ? paymentsReload.current() : reload())} /></span>
+          <MenuButton label="More" busy={sync.busy} status={sync.busy ? "Reading Stripe…" : sync.done ? "Imported" : undefined} items={[
+            { key: "customers", label: "Export customers (CSV)", disabled: !data || data.tenants.length === 0,
+              title: "One row per customer for the chosen period (revenue SEK ex VAT, cost USD)",
+              onSelect: () => { if (data) downloadCsv(csvName("customers", data.period), customersCsv(rows)); } },
+            { key: "daily", label: "Export daily (CSV)", disabled: !data || data.series.length === 0,
+              title: "One row per day for the chosen period (the chart data)",
+              onSelect: () => { if (data) downloadCsv(csvName("daily", data.period), dailyCsv(data.series)); } },
+            { key: "stripe", label: "Import from Stripe", disabled: sync.busy,
+              onSelect: async () => { if (await sync.run(() => api.financeStripeSync())) void reload(); } },
+          ]} />
+          <CtaButton label="Rebuild" onClick={() => setRebuild(true)} />
         </div>
       </div>
 
@@ -135,59 +194,11 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
 
       {view === "Payments" && <PaymentsView reloadRef={paymentsReload} />}
       {view === "Overview" && <>
-      <div className="toolbar finance-toolbar">
-        <div className="range">
-          <label className="range__field range__field--period">
-            <Select aria-label="Billing period" title="Billing period" value={periodFrom} onChange={setPeriodFrom}
-                    options={choices.map((p) => ({ value: p.from, label: `${periodLabel(p)}${p.current ? " (now)" : ""}` }))} />
-          </label>
-        </div>
-        <div className="chips" role="group" aria-label="How many periods">
-          {SPANS.map((s) => (
-            <button key={s.id} className={`chip${span === s.id ? " chip--on" : ""}`} aria-pressed={span === s.id}
-                    onClick={() => setSpan(s.id)}>{s.label}</button>
-          ))}
-        </div>
-        <label className="switch">
-          <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} />
-          <span>Include inactive customers</span>
-        </label>
-        {customer && (data?.locations?.length ?? 0) > 0 && (
-          <label className="range__field">
-            <Select value={locationId ?? ""} aria-label="Location" title="Location" onChange={(v) => setLocationId(v || null)}
-                    options={[{ value: "", label: "All locations" }, ...data!.locations!.map((l) => ({ value: l.locationId, label: l.name ?? l.locationId }))]} />
-          </label>
-        )}
-        <div className="customer-filter">
-          {customer ? (
-            <span className="chip chip--on chip--customer">
-              {customer.name}
-              <button className="chip__x" aria-label="Show all customers" onClick={() => { setCustomer(null); setLocationId(null); }}>✕</button>
-            </span>
-          ) : (
-            <>
-              <input className="input search" placeholder="Customer: name, org. number or slug…" value={needle}
-                     aria-label="Filter by customer" onChange={(e) => setNeedle(e.target.value)} />
-              {needle.trim() && (
-                <ul className="suggestions" role="listbox">
-                  {suggestions.map((t) => (
-                    <li key={t.tenantId}>
-                      <button role="option" aria-selected={false} onClick={() => { setCustomer(t); setLocationId(null); setNeedle(""); }}>
-                        <strong>{t.name}</strong> <span className="muted mono small">{t.slug}</span> <Status value={t.status} />
-                      </button>
-                    </li>
-                  ))}
-                  {suggestions.length === 0 && (tenants.error
-                    ? <li className="suggestions__none"><ErrorNotice error={tenants.error} onRetry={() => void tenants.reload()} /></li>
-                    : tenants.loading && !tenants.data
-                      ? <li className="muted small suggestions__none" role="status">Loading customers…</li>
-                      : <li className="muted small suggestions__none">No customer matches.</li>)}
-                </ul>
-              )}
-            </>
-          )}
-        </div>
-      </div>
+      {/* Phones and small tablets: one Filters chip with the active range, the filters in a sheet. */}
+      <FilterSheet summary={`${SPANS.find((x) => x.id === span)?.label ?? ""}, ${choiceLabel}${includeInactive ? ", inactive" : ""}${customer ? `, ${customer.name}` : ""}`}>
+        {filters}
+      </FilterSheet>
+      {filters}
 
       <ErrorNotice error={error ?? sync.error} onRetry={error ? () => void reload() : undefined} />
       {data?.period.locationId && (
@@ -230,7 +241,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
           {/* 1. What the founder checks first (owner 2026-11-18): MRR, what AWS costs, the gross margin
               (MRR minus AWS cost) and paying customers, for the period picked. */}
           <section className="kpis kpis--lead" aria-label="MRR, AWS cost and gross margin">
-            <Kpi label="MRR" value={<CountUp value={k.mrrSek} format={fmtSek} />} trend={trends.mrr} />
+            <Kpi lead label="MRR" value={<CountUp value={k.mrrSek} format={fmtSek} />} trend={trends.mrr} />
             <Kpi label={wholeBill ? "AWS bill" : "AWS cost"} trend={trends.cost}
                  value={costMissing ? <span className="kpi__pending">Not loaded yet</span> : <CountUp value={k.costUsd} format={(n) => fmtUsd(n)} />}
                  info={costMissing
@@ -253,16 +264,16 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
                     empty={costMissing ? "AWS cost not loaded yet" : recurring > 0 ? "No USD/SEK rate yet" : "No MRR yet"}
                     segments={[
                       { key: "margin", label: "Profit", value: Math.max(0, k.marginSek ?? 0), tone: "ink", display: fmtSek(k.marginSek) },
-                      { key: "cost", label: "AWS cost", value: costAtRate ?? 0, tone: "red", display: fmtUsd(k.costUsd) },
+                      { key: "cost", label: "AWS cost", value: costAtRate ?? 0, tone: "wine", display: fmtUsd(k.costUsd) },
                     ]} />
-              <Ring title="What the AWS cost is for" total={k.costUsd ?? 0} centerLabel="requests" empty={costMissing ? "Not loaded yet" : "No cost yet"} format={(n) => fmtUsd(n)}
+              <Ring delay={80} title="What the AWS cost is for" total={k.costUsd ?? 0} centerLabel="requests" empty={costMissing ? "Not loaded yet" : "No cost yet"} format={(n) => fmtUsd(n)}
                     segments={[
                       { key: "requests", label: "Requests", value: split.requests, tone: "ink" },
-                      { key: "baseline", label: "Baseline", value: split.baseline, tone: "steel" },
-                      { key: "email", label: "Emails", value: split.email, tone: "warn" },
-                      { key: "sms", label: "SMS", value: split.sms, tone: "red" },
+                      { key: "baseline", label: "Baseline", value: split.baseline, tone: "wine" },
+                      { key: "email", label: "Emails", value: split.email, tone: "tan" },
+                      { key: "sms", label: "SMS", value: split.sms, tone: "sand" },
                     ]} />
-              <Ring title="How much is collected" total={k.collectedSek + k.outstandingSek} centerLabel="collected" empty="Nothing invoiced"
+              <Ring delay={160} title="How much is collected" total={k.collectedSek + k.outstandingSek} centerLabel="collected" empty="Nothing invoiced"
                     segments={[
                       { key: "collected", label: "Collected", value: k.collectedSek, tone: "ok" },
                       { key: "outstanding", label: "Outstanding", value: k.outstandingSek, tone: "warn" },
@@ -403,15 +414,17 @@ function MarginNote({ fx, recurring, months }: { fx: FinanceFx | null; recurring
 
 /** A key figure: only its label and number. With a `trend` the figure turns
  * green or red by how it is doing (src/trend.ts) and the change is a chip by the label. */
-function Kpi({ label, value, tone, trend, info, sub }: {
+function Kpi({ label, value, tone, trend, info, sub, lead = false }: {
   label: string; value: ReactNode; tone?: "warn" | "bad"; trend?: Trend; info?: ReactNode;
+  /** The page's lead figure: the only one whose number takes the trend's colour and pops (owner plan 2026-12-14). */
+  lead?: boolean;
   /** A second number under the value (the margin's percent). */
   sub?: string;
 }) {
   const shade: TrendTone = trend?.tone ?? "neutral";
-  const ref = useTrendPop<HTMLElement>(shade);
+  const ref = useTrendPop<HTMLElement>(lead ? shade : "neutral");
   return (
-    <div className={`kpi${tone ? ` kpi--${tone}` : ""}`} data-help={`kpi:${helpSlug(label)}`}>
+    <div className={`kpi${lead ? " kpi--lead" : ""}${tone ? ` kpi--${tone}` : ""}`} data-help={`kpi:${helpSlug(label)}`}>
       <span className="kpi__head"><span className="kpi__label">{label}{info && <> <InfoTip label={`About ${label}`}>{info}</InfoTip></>}</span>{trend && <Delta trend={trend} />}</span>
       <strong ref={ref} className={`kpi__value${toneClass(tone === "bad" ? "bad" : shade)}`}>
         {value}{sub && <small className="kpi__pct">{sub}</small>}

@@ -92,6 +92,18 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 80, text: "AWS costs, exact invoices" },
   { n: 81, text: "Google Drive, prod only" },
   { n: 82, text: "AWS invoice PDFs in Drive" },
+  { n: 83, text: "Calmer wallpaper" },
+  { n: 84, text: "Finance and Website menus" },
+  { n: 85, text: "Finance filters on phones" },
+  { n: 86, text: "Customer tabs scroll" },
+  { n: 87, text: "Opening a customer" },
+  { n: 88, text: "Calmer labels and figures" },
+  { n: 89, text: "Tablet account menu" },
+  { n: 90, text: "New customer ticket" },
+  { n: 91, text: "Field help in (i)" },
+  { n: 92, text: "Operators on phones" },
+  { n: 93, text: "Printer alerts on tablets" },
+  { n: 94, text: "Website period on phones" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;

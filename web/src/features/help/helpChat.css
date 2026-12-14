@@ -348,7 +348,7 @@
 .help-spotlight {
   position: relative;
   z-index: 5;
-  box-shadow: 0 0 0 3px transparent, 0 0 22px 6px var(--focus) !important;
+  box-shadow: 0 0 0 3px transparent, 0 0 22px 6px var(--tan, #a88462) !important;
   animation: help-spot-pulse 1.3s var(--ease-out) 2;
   transition: box-shadow 420ms var(--ease-out);
 }

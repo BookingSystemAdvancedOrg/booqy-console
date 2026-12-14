@@ -1,14 +1,17 @@
-/** A ring (donut) that shares a total between a few segments, drawn on a
- * spring so the arcs grow in, with the hero share in the middle and a
+/** A ring (donut) that shares a total between a few segments, drawn in
+ * over 600 ms ease-out (`delay` staggers rings, 80 ms apart), with the hero share in the middle and a
  * legend that states every share, so colour is never the only signal.
  * Hover, tap or arrow keys show one segment's share and amount (ChartTip). */
 import { useId } from "react";
 import { fmtPct, fmtSek } from "../finance";
 import { ChartTip } from "./ChartTip";
 import { useChartTip } from "./chartTipState";
-import { useSpring } from "./motion";
+import { useDrawIn } from "./motion";
 
-export type RingTone = "ink" | "red" | "warn" | "ok" | "steel";
+/** Few hues (owner plan 2026-12-14): the lead share in print, the second in
+ * wine, the rest steps of the tan ramp (tan, sand); green only for collected
+ * and the warn colour only for outstanding. */
+export type RingTone = "ink" | "wine" | "tan" | "sand" | "red" | "warn" | "ok" | "steel";
 /** `display` shows the amount in its own currency when the segments' values are only comparable
  * after conversion (profit in SEK next to AWS cost in USD). */
 export interface RingSegment { key: string; label: string; value: number; tone: RingTone; display?: string }
@@ -17,7 +20,7 @@ const SIZE = 150;
 const R = 58;
 const C = 2 * Math.PI * R;
 
-export function Ring({ title, segments, total, centerLabel, empty, format = fmtSek, valueLabel = "Amount" }: {
+export function Ring({ title, segments, total, centerLabel, empty, format = fmtSek, valueLabel = "Amount", delay = 0 }: {
   title: string;
   segments: RingSegment[];
   /** The whole the shares are of; segments beyond it are clipped. */
@@ -28,10 +31,12 @@ export function Ring({ title, segments, total, centerLabel, empty, format = fmtS
   format?: (n: number) => string;
   /** What the value is, in the tooltip. */
   valueLabel?: string;
+  /** Wait before drawing in (ms), so rings side by side draw one after another. */
+  delay?: number;
 }) {
   const id = useId();
   const tip = useChartTip(total > 0 ? segments.length : 0);
-  const progress = useSpring(1, { precision: 0.002, stiffness: 120, damping: 22 });
+  const progress = useDrawIn(600, delay);
   const shares = segments.map((s) => ({ ...s, share: total > 0 ? Math.max(0, Math.min(1, Math.max(0, s.value) / total)) : 0 }));
   const hero = shares[0];
   let offset = 0;

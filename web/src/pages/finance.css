@@ -9,3 +9,10 @@
 @media (min-width: 641px) {
   .finance-table td.cell-title { min-width: 11rem; }
 }
+
+/* 760 px and below: the toolbar lives in the Filters sheet (FilterSheet.tsx),
+   so MRR and AWS cost are in the first screen; the range chips never wrap. */
+@media (max-width: 760px) {
+  .page > .finance-toolbar { display: none; }
+  .finance-toolbar .chips { display: grid; grid-template-columns: repeat(3, 1fr); flex-wrap: nowrap; }
+}

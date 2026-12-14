@@ -140,6 +140,35 @@ export function useSpring(target: number, { stiffness = 170, damping = 26, from 
   return value;
 }
 
+/** The console's enter curve, cubic-bezier(0.16, 1, 0.3, 1), close enough
+ * for drawing by frame (an ease-out quart): fast off, settles softly. */
+export function easeOut(t: number): number {
+  const u = Math.min(1, Math.max(0, t));
+  return 1 - (1 - u) ** 4;
+}
+
+/** 0 to 1 once, over `ms` after `delay` ms, on the ease-out (ux-motion #5):
+ * for things that draw in (the Finance rings, staggered 80 ms). With "reduce
+ * motion" it is 1 at once. */
+export function useDrawIn(ms = 600, delay = 0): number {
+  const still = prefersReducedMotion() || typeof requestAnimationFrame !== "function";
+  const [p, setP] = useState(still ? 1 : 0);
+  useEffect(() => {
+    if (still) return;
+    let raf = 0;
+    const start = performance.now() + delay;
+    const frame = (now: number) => {
+      const u = (now - start) / ms;
+      if (u >= 1) { setP(1); return; }
+      setP(u <= 0 ? 0 : easeOut(u));
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [ms, delay, still]);
+  return p;
+}
+
 const COUNT_MS = 1100;
 
 /** Rushes off and slows exponentially towards the end (the same curve as admin's count-up). */
@@ -154,6 +183,21 @@ export function easeOutExpo(t: number): number {
 function growth(u: number): string {
   const t = Math.min(1, Math.max(0, u));
   return ((1 - Math.cos(Math.PI * t)) / 2).toFixed(3);
+}
+
+/** The "till tick" (owner plan 2026-12-14): a figure's tile flashes once,
+ * faintly, when its value changes after it first counted up, so the eye finds
+ * what moved. Opacity on a layer (styles.css .kpi.till-tick::after); never
+ * with "reduce motion". */
+export const TILL_TICK_MS = 600;
+export function tillTick(el: Element) {
+  if (prefersReducedMotion()) return;
+  const tile = el.closest(".kpi");
+  if (!tile) return;
+  tile.classList.remove("till-tick");
+  void (tile as HTMLElement).offsetWidth;   // restart when it ticks again
+  tile.classList.add("till-tick");
+  window.setTimeout(() => tile.classList.remove("till-tick"), TILL_TICK_MS + 50);
 }
 
 /** A figure that counts up to its value, exponentially slowing as it gets
@@ -174,6 +218,8 @@ export function CountUp({ value, format }: { value: number | null | undefined; f
     const el = ref.current;
     if (!el) return;
     const from = shown.current ?? 0;
+    // A live change after the first count (another operator saved, a refetch): the tile ticks like a till.
+    if (grown.current && target !== null && shown.current !== null && shown.current !== target) tillTick(el);
     if (target === null || from === target || prefersReducedMotion() || typeof requestAnimationFrame !== "function") {
       el.textContent = text;
       shown.current = target;
@@ -252,18 +298,23 @@ function TrendArrow({ direction }: { direction: "up" | "down" }) {
 }
 
 /** The change against the comparison, as a small chip: an arrow and "+12 %",
- * no words (a tile shows only its label and number): "unchanged" reads
- * "0 %" and "new" (from zero) is the arrow alone; for screen readers the
- * whole sentence. Green or red by the trend's tone, the normal print when it
- * is noise. Nothing to compare with: no chip. */
+ * no words (a tile shows only its label and number); "new" (from zero) is the
+ * arrow alone; for screen readers the whole sentence. Green or red by the
+ * trend's tone, the normal print when it is noise. Unchanged: no chip (a
+ * "0 %" says nothing, owner plan 2026-12-14), "Unchanged vs previous period"
+ * only for screen readers. Nothing to compare with: nothing.
+ * The chip is the secondary action (ux-motion #7): it fades in with a 2 px
+ * rise once the figure's count-up has settled (calm.css .delta-tip). */
 export function Delta({ trend }: { trend: Trend }) {
   if (!trend.text) return null;
+  // A tap, hover or focus says what it compares with ("Up 12 % vs previous period"): the title alone never shows on touch.
+  const said = trend.spoken.charAt(0).toUpperCase() + trend.spoken.slice(1);
+  // Unchanged: nothing to look at (the tile's own (i) sits there already); a screen reader still hears it.
+  if (trend.direction === "flat") return <span className="sr-only">{said}</span>;
   const fresh = trend.text === "new";
-  const text = trend.direction === "flat" ? "0\u00a0%" : fresh ? "" : trend.text;
+  const text = fresh ? "" : trend.text;
   const arrow = trend.direction === "down" ? "down" : trend.direction === "up" && (!fresh || trend.tone !== "neutral") ? "up" : null;
   if (!text && !arrow) return null;
-  // A tap, hover or focus says what it compares with ("Unchanged vs previous period"): the title alone never shows on touch.
-  const said = trend.spoken.charAt(0).toUpperCase() + trend.spoken.slice(1);
   return (
     <InfoTip label={said} className="delta-tip" trigger={
       <span className={`delta delta--${trend.tone}`}>

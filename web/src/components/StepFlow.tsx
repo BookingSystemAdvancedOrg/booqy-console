@@ -1,13 +1,15 @@
 /** A long form as steps on one page (New customer): a sticky progress bar,
  * step cards that fold into a summary when done, and small rewards on the
  * way (the tick draws itself and pops with a chime; one peak at the end:
- * the bar shines once, confetti and the fanfare, components/Celebrate.ts). With "reduce motion" nothing moves: states
+ * the new customer's ticket prints, PrintedTicket, with the fanfare,
+ * components/Celebrate.ts). With "reduce motion" nothing moves: states
  * change at once, the chime stays (as the click does). */
-import { CSSProperties, KeyboardEvent, ReactNode, useId, useLayoutEffect } from "react";
+import { CSSProperties, KeyboardEvent, ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { celebrate, claimOnce } from "./Celebrate";
 import { CountUp, prefersReducedMotion } from "./motion";
 import "./stepFlow.css";
 
-/** The brand palette for sparks and confetti: wine, ink red, tan, walnut, sand, snow. */
+/** The brand palette for sparks: wine, ink red, tan, walnut, sand, snow. */
 export const SPARK_COLOURS = ["#350001", "#9e1d26", "#a88462", "#6b4a2e", "#d5c4ae", "#f6f1ea"];
 
 export { InfoTip } from "./InfoTip";
@@ -45,21 +47,20 @@ function useTopbarOffset() {
   }, []);
 }
 
-/** The bar: fill, the percentage counting up, and the current step's name (owner: no "Step 3 of 6", it reads as too much work). `won` runs the shimmer;
- * `still` shows it as it is, without counting or glowing (back on the form after a failed setup). */
+/** The bar: receipt tape with a perforation per step, the fill, the
+ * percentage counting up, and the current step's name (owner: no "Step 3 of
+ * 6", it reads as too much work). `won` gives it one small pop; `still` shows
+ * it as it is, without counting (back on the form after a failed setup). */
 export function StepProgress({ pct, done, total, current, won = false, still = false }: {
   pct: number; done: number; total: number; current: string; won?: boolean; still?: boolean;
 }) {
   useTopbarOffset();
   return (
-    <div className={`flow-progress${won ? " flow-progress--won" : ""}`} data-done={done}>
+    <div className={`flow-progress${won ? " flow-progress--won" : ""}`} data-done={done} style={{ "--steps": total } as CSSProperties}>
       <div className="flow-progress__track" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100}
            aria-valuenow={Math.round(pct)} aria-valuetext={`${Math.round(pct)} %`}>
         {/* full width, slid in from the left, so the rounded end keeps its shape */}
         <div className="flow-progress__fill" style={{ transform: `translateX(${pct - 100}%)` }} />
-        {done > 0 && !still && <span key={done} className="flow-progress__glow" aria-hidden="true"
-                                    style={{ "--glow-x": `${pct}%` } as CSSProperties} />}
-        {won && <span className="flow-progress__shine" aria-hidden="true" />}
       </div>
       <span className="flow-progress__pct">
         {still ? `${Math.round(pct)} %` : <CountUp value={Math.round(pct)} format={(n) => `${Math.round(n)} %`} />}
@@ -184,56 +185,40 @@ export function burst(origin: Element | null, count = 14): HTMLElement | null {
   return layer;
 }
 
-/** The big one: a shower of brand-coloured confetti over the page (canvas, `life` ms). */
-export function confetti(pieces = 150, life = 2300): HTMLCanvasElement | null {
-  if (prefersReducedMotion() || typeof document === "undefined" || typeof requestAnimationFrame !== "function") return null;
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext?.("2d");
-  if (!ctx) return null;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  canvas.className = "confetti-layer";
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
-  canvas.setAttribute("aria-hidden", "true");
-  document.body.appendChild(canvas);
-  ctx.scale(dpr, dpr);
-  const parts = Array.from({ length: pieces }, (_, i) => {
-    const side = i % 2 === 0 ? -1 : 1;
-    const angle = (-Math.PI / 2) + side * (0.25 + Math.random() * 0.55);
-    const speed = 9 + Math.random() * 9;
-    return {
-      x: side < 0 ? w * 0.12 : w * 0.88, y: h * 0.9,
-      vx: Math.cos(angle) * speed * (w / 1280 + 0.5), vy: Math.sin(angle) * speed * (h / 900 + 0.4),
-      r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.35,
-      size: 6 + Math.random() * 6, colour: SPARK_COLOURS[i % SPARK_COLOURS.length], round: i % 5 === 0,
-    };
-  });
-  const start = performance.now();
-  const frame = (now: number) => {
-    const t = now - start;
-    ctx.clearRect(0, 0, w, h);
-    const fade = Math.min(600, life / 3);
-    ctx.globalAlpha = t > life - fade ? Math.max(0, (life - t) / fade) : 1;
-    for (const p of parts) {
-      p.vy += 0.32;
-      p.vx *= 0.985;
-      p.vy *= 0.985;
-      p.x += p.vx;
-      p.y += p.vy;
-      p.r += p.vr;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.r);
-      ctx.fillStyle = p.colour;
-      if (p.round) { ctx.beginPath(); ctx.arc(0, 0, p.size / 2.4, 0, Math.PI * 2); ctx.fill(); }
-      else ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2 * (0.4 + Math.abs(Math.cos(p.r))));
-      ctx.restore();
-    }
-    if (t < life) requestAnimationFrame(frame);
-    else canvas.remove();
-  };
-  requestAnimationFrame(frame);
-  return canvas;
+/** Feed time of the ticket out of its slot; the fanfare plays as it settles. */
+export const TICKET_FEED_MS = 600;
+const FEED = "printed-ticket--feed";
+
+/**
+ * New customer's peak (owner plan 2026-12-14, ux-motion #19): the customer's
+ * ticket feeds down out of a printer slot at the top of the result card, in
+ * 600 ms ease-out, its mono lines stepping in 40 ms apart, a 2 px settle, then
+ * the fanfare (Celebrate "finish"). Once per id per session; after that, and
+ * with "reduce motion", it is simply there (the fanfare still plays once).
+ * The feed class is set before the first paint and kept, so StrictMode's
+ * second effect run (which can no longer claim the id) does not undo it.
+ */
+export function PrintedTicket({ id, title, lines }: { id: string; title: string; lines: [string, ReactNode][] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (!prefersReducedMotion() && claimOnce(`ticket:${id}`)) el.classList.add(FEED);
+    // the fanfare claims its own id, so a second run never plays it twice
+    const t = window.setTimeout(() => celebrate(el, "finish", `created:${id}`), el.classList.contains(FEED) ? TICKET_FEED_MS : 0);
+    return () => window.clearTimeout(t);
+  }, [id]);
+  const shown = lines.filter(([, v]) => v !== "" && v !== null && v !== undefined);
+  return (
+    <div className="ticket-slot">
+      <div ref={ref} className="printed-ticket" role="group" aria-label={`Ticket for ${title}`}>
+        <p className="printed-ticket__title">{title}</p>
+        <dl className="printed-ticket__lines">
+          {shown.map(([k, v], i) => (
+            <div key={k} className="printed-ticket__line" style={{ "--i": i } as CSSProperties}><dt>{k}</dt><dd>{v}</dd></div>
+          ))}
+        </dl>
+      </div>
+    </div>
+  );
 }

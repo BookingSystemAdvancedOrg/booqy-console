@@ -44,3 +44,21 @@
   .table.table.users-table > tbody > tr > td:is(.cell-keep, .users-table__since) { grid-column: span 3; }
   .table.table.users-table > tbody > tr > td.users-table__since { white-space: nowrap !important; }
 }
+
+/* Operators on phones (owner plan 2026-12-14): avatar and name, one quiet
+   "You, Owner" line, the status as a dot with its word, and the actions as a
+   44 px button top right on the name row instead of a row of their own. */
+.operator-meta { display: none; }
+@media (max-width: 640px) {
+  .operators-table > tbody > tr { position: relative; }
+  .operators-table .operator-name .tag { display: none; }
+  .operators-table .operator-meta { display: block; margin: 2px 0 0 40px; font: 500 13px/1.3 var(--sans); color: var(--print-2); }
+  .operators-table td.cell-title { padding-right: 52px; }
+  .operators-table td.fold-actions { position: absolute; top: 8px; right: 8px; padding: 0; }
+  .operators-table td.fold-actions .row-menu__toggle { width: 44px; height: 44px; min-height: 44px; padding: 0; }
+  .operators-table td.cell-badge .status {
+    display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none;
+    font: 500 13px/1.3 var(--sans); letter-spacing: 0; text-transform: none; transform: none;
+  }
+  .operators-table td.cell-badge .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+}

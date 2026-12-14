@@ -13,6 +13,8 @@ export function Field(props: {
   label: ReactNode;
   error?: string;
   hint?: string;
+  /** An explanation: an (i) beside the label instead of a line under the field (minimal copy). */
+  tip?: string;
   required?: boolean;
   children: ReactNode;
   wide?: boolean;
@@ -22,25 +24,56 @@ export function Field(props: {
   note?: ReactNode;
 }) {
   const msgId = useId();
+  const autoId = useId();
+  // The (i) button sits inside the label, so a label without "for" would name the button:
+  // with a tip, point the label at the control explicitly (its own id, or one made here).
+  const controlId = props.tip && isValidElement<Record<string, unknown>>(props.children)
+    ? ((props.children.props.id as string | undefined) ?? autoId) : undefined;
   // One control inside: point it at the error (or hint) so screen readers read it with the field.
-  const described = props.error || props.hint ? msgId : undefined;
+  const described = props.error || props.hint || props.tip ? msgId : undefined;
   const control = isValidElement<Record<string, unknown>>(props.children)
     ? cloneElement(props.children, {
         "aria-invalid": props.error ? true : props.children.props["aria-invalid"],
         "aria-describedby": [props.children.props["aria-describedby"], described].filter(Boolean).join(" ") || undefined,
+        ...(controlId ? { id: controlId } : {}),
       })
     : props.children;
-  return (
-    <label className={`field${props.wide ? " field--wide" : ""}${props.error ? " field--error" : ""}${props.changed ? " field--changed" : ""}`}>
-      <span className="field__label">
-        {props.label}
-        {props.required && <span className="field__req" aria-hidden> *</span>}
-        {props.changed && <span className="sr-only"> (changed)</span>}
-      </span>
-      {control}
+  const cls = `field${props.wide ? " field--wide" : ""}${props.error ? " field--error" : ""}${props.changed ? " field--changed" : ""}`;
+  const name = (
+    <>
+      {props.label}
+      {props.required && <span className="field__req" aria-hidden> *</span>}
+      {props.changed && <span className="sr-only"> (changed)</span>}
+    </>
+  );
+  const after = (
+    <>
       {props.error ? <span id={msgId} className="field__msg">{props.error}</span>
-        : props.hint && <span id={msgId} className="field__hint">{props.hint}</span>}
+        : props.hint ? <span id={msgId} className="field__hint">{props.hint}</span>
+        : props.tip && <span id={msgId} className="sr-only">{props.tip}</span>}
       {props.note}
+    </>
+  );
+  // With a tip the (i) button must stay out of the label: a label names its first control
+  // (and folds the button's name into its own), so the label holds only the name and points
+  // at the control with "for".
+  if (props.tip) {
+    return (
+      <div className={cls}>
+        <span className="field__label">
+          <label htmlFor={controlId}>{name}</label>
+          <InfoTip label={`About ${typeof props.label === "string" ? props.label : "this field"}`}>{props.tip}</InfoTip>
+        </span>
+        {control}
+        {after}
+      </div>
+    );
+  }
+  return (
+    <label className={cls}>
+      <span className="field__label">{name}</span>
+      {control}
+      {after}
     </label>
   );
 }

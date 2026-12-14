@@ -140,13 +140,17 @@ describe("FinancePage", () => {
   });
 
   it("shows the key figures, the charts and the customers", async () => {
+    // the period before earned less: revenue gets a chip; the unchanged figures get none, only the (i)
+    const was = overview();
+    mocks.financeOverview.mockResolvedValueOnce(overview()).mockResolvedValueOnce({ ...was, kpis: { ...was.kpis, revenueSek: 2000 } });
     renderPage();
     expect((await screen.findAllByText("2 980 kr")).length).toBeGreaterThan(0);   // MRR
     expect(screen.getAllByText("2 880 kr").length).toBeGreaterThan(0);             // revenue (tile and hero facts)
     expect(screen.getByText(/AWS cost 3,5 % of MRR/)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Where the MRR goes: Profit 96,5\s%, AWS cost 3,5\s%/ })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /How much is collected: Collected 33,2\s%/ })).toBeInTheDocument();
-    expect(document.querySelectorAll(".kpi .delta").length).toBeGreaterThan(0);   // trends are chips
+    expect(document.querySelectorAll(".kpi .delta").length).toBe(1);              // trends are chips, only where something moved
+    expect(screen.getAllByText("Unchanged vs previous period")[0]).toHaveClass("sr-only");
     expect(document.querySelector(".delta__label")).toBeNull();                   // with no words
     expect(screen.queryByText("412 parts")).not.toBeInTheDocument();              // the SMS tile: cost only
     expect(screen.queryByText(/SMS revenue|parts charged/)).not.toBeInTheDocument();

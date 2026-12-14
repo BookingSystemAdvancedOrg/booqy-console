@@ -9,7 +9,7 @@ import type { PaymentRow, TenantSummary } from "../types";
 import { RefreshButton } from "../components/save";
 import { SkelPage, SkelTable } from "../components/Skeleton";
 import { CtaAddLink } from "../components/ds";
-import { useRowOpen } from "../components/rowLink";
+import { useMorphLink, useRowOpen } from "../components/rowLink";
 import { FreeBadge } from "../components/FreeFields";
 import { FREE_PLAN_ID } from "../free";
 import { planName } from "../components/planName";
@@ -20,6 +20,8 @@ const FILTERS = ["all", "active", "provisioning", "provisioning_failed", "suspen
 type Filter = (typeof FILTERS)[number];
 
 const digits = (s: string) => s.replace(/\D/g, "");
+/** The customer page's title, the other end of the name's morph. */
+const TITLE = "[data-vt-title]";
 
 /** Does a customer match the search? Name, slug, owner email, domain, and the
  * org. number with or without its dash (559123-4567 or 5591234567). */
@@ -35,6 +37,7 @@ export function matchesSearch(t: TenantSummary, q: string): boolean {
 export default function TenantsPage() {
   const { data, error, loading, reload } = useLoad(() => api.tenants());
   const openRow = useRowOpen();
+  const morph = useMorphLink();
   const [q, setQ] = useState("");
   // Active first: offboarded and other inactive customers are one click away.
   const [filter, setFilter] = useState<Filter>("active");
@@ -81,7 +84,7 @@ export default function TenantsPage() {
         <div className="row page-head__actions">
           {/* phones: Refresh is a round icon button beside New customer (styles.css) */}
           <span className="refresh-compact"><RefreshButton reload={reload} /></span>
-          <CtaAddLink to="/tenants/new" label="New customer" win="Welcome aboard" />
+          <CtaAddLink to="/tenants/new" label="New customer" />
         </div>
       </div>
 
@@ -112,28 +115,31 @@ export default function TenantsPage() {
           <table className="table table--slim customers-table">
             <thead>
               <tr>
-                <th>Customer</th><th>Status</th><th data-help="customers:setup">Setup</th><th>Plan</th><th>Invoices</th><th>Locations</th><th data-help="customers:printers">Printers</th><th data-help="customers:payments">Payments</th><th>Site</th><th>Created</th>
+                <th>Customer</th><th>Status</th><th data-help="customers:setup">Setup</th><th>Plan</th><th>Invoices</th><th>Locations</th><th data-help="customers:printers">Printers</th><th data-help="customers:payments">Payments</th><th data-col="site">Site</th><th data-col="created">Created</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((t) => (
-                <tr key={t.tenantId} className="row-link" onClick={(e) => openRow(e, `/tenants/${t.tenantId}`)}>
+                <tr key={t.tenantId} className="row-link" onClick={(e) => openRow(e, `/tenants/${t.tenantId}`, { to: TITLE, state: { name: t.name } })}>
                   <td className="cell-title">
-                    <Link to={`/tenants/${t.tenantId}`} className="strong row-link__name">{t.name}</Link>
+                    {/* the name morphs into the customer page's title (viewTransition.ts) */}
+                    <Link to={`/tenants/${t.tenantId}`} state={{ name: t.name }} className="strong row-link__name" data-vt-for={t.tenantId}
+                          onClick={(e) => morph(e, `/tenants/${t.tenantId}`, { to: TITLE, state: { name: t.name } })}>{t.name}</Link>
                     {t.devKind && <> <DevKindBadge kind={t.devKind} /></>}
                     <div className="muted small one-line one-line--cap" title={t.ownerEmail ?? t.slug}>{t.ownerEmail ?? t.slug}</div>
                   </td>
-                  <td className="cell-badge"><Status value={t.status} /></td>
-                  <td className="cell-fact" data-label="Setup"><SetupCell setup={t.setup} tenantId={t.tenantId} /></td>
+                  {/* phones: no pill that only repeats the filter (every row "Active" under Active) */}
+                  <td className={`cell-badge${filter === t.status ? " cell-badge--same" : ""}`}><Status value={t.status} /></td>
+                  <td className="cell-fact num-tab" data-label="Setup"><SetupCell setup={t.setup} tenantId={t.tenantId} /></td>
                   <td className="cell-fact" data-label="Plan">{t.planId === FREE_PLAN_ID ? <FreeBadge until={t.freeUntil ?? null} /> : planName(t.planId, plans.data)}</td>
                   <td className="cell-fact" data-label="Invoices"><InvoiceCell tenantId={t.tenantId} state={invoiceState(t.tenantId)} /></td>
-                  <td className="cell-fact" data-label="Locations">{t.locationCount} / {t.maxLocations ?? "-"}</td>
+                  <td className="cell-fact num-tab" data-label="Locations">{t.locationCount} / {t.maxLocations ?? "-"}</td>
                   <td className={`cell-fact${printerAlert(printerState(t.tenantId)) ? " cell-printers--alert" : ""}`} data-label="Printers">
                     <PrinterCell summary={printerState(t.tenantId)} />
                   </td>
                   <td className="phone-hide" data-label="Payments">{t.chargesEnabled ? <span className="ok">Ready</span> : <span className="muted">Not ready</span>}</td>
-                  <td className="small phone-hide" data-label="Site">{t.primaryDomain ?? <span className="muted">-</span>}</td>
-                  <td className="small phone-hide" data-label="Created">{fmtDate(t.createdAt)}</td>
+                  <td className="small phone-hide" data-col="site" data-label="Site">{t.primaryDomain ?? <span className="muted">-</span>}</td>
+                  <td className="small phone-hide" data-col="created" data-label="Created">{fmtDate(t.createdAt)}</td>
                 </tr>
               ))}
               {rows.length === 0 && (

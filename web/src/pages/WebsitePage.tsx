@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { CtaButton, Disclosure } from "../components/ds";
+import { Disclosure } from "../components/ds";
+import { MenuButton } from "../components/RowActions";
 import { api } from "../api";
 import { BarLineChart, HBarChart, countTick } from "../components/charts";
 import { CountUp, Delta, useTrendPop } from "../components/motion";
@@ -61,11 +62,17 @@ export default function WebsitePage() {
       <Head data={data} reload={reload} />
 
       <div className="toolbar web-toolbar">
-        <div className="chips chips--plain" role="group" aria-label="Period">
-          {PRESETS.map((p) => (
-            <button key={p.id} className={`chip${preset === p.id ? " chip--on" : ""}`} aria-pressed={preset === p.id}
-                    onClick={() => { if (p.id === "custom") setCustom(range); setPreset(p.id); }}>{p.label}</button>
-          ))}
+        <div className="web-period">
+          <div className="chips" role="group" aria-label="Period">
+            {PRESETS.map((p) => (
+              <button key={p.id} className={`chip${preset === p.id ? " chip--on" : ""}`} aria-pressed={preset === p.id}
+                      onClick={() => { if (p.id === "custom") setCustom(range); setPreset(p.id); }}>{p.label}</button>
+            ))}
+          </div>
+          <InfoTip label="What the period compares with">
+            {daysBetween(range.from, range.to)} days, compared with the {daysBetween(range.from, range.to)} days before
+            ({fmtDay(previousRange(range.from, range.to).from)} to {fmtDay(previousRange(range.from, range.to).to)})
+          </InfoTip>
         </div>
         {preset === "custom" && (
           <div className="range">
@@ -77,10 +84,6 @@ export default function WebsitePage() {
                      onChange={(e) => e.target.value && setCustom({ ...custom, to: e.target.value })} /></label>
           </div>
         )}
-        <span className="web-compare">
-          {daysBetween(range.from, range.to)} days, compared with the {daysBetween(range.from, range.to)} days before
-          ({fmtDay(previousRange(range.from, range.to).from)} to {fmtDay(previousRange(range.from, range.to).to)})
-        </span>
       </div>
 
       <ErrorNotice error={error} />
@@ -105,7 +108,7 @@ export default function WebsitePage() {
 
           {/* 1. Reach and the one conversion that matters: a booked demo. */}
           <section className="kpis kpis--lead" aria-label="Visitors and demo bookings">
-            <Kpi label="Visitors" value={<CountUp value={k.visitors} format={fmtCount} />} trend={trends.visitors} />
+            <Kpi lead label="Visitors" value={<CountUp value={k.visitors} format={fmtCount} />} trend={trends.visitors} />
             <Kpi label="Visits" value={<CountUp value={k.visits} format={fmtCount} />} trend={trends.visits} />
             <Kpi label="Page views" value={<CountUp value={k.pageviews} format={fmtCount} />} trend={trends.pageviews} />
             <Kpi label="Demo bookings" value={<CountUp value={k.conversions} format={fmtCount} />} trend={trends.conversions} />
@@ -212,19 +215,20 @@ function Head({ data, reload }: { data: WebsiteOverview | null; reload: () => Pr
           booqy.se, no cookies{data?.asOf ? ` · as of ${fmtDate(data.asOf)}` : ""}
         </p>
       </div>
-      <div className="row">
+      <div className="row page-head__actions">
         {data?.live && (
           <span className="web-live" title={`Distinct visitors in the last ${data.live.minutes} minutes`}>
             <i aria-hidden="true" /> {fmtInt(data.live.visitors)} {data.live.visitors === 1 ? "visitor" : "visitors"} in the last {data.live.minutes} min
           </span>
         )}
-        <RefreshButton reload={reload} />
-        <button className="btn btn--ghost" disabled={!data?.breakdowns}
-                title="Sources, campaigns, pages, places and devices for the chosen period"
-                onClick={() => data && downloadCsv(csvName("breakdowns", data.period), breakdownsCsv(data))}>Export breakdowns (CSV)</button>
-        <CtaButton label="Export daily (CSV)" win="Klart!" disabled={!data?.series?.length}
-                   title="One row per day for the chosen period"
-                   onClick={() => data && downloadCsv(csvName("daily", data.period), dailyCsv(data))} />
+        <span className="refresh-icon"><RefreshButton reload={reload} /></span>
+        <MenuButton label="Export" items={[
+          { key: "daily", label: "Daily (CSV)", disabled: !data?.series?.length, title: "One row per day for the chosen period",
+            onSelect: () => { if (data) downloadCsv(csvName("daily", data.period), dailyCsv(data)); } },
+          { key: "breakdowns", label: "Breakdowns (CSV)", disabled: !data?.breakdowns,
+            title: "Sources, campaigns, pages, places and devices for the chosen period",
+            onSelect: () => { if (data) downloadCsv(csvName("breakdowns", data.period), breakdownsCsv(data)); } },
+        ]} />
       </div>
     </div>
   );
@@ -237,11 +241,12 @@ function placeLabel(key: string): string {
 
 /** A key figure: only its label and number, green or red by how it is doing
  * against the previous period (src/trend.ts), the change as a chip by the label. */
-function Kpi({ label, value, trend }: { label: string; value: ReactNode; trend: Trend }) {
+function Kpi({ label, value, trend, lead = false }: { label: string; value: ReactNode; trend: Trend; lead?: boolean }) {
   const shade: TrendTone = trend.tone;
-  const ref = useTrendPop<HTMLElement>(shade);
+  // only the lead figure takes the colour and pops; the rest stay in the print, the chip carries the tone
+  const ref = useTrendPop<HTMLElement>(lead ? shade : "neutral");
   return (
-    <div className="kpi">
+    <div className={`kpi${lead ? " kpi--lead" : ""}`}>
       <span className="kpi__head"><span className="kpi__label">{label}</span><Delta trend={trend} /></span>
       <strong ref={ref} className={`kpi__value${toneClass(shade)}`}>{value}</strong>
     </div>
