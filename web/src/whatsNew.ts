@@ -105,6 +105,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 93, text: "Printer alerts on tablets" },
   { n: 94, text: "Website period on phones" },
   { n: 95, text: "Send now overwrites month" },
+  { n: 96, text: "Pages open at top" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;
