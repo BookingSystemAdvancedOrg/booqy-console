@@ -2,6 +2,7 @@ import { BRANCHES, BRANCH_LABEL, LEAVES, branchVisible, leafPath, treeOf } from 
 import { Fragment, StrictMode, Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { ScrollToTop } from "./components/ScrollToTop";
 import { currentOperator, onAuthChange, refreshOperator, retryUntilReachable, signOut, type Operator } from "./auth";
 import { firstName } from "./avatar";
 import "./connectionNotice.css";
@@ -349,6 +350,7 @@ function Shell() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
+      <ScrollToTop />
       <BusyBar />
       <Shell />
     </BrowserRouter>
