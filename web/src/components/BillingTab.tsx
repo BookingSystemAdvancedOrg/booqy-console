@@ -20,7 +20,7 @@ import { RefundModal } from "./RefundModal";
  * included; nothing on Free), charged to the restaurant's card or emailed. */
 /** `refreshed`: counts the page's Refresh presses; a tab that failed to load loads again. */
 export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0 }: { tenant: Tenant; cardParam: string | null; onChanged: () => void; refreshed?: number }) {
-  const { data, error, loading, reload } = useLoad(() => api.billing(tenant.tenantId), [tenant.tenantId]);
+  const { data, error, loading, reload, retrying, retry } = useLoad(() => api.billing(tenant.tenantId), [tenant.tenantId], { refreshKey: refreshed });
   const act = useAction();
   const link = useAction();
   const invoiceNow = useAction();
@@ -35,14 +35,6 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
   useEffect(() => {
     if (run && run.invoices.length > 0 && run.errors.length === 0) celebrate(runRef.current, "step");
   }, [run]);
-  const [retrying, setRetrying] = useState(false);
-  const retry = async () => { setRetrying(true); await reload(); setRetrying(false); };
-  const seenRefresh = useRef(refreshed);
-  useEffect(() => {
-    if (refreshed === seenRefresh.current) return;
-    seenRefresh.current = refreshed;
-    if (!data && error) void retry();
-  }, [refreshed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if ((loading || retrying) && !data) return (
     <SkelPage label="Loading billing">

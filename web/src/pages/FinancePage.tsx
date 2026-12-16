@@ -1,6 +1,7 @@
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { Tabs } from "../components/Tabs";
 import { CtaButton, Disclosure } from "../components/ds";
 import { BarLineChart, HBarChart, LineChart, usdTick } from "../components/charts";
 import { CountUp, Delta, deltaPct, useTrendPop } from "../components/motion";
@@ -115,10 +116,10 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
         <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} />
         <span>Include inactive customers</span>
       </label>
-      {customer && (data?.locations?.length ?? 0) > 0 && (
+      {customer && data?.locations && data.locations.length > 0 && (
         <label className="range__field">
           <Select value={locationId ?? ""} aria-label="Location" title="Location" onChange={(v) => setLocationId(v || null)}
-                  options={[{ value: "", label: "All locations" }, ...data!.locations!.map((l) => ({ value: l.locationId, label: l.name ?? l.locationId }))]} />
+                  options={[{ value: "", label: "All locations" }, ...data.locations.map((l) => ({ value: l.locationId, label: l.name ?? l.locationId }))]} />
         </label>
       )}
       <div className="customer-filter">
@@ -186,11 +187,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
         </div>
       </div>
 
-      <nav className="tabs">
-        {VIEWS.map((name) => (
-          <button key={name} className={`tab${view === name ? " tab--on" : ""}`} data-help={`finance-tab:${helpSlug(name)}`} onClick={() => setView(name)}>{name}</button>
-        ))}
-      </nav>
+      <Tabs names={VIEWS} value={view} onSelect={setView} helpPrefix="finance-tab" label="Finance" />
 
       {view === "Payments" && <PaymentsView reloadRef={paymentsReload} />}
       {view === "Overview" && <>

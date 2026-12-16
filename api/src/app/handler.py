@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from . import (avatar, backdrop, billing, booqy_access, cost_report, devtwin, domains, drive, finance, locations, mail,
                notices, operators, outbox, own_domains, printers, site, stripe_connect, tenants, users, website, zones)
-from .core import SAFE_MESSAGES, ApiError, error_body, groups, log, parse_body, respond
+from .core import FORBIDDEN_OPERATOR, SAFE_MESSAGES, ApiError, error_body, groups, log, parse_body, respond
 from .features import MODULES as FEATURE_MODULES
 
 ROUTES = {
@@ -104,20 +104,7 @@ ROUTES = {
     "POST /platform/finance/invoicing": billing.invoicing,
     # Website page: booqy.se's cookieless statistics
     "GET /platform/website": website.overview,
-    # The signed-in operator's background image library (user-backdrops)
-    **backdrop.ROUTES,
-    # The signed-in operator's profile picture
-    **avatar.ROUTES,
-    # Each location's printers: status (list badge, Locations tab), add,
-    # rename, test print, remove (Print table, application shared/printing.py)
-    **printers.ROUTES,
-    # Notifications (the bell): a restaurant finished Kom igång (notices.py)
-    **notices.ROUTES,
-    # The monthly AWS cost report (AWS costs page) and its copy in Google Drive
-    **cost_report.ROUTES,
-    **drive.ROUTES,
 }
-
 
 
 def merge_routes(base: dict, modules) -> dict:
@@ -131,7 +118,10 @@ def merge_routes(base: dict, modules) -> dict:
     return out
 
 
-ROUTES = merge_routes(ROUTES, [booqy_access, *FEATURE_MODULES])
+# Routes of each module: operator backdrops, profile picture, printers (application
+# shared/printing.py), notifications (the bell), the AWS cost report and its Drive copy.
+ROUTES = merge_routes(ROUTES, [backdrop, avatar, printers, notices, cost_report, drive, booqy_access,
+                               *FEATURE_MODULES])
 
 OPERATOR_GROUP = "platform_admin"
 
@@ -145,9 +135,6 @@ class Request:
     claims: dict = field(default_factory=dict)
     # The alias this invocation came through - what a send hands its work to.
     function_arn: str | None = None
-
-
-_groups = groups
 
 
 def _unqualified(context) -> bool:
@@ -221,9 +208,8 @@ def handler(event, context):
         return respond(404, {"error": "not_found", "message": "This needs a newer Booqy than the one running. "
                                                               "Reload the page."})
     claims = (((event.get("requestContext") or {}).get("authorizer") or {}).get("jwt") or {}).get("claims") or {}
-    if OPERATOR_GROUP not in _groups(claims):
-        return respond(403, {"error": "forbidden", "message": "Only Booqy operators can do this. Sign in with your "
-                                                              "operator account."})
+    if OPERATOR_GROUP not in groups(claims):
+        return respond(403, {"error": "forbidden", "message": FORBIDDEN_OPERATOR})
     actor = claims.get("username") or claims.get("sub") or "unknown"
     try:
         req = Request(path=event.get("pathParameters") or {}, query=event.get("queryStringParameters") or {},

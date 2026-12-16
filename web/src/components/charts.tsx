@@ -3,7 +3,7 @@
  * (viewBox + width 100%), names its values for screen readers and shows a
  * tooltip per point on hover, tap and keyboard (ChartTip). */
 import { CSSProperties, useEffect, useId, useRef, useState } from "react";
-import { fmtSek, fmtUsd, shortDay } from "../finance";
+import { fmtDay, fmtSek, fmtUsd } from "../finance";
 import { ChartTip } from "./ChartTip";
 import { useChartTip } from "./chartTipState";
 
@@ -96,7 +96,7 @@ export function BarLineChart({ points, barLabel, lineLabel, ariaLabel, format = 
             <rect x={x(i) - barW / 2} y={y(p.bar)} width={barW} height={Math.max(0, PAD.top + innerH - y(p.bar))}
                   className={`chart__bar chart__bar--grow${a === i ? " chart__bar--on" : ""}${i === points.length - 1 ? " chart__bar--latest" : ""}`} style={{ "--i": i } as CSSProperties} />
             {i % labelEvery === 0 && (
-              <text x={x(i)} y={H - 10} textAnchor="middle" className="chart__tick">{shortDay(p.key)}</text>
+              <text x={x(i)} y={H - 10} textAnchor="middle" className="chart__tick">{fmtDay(p.key)}</text>
             )}
           </g>
         ))}
@@ -105,7 +105,7 @@ export function BarLineChart({ points, barLabel, lineLabel, ariaLabel, format = 
         {points.map((p, i) => <rect key={p.key} x={PAD.left + slot * i} y={PAD.top} width={slot} height={innerH + PAD.bottom} className="chart-hit" {...tip.hit(i)} />)}
       </svg>
       <ChartTip tip={tip} at={ap ? { x: x(a!), y: Math.min(y(ap.bar), hasLine ? y(ap.line ?? 0) : Infinity) } : null}
-                content={ap ? { heading: shortDay(ap.key), rows: [
+                content={ap ? { heading: fmtDay(ap.key), rows: [
                   { label: barLabel, value: format(ap.bar), tone: "ink" },
                   ...(hasLine ? [{ label: lineLabel!, value: format(ap.line ?? 0), tone: "red" as const, line: true }] : []),
                 ] } : null} />
@@ -160,14 +160,14 @@ export function LineChart({ points, label, ariaLabel, format = fmtSek, tick = ti
           <g key={p.key}>
             <circle cx={x(i)} cy={y(p.value)} r={2.6} className={`chart__dot${tone === "ink" ? " chart__dot--ink" : ""} chart__dot--in${a === i ? " chart__dot--on" : ""}`} style={{ "--i": i } as CSSProperties} />
             {/* the last point sits on the right edge: its label ends there instead of being cut ("7 Oc") */}
-            {i % labelEvery === 0 && <text x={x(i)} y={H - 10} textAnchor={i > 0 && i === points.length - 1 ? "end" : "middle"} className="chart__tick">{shortDay(p.key)}</text>}
+            {i % labelEvery === 0 && <text x={x(i)} y={H - 10} textAnchor={i > 0 && i === points.length - 1 ? "end" : "middle"} className="chart__tick">{fmtDay(p.key)}</text>}
           </g>
         ))}
         {a !== null && <line x1={x(a)} x2={x(a)} y1={PAD.top} y2={PAD.top + innerH} className="chart__grid" />}
         {points.map((p, i) => <rect key={p.key} x={Math.max(PAD.left, x(i) - half)} y={PAD.top} width={Math.min(x(i) + half, W - PAD.right) - Math.max(PAD.left, x(i) - half)} height={innerH + PAD.bottom} className="chart-hit" {...tip.hit(i)} />)}
       </svg>
       <ChartTip tip={tip} at={ap ? { x: x(a!), y: y(ap.value) - 4 } : null}
-                content={ap ? { heading: shortDay(ap.key), rows: [{ label, value: format(ap.value), tone: tone === "red" ? "red" : "ink", line: tone === "red" }] } : null} />
+                content={ap ? { heading: fmtDay(ap.key), rows: [{ label, value: format(ap.value), tone: tone === "red" ? "red" : "ink", line: tone === "red" }] } : null} />
       <figcaption className="legend"><span><i className={`legend__line${tone === "ink" ? " legend__line--ink" : ""}`} />{label}</span></figcaption>
     </figure>
   );

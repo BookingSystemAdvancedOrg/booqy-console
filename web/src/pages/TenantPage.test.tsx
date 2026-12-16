@@ -45,7 +45,7 @@ describe("Customer page Users tab when the users fail to load (finding 180)", ()
     mocks.booqyAccess.mockReset().mockResolvedValue({ me: "o", canManage: false, grants: [], sessions: [], addable: [], log: [] });
     mocks.operators.mockReset().mockResolvedValue({ operators: [], canChangeEmail: false });
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Users" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Users" }));
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "User" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -81,10 +81,10 @@ describe("Customer page Refresh and tabs that loaded fine (finding 180)", () => 
     mocks.billing.mockReset().mockReturnValue(new Promise(() => {}));
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /Refresh/ }));
-    await userEvent.click(await screen.findByRole("button", { name: "Users" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Users" }));
     expect(await screen.findByText("Anna")).toBeInTheDocument();
     expect(mocks.users).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByRole("button", { name: "Billing" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Billing" }));
     expect(await screen.findByLabelText("Loading billing")).toBeInTheDocument();
     expect(mocks.billing).toHaveBeenCalledTimes(1);
   });
@@ -98,7 +98,7 @@ describe("Customer page Stripe onboarding link copy (finding 204)", () => {
     mocks.stripeLink.mockReset().mockResolvedValue({ url: "https://connect.stripe.com/setup/abc" });
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Payments" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Payments" }));
     await userEvent.click(screen.getByRole("button", { name: "Create onboarding link" }));
     await userEvent.click(await screen.findByRole("button", { name: "Copy" }));
     expect(await screen.findByLabelText("Copy by hand")).toHaveValue("https://connect.stripe.com/setup/abc");
@@ -120,7 +120,7 @@ describe("Customer page Users tab: every account", () => {
     mocks.plans.mockReset().mockResolvedValue([]);
     mocks.users.mockReset().mockResolvedValue({ users: list, access });
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Users" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Users" }));
     await screen.findByText("Kim");
   };
   const actions = (who: string) => screen.queryByRole("button", { name: `Actions for ${who}` });

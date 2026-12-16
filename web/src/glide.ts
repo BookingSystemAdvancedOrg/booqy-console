@@ -11,7 +11,7 @@
  */
 
 const GROUPS = [".tabs", ".chips"];
-const ACTIVE = ".tab--on, .chip--on, [aria-pressed='true'], [aria-selected='true']";
+const ACTIVE = ".chip--on, [aria-pressed='true'], [aria-selected='true']";
 
 function place(bar: HTMLElement) {
   const items = Array.from(bar.children).filter((c): c is HTMLElement => c instanceof HTMLElement && c.matches("button, a"));

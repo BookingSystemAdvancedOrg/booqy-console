@@ -5,7 +5,6 @@ import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, use
 import { ScrollToTop } from "./components/ScrollToTop";
 import { currentOperator, onAuthChange, refreshOperator, retryUntilReachable, signOut, type Operator } from "./auth";
 import { firstName } from "./avatar";
-import "./connectionNotice.css";
 import LoginPage, { RESET_PATH } from "./pages/LoginPage";
 import { Logo } from "./components/Logo";
 import { Modal } from "./components/ui";
@@ -26,15 +25,18 @@ import { showDownloadNav } from "./desktopDownloads";
 import { DownloadRedirect } from "./components/DownloadRedirect";
 import { DesktopHint, useDesktopHint } from "./components/DesktopHint";
 import { installPwa, showPhoneInstallNav } from "./pwa";
+// Stylesheets, in cascade order (later wins, so keep this order, and after every component import above: their own sheets,
+// such as stepFlow.css, must load before these): the connection notice, brand tokens, the console's base and
+// design system, real glass (glass/liquidGlass.ts) after the surfaces, phone and one-line layouts, then
+// calm, focus and noEdges (every edge transparent) last.
+import "./connectionNotice.css";
 import "@booqy/brand/styles.css";
 import "./styles.css";
 import "./ds.css";
-// Real glass (owner 2026-11-29): tokens and rules for glass/liquidGlass.ts, after the surfaces.
 import "./glass/liquid-glass.css";
 import "./phoneTables.css";
 import "./phoneTargets.css";
 import "./oneLine.css";
-// Last: every edge transparent (no-edges rule, see the file).
 import "./calm.css";
 import "./focus.css";
 import "./noEdges.css";

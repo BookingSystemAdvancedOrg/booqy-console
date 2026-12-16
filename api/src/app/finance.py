@@ -45,7 +45,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
-from .core import ApiError, client, env, from_ddb, location_table, log, query_all, tenant_table
+from .core import CENTS, ApiError, client, env, from_ddb, location_table, log, query_all, tenant_table
 from .tenants import get_profile
 
 MAX_RANGE_DAYS = 400
@@ -53,7 +53,6 @@ ACTIVE_DEFAULT = ("active",)
 SUM_FIELDS = ("requests", "bookings", "orders", "emails", "sms", "marketingEmails",
               "smsParts", "smsBooking", "smsReminder", "smsOrder", "smsCatering",
               "invoicedSek", "paidSek", "creditedSek", "refundedSek")
-CENTS = Decimal("0.01")
 USD4 = Decimal("0.0001")        # cost per booking or SMS can be a fraction of a cent
 BUCKETS = ("baseline", "requests", "email", "sms")
 # Rows written before 2026-11-18 hold the cost in SEK at this fixed rate,
