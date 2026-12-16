@@ -45,17 +45,14 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
-from zoneinfo import ZoneInfo
 
 from . import pdf
-from .core import ApiError, client, env, now_iso, query_all, to_ddb_value
+from .core import CENTS, STOCKHOLM, ApiError, client, env, is_safe_sub, now_iso, operator_sub, query_all, to_ddb_value
 
-STOCKHOLM = ZoneInfo("Europe/Stockholm")
 PK = "COSTREPORT"
 READY_FROM_DAY = 4              # month-end rows pulled on or after this day of the next month are final
 TOP_SERVICES = 8
 MAX_TOTAL_SEK = Decimal("10000000")
-CENTS = Decimal("0.01")
 ZERO = Decimal("0.00")
 VAT_RATIO_MIN, VAT_RATIO_MAX = Decimal("0.23"), Decimal("0.27")
 REVERSE_VAT = Decimal("0.25")
@@ -75,7 +72,6 @@ MONTHS_SV = ("januari", "februari", "mars", "april", "maj", "juni", "juli", "aug
              "november", "december")
 _MONTH = re.compile(r"20\d{2}-(0[1-9]|1[0-2])")
 _TOTAL_SEK = re.compile(r"\d{1,9}(\.\d{1,2})?")
-_SAFE_SUB = re.compile(r"[A-Za-z0-9_-]{1,128}")
 STATES = ("waiting", "preliminary", "ready")
 INVOICE_PREFIX = "AWSINVOICE#"
 INVOICE_SIGN = {"INVOICE": 1, "CREDIT_MEMO": -1}   # a PAYMENT_RECEIPT is not a cost
@@ -697,14 +693,7 @@ def _total_sek(value) -> Decimal | None:
 
 def _sub(req) -> str | None:
     sub = (req.claims or {}).get("sub")
-    return sub if isinstance(sub, str) and _SAFE_SUB.fullmatch(sub) else None
-
-
-def operator_sub(req) -> str:
-    sub = _sub(req)
-    if not sub:
-        raise ApiError(403, "forbidden", "Only Booqy operators can do this. Sign in with your operator account.")
-    return sub
+    return sub if is_safe_sub(sub) else None
 
 
 def _seen_key(sub: str, month: str) -> dict:

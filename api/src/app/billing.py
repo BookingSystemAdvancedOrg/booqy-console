@@ -43,12 +43,11 @@ import json
 import time
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
-from zoneinfo import ZoneInfo
 
 from botocore.exceptions import BotoCoreError, ClientError
 
 from . import validation as v
-from .core import (SAFE_MESSAGES, ApiError, client, env, error_body, log, now_iso, not_while, query_all,
+from .core import (CENTS, SAFE_MESSAGES, STOCKHOLM, ApiError, client, env, error_body, log, now_iso, not_while, query_all,
                    tenant_table, to_ddb, to_ddb_value, write_audit)
 from .stripe_connect import stripe_request
 from .tenants import (FREE_NOTICE_DAYS, FREE_PLAN_ID, add_months, apply_plan, ensure_billing_map, get_plan, get_profile, offboard_tenant,
@@ -56,11 +55,6 @@ from .tenants import (FREE_NOTICE_DAYS, FREE_PLAN_ID, add_months, apply_plan, en
 
 COLLECTION_METHODS = ("send_invoice", "charge_automatically")
 TERMS = ("trial", "subscription")
-SUBSCRIPTION_FIELDS = ("subscriptionId", "status", "priceId", "planId", "mrrSek", "collectionMethod",
-                       "currentPeriodStart", "currentPeriodEnd", "cancelAt", "canceledAt", "pauseCollection",
-                       "trialEnd")
-CENTS = Decimal("0.01")
-STOCKHOLM = ZoneInfo("Europe/Stockholm")
 
 
 def finance_table() -> str:
@@ -1438,8 +1432,9 @@ def _credit_free_days(tenant_id: str, old: dict, old_plan: dict, new: dict, plan
                                    actor)
             finally:
                 _unlock_invoice(tenant_id, row["invoiceId"], request_id)
-            _mark_credited_from(row, a)
-            credited.append({**entry, "creditNoteId": note.get("creditNoteId"), "totalSek": note.get("totalSek")})
+            written = _mark_credited_from(row, a)
+            credited.append({**entry, "creditNoteId": note.get("creditNoteId"), "totalSek": note.get("totalSek"),
+                             **({} if written else {"creditedFromNotWritten": True})})
         except Exception as e:   # noqa: BLE001 - the plan change never stops here
             message = str(getattr(e, "message", None) or e)[:300]
             log.warning("free days of %s not credited on %s: %s", tenant_id, row["invoiceId"], message)
@@ -1456,7 +1451,8 @@ def _credit_free_days(tenant_id: str, old: dict, old_plan: dict, new: dict, plan
                     done["createdNotRecorded"] = False
                 except Exception as e2:   # noqa: BLE001
                     log.warning("credit note %s not recorded again: %s", note.get("id"), getattr(e2, "message", e2))
-                _mark_credited_from(row, a)
+                if not _mark_credited_from(row, a):
+                    done["creditedFromNotWritten"] = True
                 credited.append(done)
                 continue
             if not known:
@@ -1495,13 +1491,17 @@ def _mark_credited_from(row: dict, day: date) -> None:
     """The first day of an invoice's period credited for Free days
     (creditedFrom, the earliest kept): credited from its first day, it no
     longer invoices its stretch (_credited_from_start), so off Free again it
-    is invoiced anew. Never stops the plan change."""
+    is invoiced anew. Never stops the plan change; returns False when the
+    write failed, so the result and audit row tell the operator that the
+    stretch may be invoiced again (creditedFromNotWritten)."""
     first = min(day.isoformat(), (row.get("creditedFrom") or "9999-12-31")[:10])
     try:
         _mark(row, creditedFrom=first)
-        row["creditedFrom"] = first
-    except Exception as e:   # noqa: BLE001
+    except (ClientError, BotoCoreError) as e:
         log.warning("creditedFrom of %s not written: %s", row.get("invoiceId"), getattr(e, "message", e))
+        return False
+    row["creditedFrom"] = first
+    return True
 
 
 def _credited_from_start(row: dict) -> bool:
@@ -2253,9 +2253,11 @@ def _unclaim(row: dict, field: str) -> None:
 
 def _kr(amount) -> str:
     q = Decimal(amount or 0).quantize(CENTS)
+    sign = "-" if q < 0 else ""
+    q = abs(q)
     whole = f"{int(q):,}".replace(",", " ")
     cents = int((q - int(q)) * 100)
-    return f"{whole},{cents:02d} kr" if cents else f"{whole} kr"
+    return f"{sign}{whole},{cents:02d} kr" if cents else f"{sign}{whole} kr"
 
 
 def console_link(tenant_id: str) -> str:

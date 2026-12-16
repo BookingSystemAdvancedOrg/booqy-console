@@ -5,16 +5,25 @@ import base64
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import boto3
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
 
 log = logging.getLogger("platform-tenants")
 log.setLevel(logging.INFO)
+
+CENTS = Decimal("0.01")
+STOCKHOLM = ZoneInfo("Europe/Stockholm")
+# Object-store errors that mean "not there" (S3 answers 403 for a missing key without list rights).
+S3_MISSING = frozenset({"404", "NoSuchKey", "NotFound", "403", "AccessDenied", "Forbidden"})
+FORBIDDEN_OPERATOR = "Only Booqy operators can do this. Sign in with your operator account."
+_SAFE_SUB = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 # --------------------------------------------------------------------- config
@@ -260,3 +269,15 @@ def audit_put(tenant_id: str, action: str, actor: str, details: dict | None = No
 def write_audit(tenant_id: str, action: str, actor: str, details: dict | None = None) -> None:
     put = audit_put(tenant_id, action, actor, details)["Put"]
     client("dynamodb").put_item(TableName=put["TableName"], Item=put["Item"])
+
+
+def is_safe_sub(sub) -> bool:
+    return isinstance(sub, str) and bool(_SAFE_SUB.fullmatch(sub))
+
+
+def operator_sub(req) -> str:
+    """The signed-in operator's Cognito sub, or 403 when the token has none."""
+    sub = (req.claims or {}).get("sub")
+    if not is_safe_sub(sub):
+        raise ApiError(403, "forbidden", FORBIDDEN_OPERATOR)
+    return sub
