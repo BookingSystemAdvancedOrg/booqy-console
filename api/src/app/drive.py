@@ -58,7 +58,7 @@ import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
 from . import cost_report as reports
-from .core import ApiError, client, env, from_ddb, log, now_iso, query_all, to_ddb, to_ddb_value
+from .core import ApiError, client, env, from_ddb, log, now_iso, operator_sub, query_all, to_ddb, to_ddb_value
 
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -591,7 +591,7 @@ def get_status(req):
 
 
 def connect(req):
-    sub = reports.operator_sub(req)
+    sub = operator_sub(req)
     secret = _configured()
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
     client("dynamodb").put_item(TableName=reports.finance_table(), Item=to_ddb({
@@ -605,7 +605,7 @@ def connect(req):
 
 
 def callback(req):
-    sub = reports.operator_sub(req)
+    sub = operator_sub(req)
     secret = _configured()
     code, state = (req.body or {}).get("code"), (req.body or {}).get("state")
     expired = ApiError(400, "drive_state_invalid", "That Google sign-in is too old or was already used. "

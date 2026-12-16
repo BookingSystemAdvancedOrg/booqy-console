@@ -33,4 +33,11 @@ describe("Tabs", () => {
     await userEvent.keyboard("{Enter}");
     expect(onSelect).toHaveBeenCalledWith("Three");
   });
+
+  it("keeps the first tab reachable when the value is not one of the names", () => {
+    render(<Tabs names={["One", "Two"] as const} value={"Hidden" as "One"} onSelect={vi.fn()} helpPrefix="x-tab" />);
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["false", "false"]);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1]);
+  });
 });

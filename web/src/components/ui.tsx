@@ -296,9 +296,10 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
  * refetch never shows loading or the busy bar, keeps the same object when
  * nothing changed (no re-render, open forms keep what they hold) and keeps
  * what is on screen when it fails.
+ *
+ * Loads on mount and when `deps` change. `refreshKey` (the page's Refresh counter): when it moves after a
+ * load failed, the load runs again and `retrying` is true meanwhile. A loaded tab is left to live refresh.
  */
-/** Loads on mount and when `deps` change. `refreshKey` (the page's Refresh counter): when it moves after a
- *  load failed, the load runs again and `retrying` is true meanwhile. A loaded tab is left to live refresh. */
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = [], opts: { refreshKey?: number } = {}) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);

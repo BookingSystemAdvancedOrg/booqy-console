@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { helpSlug } from "../features/help/helpId";
 
 /** The tab bar of a page: role=tablist, one role=tab per name, the chosen one marked aria-selected.
@@ -13,14 +13,10 @@ export function Tabs<T extends string>({ names, value, onSelect, helpPrefix, bar
   suffix?: (name: T) => ReactNode;
   label?: string;
 }) {
-  const own = useRef<HTMLDivElement | null>(null);
-  const setRef = (el: HTMLDivElement | null) => {
-    own.current = el;
-    if (typeof barRef === "function") barRef(el);
-    else if (barRef) (barRef as { current: HTMLDivElement | null }).current = el;
-  };
+  // With a value outside names (a hidden or More-menu tab) the first tab keeps the one tab stop.
+  const stop = names.includes(value) ? value : names[0];
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const tabs = Array.from(own.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
+    const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     const at = tabs.indexOf(document.activeElement as HTMLButtonElement);
     if (at < 0) return;
     const to = e.key === "ArrowRight" ? (at + 1) % tabs.length
@@ -33,10 +29,10 @@ export function Tabs<T extends string>({ names, value, onSelect, helpPrefix, bar
     tabs[to].focus();
   };
   return (
-    <div className={className} role="tablist" aria-label={label} ref={setRef} onKeyDown={onKeyDown}>
+    <div className={className} role="tablist" aria-label={label} ref={barRef} onKeyDown={onKeyDown}>
       {names.map((name) => (
         <button key={name} type="button" role="tab" className="tab" aria-selected={value === name}
-                tabIndex={value === name ? 0 : -1} data-help={`${helpPrefix}:${helpSlug(name)}`}
+                tabIndex={name === stop ? 0 : -1} data-help={`${helpPrefix}:${helpSlug(name)}`}
                 onClick={() => onSelect(name)}>
           {name}
           {suffix?.(name)}

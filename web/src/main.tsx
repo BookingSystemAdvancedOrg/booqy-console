@@ -2,20 +2,6 @@ import { BRANCHES, BRANCH_LABEL, LEAVES, branchVisible, leafPath, treeOf } from 
 import { Fragment, StrictMode, Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-// Stylesheets, in cascade order (later wins, so keep this order): the connection notice, brand tokens, the console's base and
-// design system, real glass (glass/liquidGlass.ts) after the surfaces, phone and one-line layouts, then
-// calm, focus and noEdges (every edge transparent) last.
-import "./connectionNotice.css";
-import "@booqy/brand/styles.css";
-import "./styles.css";
-import "./ds.css";
-import "./glass/liquid-glass.css";
-import "./phoneTables.css";
-import "./phoneTargets.css";
-import "./oneLine.css";
-import "./calm.css";
-import "./focus.css";
-import "./noEdges.css";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { currentOperator, onAuthChange, refreshOperator, retryUntilReachable, signOut, type Operator } from "./auth";
 import { firstName } from "./avatar";
@@ -39,6 +25,21 @@ import { showDownloadNav } from "./desktopDownloads";
 import { DownloadRedirect } from "./components/DownloadRedirect";
 import { DesktopHint, useDesktopHint } from "./components/DesktopHint";
 import { installPwa, showPhoneInstallNav } from "./pwa";
+// Stylesheets, in cascade order (later wins, so keep this order, and after every component import above: their own sheets,
+// such as stepFlow.css, must load before these): the connection notice, brand tokens, the console's base and
+// design system, real glass (glass/liquidGlass.ts) after the surfaces, phone and one-line layouts, then
+// calm, focus and noEdges (every edge transparent) last.
+import "./connectionNotice.css";
+import "@booqy/brand/styles.css";
+import "./styles.css";
+import "./ds.css";
+import "./glass/liquid-glass.css";
+import "./phoneTables.css";
+import "./phoneTargets.css";
+import "./oneLine.css";
+import "./calm.css";
+import "./focus.css";
+import "./noEdges.css";
 import { CommandPalette, Icon, PaletteTrigger, type IconName, type PaletteItem } from "./components/ds";
 import { SkelCard, SkelKpis, SkelPage, SkelShell } from "./components/Skeleton";
 import { HelpChat } from "./features/help/HelpChat";

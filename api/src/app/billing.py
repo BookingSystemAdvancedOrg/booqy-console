@@ -1487,18 +1487,21 @@ def _note_made(invoice_id: str, request_id: str) -> tuple[dict | None, bool]:
         return None, False
 
 
-def _mark_credited_from(row: dict, day: date) -> None:
+def _mark_credited_from(row: dict, day: date) -> bool:
     """The first day of an invoice's period credited for Free days
     (creditedFrom, the earliest kept): credited from its first day, it no
     longer invoices its stretch (_credited_from_start), so off Free again it
     is invoiced anew. Never stops the plan change; returns False when the
-    write failed, so the result and audit row tell the operator that the
-    stretch may be invoiced again (creditedFromNotWritten)."""
+    write failed (flagged creditedFromNotWritten in the result and the audit
+    row, the raw JSON; the console does not show it yet)."""
     first = min(day.isoformat(), (row.get("creditedFrom") or "9999-12-31")[:10])
     try:
         _mark(row, creditedFrom=first)
     except (ClientError, BotoCoreError) as e:
         log.warning("creditedFrom of %s not written: %s", row.get("invoiceId"), getattr(e, "message", e))
+        return False
+    except Exception as e:   # noqa: BLE001 - any other failure (config, encoding) must not stop the plan change either
+        log.warning("creditedFrom of %s not written: %s", row.get("invoiceId"), e)
         return False
     row["creditedFrom"] = first
     return True
