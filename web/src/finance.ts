@@ -113,14 +113,10 @@ export function fmtPct(value: number | null | undefined): string {
   return `${new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 1 }).format(Number(value))}\u00a0%`;
 }
 
+/** "3 Oct": the day without the year (also the chart axis label of a day, week or month start). */
 export function fmtDay(iso: string | undefined | null): string {
   if (!iso) return "-";
   return parseDay(iso.slice(0, 10)).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-}
-
-/** Short axis label: "3 Oct", the day of the month or the week's start. */
-export function shortDay(iso: string): string {
-  return parseDay(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
 // --- series --------------------------------------------------------------------------

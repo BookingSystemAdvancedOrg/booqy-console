@@ -93,8 +93,9 @@ describe("help knowledge base", () => {
     // Every Settings branch has a row with an id, and the tree and branch heading carry the branch's id.
     expect(read("components/SettingsTree.tsx")).toContain("data-help={`settings-branch:${b}`}");
     for (const [prefix, path] of Object.entries(TAB_PAGES)) {
-      expect(read(path), `${path}: tab buttons without data-help`).toContain(`data-help={\`${prefix}:\${helpSlug(name)}\`}`);
+      expect(read(path), `${path}: tab bar without data-help`).toContain(`helpPrefix="${prefix}"`);
     }
+    expect(read("components/Tabs.tsx"), "tab buttons without data-help").toContain("data-help={`${helpPrefix}:${helpSlug(name)}`}");
     for (const path of ["pages/FinancePage.tsx", "components/PaymentsView.tsx"]) {
       expect(read(path), `${path}: Kpi without data-help`).toContain("data-help={`kpi:${helpSlug(label)}`}");
     }

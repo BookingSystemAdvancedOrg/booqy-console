@@ -280,7 +280,7 @@ describe("FinancePage", () => {
     mocks.remindInvoice.mockResolvedValue({ remindersSent: 3 });
     renderPage();
     await screen.findAllByText("2 980 kr");
-    await user.click(screen.getByRole("button", { name: "Payments" }));
+    await user.click(screen.getByRole("tab", { name: "Payments" }));
     expect(await screen.findByText("1 of 2 paid")).toBeInTheDocument();
     expect(mocks.financeInvoices).toHaveBeenLastCalledWith(expect.objectContaining({ status: "all" }));
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
@@ -309,7 +309,7 @@ describe("FinancePage", () => {
       skipped: [], errors: [], migrated: [], totalSek: 479.03 }));
     renderPage();
     await screen.findAllByText("2 980 kr");
-    await user.click(screen.getByRole("button", { name: "Payments" }));
+    await user.click(screen.getByRole("tab", { name: "Payments" }));
     await user.click(await screen.findByRole("button", { name: "Run invoicing" }));
     expect(await screen.findByText("25 aug till 24 sep 2026 (15 of 31 days)")).toBeInTheDocument();
     expect(mocks.financeInvoicing).toHaveBeenCalledWith(true);
@@ -349,7 +349,7 @@ describe("FinancePage", () => {
       invoices: [] });
     renderPage();
     await screen.findAllByText("2 980 kr");
-    await user.click(screen.getByRole("button", { name: "Payments" }));
+    await user.click(screen.getByRole("tab", { name: "Payments" }));
     await screen.findByText("0 of 0 paid");
     const overviewCalls = mocks.financeOverview.mock.calls.length;
     await user.click(screen.getByRole("button", { name: "Refresh" }));

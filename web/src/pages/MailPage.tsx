@@ -1,5 +1,6 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Tabs } from "../components/Tabs";
 import { InboxSwitch } from "../components/InboxSwitch";
 import { api } from "../api";
 import {
@@ -81,11 +82,8 @@ export default function MailPage({ tab: initial }: { tab?: "outbox" }) {
           <p className="muted">To every restaurant owner</p>
         </div>
       </div>
-      <nav className="tabs">
-        {TABS.filter((name) => name !== "Outbox" || IS_DEV).map((name) => (
-          <button key={name} className={`tab${tab === name ? " tab--on" : ""}`} data-help={`mail-tab:${helpSlug(name)}`} onClick={() => { if (name === tab || confirmLeave()) setTab(name); }}>{name}</button>
-        ))}
-      </nav>
+      <Tabs names={TABS.filter((name) => name !== "Outbox" || IS_DEV)} value={tab} helpPrefix="mail-tab" label="Mail"
+            onSelect={(name) => { if (name === tab || confirmLeave()) setTab(name); }} />
       {sentNotice && <Notice kind="ok">{sentNotice} <button className="link" onClick={() => setSentNotice(null)}>Dismiss</button></Notice>}
       {tab === "Compose" && <Compose onSent={(msg) => { setSentNotice(msg); setTab("Sent"); }} />}
       {tab === "Sent" && <Sent />}
@@ -233,15 +231,17 @@ function NewsletterModal({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <Modal title={n?.subject ?? "Newsletter"} onClose={onClose}>
       <ErrorNotice error={error} onRetry={() => void reload()} />
-      {!data && error ? null : loading || !data ? <SkelLines n={6} /> : (
+      {!data && error ? null : loading || !data ? <SkelLines n={6} /> : !n ? (
+        <Notice kind="warn">This newsletter is not here any more. Close this and reload the Sent list. If it is still missing, tell Booqy.</Notice>
+      ) : (
         <div className="stack">
           <dl className="mail-meta">
-            <dt>Status</dt><dd><Status value={n!.status} /></dd>
-            <dt>Sent</dt><dd>{fmtDate(n!.createdAt)} by <span className="one-line" title={n!.createdBy}>{n!.createdBy}</span></dd>
-            <dt>Result</dt><dd>{n!.sentCount} of {n!.recipientCount} delivered{n!.failedCount ? `, ${n!.failedCount} failed` : ""}</dd>
-            {n!.lastError && <><dt>Last error</dt><dd className="error-text"><Reason text={n!.lastError} fallback="Sending stopped. This is Booqy's fault." /></dd></>}
+            <dt>Status</dt><dd><Status value={n.status} /></dd>
+            <dt>Sent</dt><dd>{fmtDate(n.createdAt)} by <span className="one-line" title={n.createdBy}>{n.createdBy}</span></dd>
+            <dt>Result</dt><dd>{n.sentCount} of {n.recipientCount} delivered{n.failedCount ? `, ${n.failedCount} failed` : ""}</dd>
+            {n.lastError && <><dt>Last error</dt><dd className="error-text"><Reason text={n.lastError} fallback="Sending stopped. This is Booqy's fault." /></dd></>}
           </dl>
-          <pre className="newsletter-body">{n!.body}</pre>
+          <pre className="newsletter-body">{n.body}</pre>
           <RecipientList recipients={data.recipients} />
         </div>
       )}

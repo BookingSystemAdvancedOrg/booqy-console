@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import type { SiteDeploy, SiteHosting, SiteStatus, Tenant } from "../types";
 import { Card, ErrorNotice, Field, Notice, Reason, Status, fmtDate, useAction, useLoad } from "./ui";
@@ -18,22 +18,14 @@ const ENV_LABEL: Record<string, string> = { dev: "Dev", prod: "Production", main
  * <slug>.test-dev.booqy.se. Everything goes through the site-repo function;
  * no token is ever shown or stored here. */
 export default function WebsiteTab({ tenant, refreshed = 0 }: { tenant: Tenant; refreshed?: number }) {
-  const { data, error, loading, reload } = useLoad(() => api.site(tenant.tenantId), [tenant.tenantId]);
+  // The page's Refresh loads a tab that failed to load again.
+  const { data, error, loading, reload, retrying, retry } = useLoad(() => api.site(tenant.tenantId), [tenant.tenantId], { refreshKey: refreshed });
   const creating = data?.enabled && data.status === "creating";
   useEffect(() => {
     if (!creating) return;
     const id = window.setInterval(() => void reload(), 4000);
     return () => window.clearInterval(id);
   }, [creating, reload]);
-  const [retrying, setRetrying] = useState(false);
-  const retry = async () => { setRetrying(true); await reload(); setRetrying(false); };
-  // The page's Refresh loads a tab that failed to load again.
-  const seenRefresh = useRef(refreshed);
-  useEffect(() => {
-    if (refreshed === seenRefresh.current) return;
-    seenRefresh.current = refreshed;
-    if (!data && error) void retry();
-  }, [refreshed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if ((loading || retrying) && !data) return (
     <SkelPage label="Loading the website">
@@ -170,10 +162,10 @@ function Hosting({ site, tenant, onChanged }: { site: SiteStatus; tenant: Tenant
           </tbody>
         </table>
       </div>
-      {cnameNeeded && (
+      {cnameNeeded && dev && (
         <Notice kind="info">
           <strong>One more DNS record for the restaurant.</strong> They keep their own DNS, so they add
-          {" "}<span className="mono">{dev!.host}</span> CNAME <span className="mono">{dev!.cnameTarget || "(dev target)"}</span> at
+          {" "}<span className="mono">{dev.host}</span> CNAME <span className="mono">{dev.cnameTarget || "(dev target)"}</span> at
           their DNS provider. Dev issues its certificate once the record is there; Refresh shows it.
         </Notice>
       )}
@@ -279,7 +271,7 @@ function Local({ site }: { site: SiteStatus }) {
     `VITE_MENU_IMAGE_BASE_URL=${c.menuImageBaseUrl}`,
   ];
   const keys: [string, string][] = [
-    ["Tenant ID", c.tenantId], ["Stripe publishable key", c.stripePublishableKey], ["Turnstile site key", c.turnstileSiteKey],
+    ["Customer ID", c.tenantId], ["Stripe publishable key", c.stripePublishableKey], ["Turnstile site key", c.turnstileSiteKey],
   ];
   return (
     <Card title="Get started locally">

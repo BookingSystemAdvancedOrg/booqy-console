@@ -17,13 +17,12 @@ bucket (USER_BACKDROPS_BUCKET), under the operator's console/<sub>/ prefix,
 so operator deletion (backdrop.delete_all) removes them too."""
 
 import io
-import re
 
 from botocore.exceptions import ClientError
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .backdrop import _s3
-from .core import ApiError, env
+from .core import S3_MISSING, ApiError, env, is_safe_sub, operator_sub
 
 CONTENT_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 _FORMATS = frozenset({"JPEG", "PNG", "WEBP"})
@@ -31,8 +30,6 @@ MAX_BYTES = 5 * 1024 * 1024
 SIDE = 256
 UPLOAD_EXPIRES_SECONDS = 300
 VIEW_EXPIRES_SECONDS = 3600
-_SAFE_SUB = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
-_MISSING = frozenset({"404", "NoSuchKey", "NotFound", "403", "AccessDenied", "Forbidden"})
 
 
 def avatar_key(sub: str) -> str:
@@ -52,17 +49,14 @@ def _bucket() -> str:
 
 def _own_sub(req) -> str:
     _bucket()
-    sub = (req.claims or {}).get("sub")
-    if not isinstance(sub, str) or not _SAFE_SUB.match(sub):
-        raise ApiError(403, "forbidden", "Only Booqy operators can do this. Sign in with your operator account.")
-    return sub
+    return operator_sub(req)
 
 
 def _head(bucket: str, key: str):
     try:
         return _s3().head_object(Bucket=bucket, Key=key)
     except ClientError as e:
-        if e.response.get("Error", {}).get("Code") in _MISSING:
+        if e.response.get("Error", {}).get("Code") in S3_MISSING:
             return None
         raise
 
@@ -70,7 +64,7 @@ def _head(bucket: str, key: str):
 def url_for(sub) -> str | None:
     """A one-hour link to an operator's picture, or None (none, or not set up)."""
     bucket = env("USER_BACKDROPS_BUCKET", "")
-    if not bucket or not isinstance(sub, str) or not _SAFE_SUB.match(sub):
+    if not bucket or not is_safe_sub(sub):
         return None
     if _head(bucket, avatar_key(sub)) is None:
         return None

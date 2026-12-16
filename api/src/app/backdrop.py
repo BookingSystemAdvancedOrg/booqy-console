@@ -32,7 +32,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .core import ApiError, env, log, regional_client
+from .core import S3_MISSING, ApiError, env, is_safe_sub, log, operator_sub, regional_client
 
 MAX_ITEMS = 20
 CONTENT_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
@@ -45,9 +45,7 @@ VIEW_EXPIRES_SECONDS = 3600
 # Pillow refuses images above twice this (decompression bombs).
 Image.MAX_IMAGE_PIXELS = 60_000_000
 
-_SAFE_SUB = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _IMAGE_ID = re.compile(r"^[0-9a-f]{26}$")
-_MISSING = frozenset({"404", "NoSuchKey", "NotFound", "403", "AccessDenied", "Forbidden"})
 _NOT_FOUND = (404, {"error": "not_found"})
 
 
@@ -87,10 +85,7 @@ class _Owner:
 
 def _owner(req) -> _Owner:
     _bucket()
-    sub = (req.claims or {}).get("sub")
-    if not isinstance(sub, str) or not _SAFE_SUB.match(sub):
-        raise ApiError(403, "forbidden", "Only Booqy operators can do this. Sign in with your operator account.")
-    return _Owner(sub)
+    return _Owner(operator_sub(req))
 
 
 def new_id() -> str:
@@ -161,7 +156,7 @@ def _head(key):
     try:
         return _s3().head_object(Bucket=_bucket(), Key=key)
     except ClientError as e:
-        if e.response.get("Error", {}).get("Code") in _MISSING:
+        if e.response.get("Error", {}).get("Code") in S3_MISSING:
             return None
         raise
 
@@ -310,7 +305,7 @@ def delete_backdrop(req):
 def delete_all(sub: str | None) -> None:
     """Operator deletion: every object under console/<sub>/ and every item.
     Idempotent; skipped when the bucket or table isn't configured."""
-    if not isinstance(sub, str) or not _SAFE_SUB.match(sub):
+    if not is_safe_sub(sub):
         return
     owner = _Owner(sub)
     bucket = env("USER_BACKDROPS_BUCKET", "")

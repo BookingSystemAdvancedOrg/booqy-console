@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Card, ErrorNotice, Field, Modal, Notice, useAction, useLoad } from "./ui";
+import { Card, ErrorNotice, Field, Modal, Notice, fmtDateOnly, useAction, useLoad } from "./ui";
 import type { Location, StaffAccess, Tenant, TenantUser, UserRole } from "../types";
 import { RowActions } from "./RowActions";
 import { SaveBar, useDirty } from "./save";
@@ -67,24 +67,12 @@ function userState(u: TenantUser): { label: string; cls: string } {
   return { label: "Active", cls: "active" };
 }
 
-/** The day only ("1 Sept 2026"): the table sits in a half-width card. */
-function fmtDay(iso?: string) {
-  return iso ? new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" }) : "-";
-}
-
 const SYSTEM_INFO = "The phone assistant books with this account. It has no email or password, so it can't be invited, edited, disabled or removed. It follows the phone assistant, which the restaurant turns on or off on the Telefon page in the admin app.";
 
 export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant; locations: Location[]; refreshed?: number }) {
-  const list = useLoad(() => api.users(tenant.tenantId), [tenant.tenantId]);
-  const [retrying, setRetrying] = useState(false);
-  const retry = async () => { setRetrying(true); await list.reload(); setRetrying(false); };
-  // Only a Refresh pressed after this tab opened, and only after a failed load.
-  const seenRefresh = useRef(refreshed);
-  useEffect(() => {
-    if (refreshed === seenRefresh.current) return;
-    seenRefresh.current = refreshed;
-    if (!list.data && list.error) void retry();
-  }, [refreshed]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Only a Refresh pressed after this tab opened, and only after a failed load, loads it again.
+  const list = useLoad(() => api.users(tenant.tenantId), [tenant.tenantId], { refreshKey: refreshed });
+  const { retrying, retry } = list;
   const row = useAction();
   const [editing, setEditing] = useState<TenantUser | null>(null);
   const [removing, setRemoving] = useState<TenantUser | null>(null);
@@ -136,7 +124,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
                   {!owner && locationName(u.locationId) && <div className="muted small users-table__location" title={locationName(u.locationId)}>{locationName(u.locationId)}</div>}
                 </td>
                 <td className="cell-badge" data-label="Status"><span className={`status status--${s.cls}`}>{s.label}</span></td>
-                <td className="small cell-fact users-table__since" data-label="Since">{fmtDay(u.createdAt)}</td>
+                <td className="small cell-fact users-table__since" data-label="Since">{fmtDateOnly(u.createdAt)}</td>
                 <td className="right fold-actions">
                   {!u.system && !locked && (
                     <RowActions label={`Actions for ${who}`}>

@@ -218,8 +218,12 @@ def _release_claim(tenant_id: str, domain: str) -> None:
         client("dynamodb").delete_item(
             TableName=tenant_table(), Key={"PK": {"S": f"DOMAIN#{domain}"}, "SK": {"S": "TENANT"}},
             ConditionExpression="tenantId = :t", ExpressionAttributeValues={":t": {"S": tenant_id}})
-    except ClientError:
-        pass
+    except ClientError as e:
+        # Only "someone else holds it now" is expected. Anything else leaves the
+        # claim in place and blocks the domain, so it is logged; callers are on
+        # an error path, so this never raises over the original error.
+        if e.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            log.warning("domain claim %s of %s not released: %s", domain, tenant_id, e)
 
 
 def _start_provision(tenant_id: str, domain: str, mode: str, make_primary: bool, actor: str) -> None:
