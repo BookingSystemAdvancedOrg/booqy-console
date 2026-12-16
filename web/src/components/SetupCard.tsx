@@ -45,14 +45,15 @@ export function SetupCard({ tenant }: { tenant: Tenant }) {
       </dl>
       <ul className="setup-steps" aria-label="Setup steps">
         {s.steps.map((step) => {
-          const mixed = (step.locations?.length ?? 0) > 1 && step.locations!.some((l) => l.state !== step.state);
+          const where = step.locations ?? [];
+          const mixed = where.length > 1 && where.some((l) => l.state !== step.state);
           return (
             <li key={step.id}>
               <span>
                 {step.labelEn}
                 {mixed && (
                   <span className="small muted setup-where">
-                    {step.locations!.map((l) => `${l.name || l.locationId}: ${STATE_TEXT[l.state].toLowerCase()}`).join(", ")}
+                    {where.map((l) => `${l.name || l.locationId}: ${STATE_TEXT[l.state].toLowerCase()}`).join(", ")}
                   </span>
                 )}
               </span>

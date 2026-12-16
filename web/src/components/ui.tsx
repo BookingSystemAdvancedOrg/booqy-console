@@ -297,7 +297,9 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
  * nothing changed (no re-render, open forms keep what they hold) and keeps
  * what is on screen when it fails.
  */
-export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
+/** Loads on mount and when `deps` change. `refreshKey` (the page's Refresh counter): when it moves after a
+ *  load failed, the load runs again and `retrying` is true meanwhile. A loaded tab is left to live refresh. */
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = [], opts: { refreshKey?: number } = {}) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -324,6 +326,19 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
     setLoading(true);
     void reload();
   }, [reload]);
+  const [retrying, setRetrying] = useState(false);
+  const retry = async () => {
+    setRetrying(true);
+    try { await reload(); } finally { setRetrying(false); }
+  };
+  const seenKey = useRef(opts.refreshKey);
+  const failed = data === null && error !== null;
+  useEffect(() => {
+    if (opts.refreshKey === seenKey.current) return;
+    seenKey.current = opts.refreshKey;
+    if (!failed) return;
+    void retry();
+  }, [opts.refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadRef = useRef(load);
   useEffect(() => {
     loadRef.current = load;
@@ -336,7 +351,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
     setData((prev) => (sameData(prev, value) ? prev : value));
     return true;
   }, { enabled: data !== null && !loading });
-  return { data, error, loading, reload, setData };
+  return { data, error, loading, reload, setData, retrying, retry };
 }
 
 /** Wraps an action: busy flag, field errors, general error, and `done` for a moment after it worked. */
@@ -371,6 +386,11 @@ export function fmtDate(iso?: string) {
   if (!iso) return "-";
   // en-GB, the console's language: "1 Sept 2026, 12:00" (sv-SE gave "1 sep. 2026 12:00" next to English dates)
   return new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** The day only, "1 Sept 2026": for tables in narrow cards. */
+export function fmtDateOnly(iso?: string | null) {
+  return iso ? new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" }) : "-";
 }
 
 /** Drops empty strings so optional fields are omitted, not sent blank. */

@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { BooqyAccessView, BooqyGrant, BooqyLogRow, BooqyOpened, Tenant } from "../types";
-import { Card, ErrorNotice, Field, Modal, Notice, fmtDate, useAction, useLoad } from "./ui";
+import { Card, ErrorNotice, Field, Modal, Notice, fmtDate, fmtDateOnly, useAction, useLoad } from "./ui";
 import { SkelPage, SkelRows } from "./Skeleton";
 import { Select } from "./Select";
 import { InfoTip } from "./StepFlow";
@@ -46,10 +46,6 @@ export function SelfGrantNotice({ tenantId, result, onUsers }: { tenantId: strin
       </span>
     </Notice>
   );
-}
-
-function day(iso?: string | null) {
-  return iso ? new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" }) : "-";
 }
 
 export function BooqyAccessCard({ tenant, refreshed = 0 }: { tenant: Tenant; refreshed?: number }) {
@@ -106,7 +102,7 @@ export function BooqyAccessCard({ tenant, refreshed = 0 }: { tenant: Tenant; ref
                           <div className="booqy__who">
                             <strong>{g.name}{g.operator === data.me && <span className="muted"> (you)</span>}</strong>
                             {g.email && <span className="muted small">{g.email}</span>}
-                            <span className="muted small">Added {day(g.grantedAt)}{by && ` by ${by}`}</span>
+                            <span className="muted small">Added {fmtDateOnly(g.grantedAt)}{by && ` by ${by}`}</span>
                           </div>
                           {(data.canManage || g.operator === data.me) && (
                             <button type="button" className="btn btn--ghost btn--small" aria-label={`Remove ${g.name}`}
