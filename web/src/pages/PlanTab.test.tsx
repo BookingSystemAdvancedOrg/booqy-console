@@ -299,27 +299,27 @@ async function renderTenant(features: Record<string, boolean>) {
 describe("Integrations tab", () => {
   it("is hidden while Meta ads and Google Business Profile are off", async () => {
     await renderTenant({ reservations: true });
-    expect(screen.queryByRole("button", { name: "Integrations" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Website" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Integrations" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Website" })).toBeInTheDocument();
   });
 
   it("shows after Website when either feature is on", async () => {
     await renderTenant({ googleBusiness: true });
-    const tabs = screen.getAllByRole("button").map((b) => b.textContent);
+    const tabs = screen.getAllByRole("tab").map((b) => b.textContent);
     expect(tabs.indexOf("Integrations")).toBe(tabs.indexOf("Website") + 1);
-    fireEvent.click(screen.getByRole("button", { name: "Integrations" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Integrations" }));
     expect(screen.getByRole("heading", { name: "Integrations" })).toBeInTheDocument();
   });
 
   it("shows with only the phone agent on", async () => {
     await renderTenant({ phoneAgent: true });
-    fireEvent.click(screen.getByRole("button", { name: "Integrations" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Integrations" }));
     expect(screen.getByRole("heading", { name: "Integrations" })).toBeInTheDocument();
   });
 
   it("stays hidden with only events and tickets on", async () => {
     await renderTenant({ events: true });
-    expect(screen.queryByRole("button", { name: "Integrations" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Integrations" })).toBeNull();
   });
 
   it("leaves a retired feature key out of the Overview", async () => {

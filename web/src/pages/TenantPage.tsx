@@ -23,7 +23,7 @@ import { LIMIT_KEYS, LIMITS, type LimitKey } from "../contracts";
 import { Slot, slotOn } from "../slots";
 import { RefreshButton, SaveBar, SaveButton, confirmLeave, useDirty, useFlash } from "../components/save";
 import { SkelBlock, SkelCard, SkelPage } from "../components/Skeleton";
-import { helpSlug } from "../features/help/helpId";
+import { Tabs } from "../components/Tabs";
 import { FreeBadge, FreeFields } from "../components/FreeFields";
 import { FREE_PLAN_ID, formUntil, freeInput, freeProblems, newFreeForm, savedFreeForm, stockholmToday } from "../free";
 import { FeatureList } from "../components/FeatureList";
@@ -50,7 +50,7 @@ export default function TenantPage() {
   const navState = useLocation().state as { selfGrant?: SelfGrant; name?: string } | null;
   const selfGrant = navState?.selfGrant;
   const navigate = useNavigate();
-  const tabsRef = useRef<HTMLElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<Tab>(search.get("stripe") ? "Payments" : search.get("tab") === "billing" ? "Billing" : search.get("tab") === "website" ? "Website" : "Overview");
   const { data, error, loading, reload } = useLoad(() => api.tenant(tenantId), [tenantId]);
   // Refresh also loads a tab (Billing, Website, Users) whose own first load failed.
@@ -74,7 +74,7 @@ export default function TenantPage() {
   // Phones and tablets scroll the tab row sideways: keep the chosen tab in the middle of it.
   useEffect(() => {
     const bar = tabsRef.current;
-    const on = bar?.querySelector<HTMLElement>(".tab--on");
+    const on = bar?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!bar || !on || bar.scrollWidth <= bar.clientWidth) return;
     const left = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
     bar.scrollTo?.({ left, behavior: prefersReducedMotion() ? "auto" : "smooth" });
@@ -159,15 +159,9 @@ export default function TenantPage() {
       )}
       <ErrorNotice error={error} />
 
-      <nav className="tabs tabs--scroll" ref={tabsRef}>
-        {TABS.filter((name) => name !== DANGER && (name !== "Integrations" || hasIntegrations(t))).map((name) => (
-          <button key={name} className={`tab${tab === name ? " tab--on" : ""}`} data-help={`tenant-tab:${helpSlug(name)}`}
-                  onClick={() => goTab(name)}>
-            {name}
-            {name === "Locations" && <span className="tab__n">{t.locationCount}/{t.entitlements.maxLocations}</span>}
-          </button>
-        ))}
-      </nav>
+      <Tabs names={TABS.filter((name) => name !== DANGER && (name !== "Integrations" || hasIntegrations(t)))} value={tab}
+            onSelect={goTab} helpPrefix="tenant-tab" className="tabs tabs--scroll" barRef={tabsRef} label="Customer"
+            suffix={(name) => name === "Locations" && <span className="tab__n">{t.locationCount}/{t.entitlements.maxLocations}</span>} />
 
       {tab === "Overview" && <>
         <Overview detail={data} onSaved={reload} fixField={fixField} onFixed={() => setFixField(null)} />
