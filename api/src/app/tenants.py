@@ -5,7 +5,8 @@ offboarding) is done by the Step Functions workflows in the infrastructure
 repo - this module only writes the rows and starts them."""
 
 import json
-from datetime import date, timedelta
+import os
+from datetime import date, datetime, timedelta
 
 from botocore.exceptions import ClientError
 
@@ -60,7 +61,8 @@ def owner_email_problem(email: str | None, tenant_id: str | None = None) -> str 
     return f"Already used to sign in to {other}. Use another email, e.g. {local}+{domain.split('.')[0]}2@{domain}."
 
 
-# Free: no monthly charge, Growth's features and limits. Not a row in the
+# Free: no monthly charge, Growth's (Pro's) features and limits, except the
+# SMS allowance (FREE_SMS_PER_MONTH). Not a row in the
 # catalog (no Stripe product, nothing to keep in step): derived from
 # PLAN#growth on every read, so it always follows Growth. A limited free
 # period ends on billing.freeUntil (the last free day) and the daily task
@@ -68,6 +70,7 @@ def owner_email_problem(email: str | None, tenant_id: str | None = None) -> str 
 FREE_PLAN_ID = "free"
 FREE_BASE_PLAN_ID = "growth"
 FREE_MONTHS = 3
+FREE_SMS_PER_MONTH = 300       # Free keeps Pro's features but not its SMS allowance (owner 2026-12-17)
 FREE_NOTICE_DAYS = 14          # the owner is told this many days before the first paid day
 
 
@@ -80,6 +83,7 @@ def free_plan(base: dict | None) -> dict | None:
     if not base:
         return None
     return {**base, "planId": FREE_PLAN_ID, "name": "Free", "priceSek": 0, "free": True,
+            "limits": {**(base.get("limits") or {}), "smsPerMonth": FREE_SMS_PER_MONTH},
             "stripePriceId": None, "stripeProductId": None, "GSI1SK": FREE_PLAN_ID}
 
 
@@ -179,7 +183,7 @@ def free_input(f: v.Fields, plan_id: str | None, field: str = "free", current_un
                 out["until"] = day.isoformat()
     then = raw.get("thenPlanId") or "starter"
     if not isinstance(then, str) or then == FREE_PLAN_ID or _plan_row(then) is None:
-        f.fail(f"{field}.thenPlanId", "Pick Starter or Growth.")
+        f.fail(f"{field}.thenPlanId", "Pick the plan that starts after Free.")
     else:
         out["thenPlanId"] = then
     return out
@@ -564,6 +568,31 @@ def _start_onboarding(tenant_id: str, profile: dict, run: int) -> str:
     return profile.get("status", "provisioning")
 
 
+def sms_usage(tenant_id: str, profile: dict) -> dict:
+    """This month's guest SMS against the customer's smsPerMonth allowance
+    (the same counter the application's notification Lambda keeps in the
+    finance table, TENANT#<id> / SMSMONTH#<yyyy-mm>, Stockholm month)."""
+    from zoneinfo import ZoneInfo
+    now = datetime.now(ZoneInfo("Europe/Stockholm"))
+    month = now.strftime("%Y-%m")
+    limits = (profile.get("entitlements") or {}).get("limits") or {}
+    limit = limits.get("smsPerMonth")
+    limit = LIMITS["smsPerMonth"]["default"] if limit is None else int(limit)
+    used = fell = 0
+    table = os.environ.get("FINANCE_TABLE_NAME")
+    if table:
+        try:
+            item = from_ddb(client("dynamodb").get_item(
+                TableName=table, ConsistentRead=True,
+                Key={"PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": f"SMSMONTH#{month}"}}).get("Item")) or {}
+            used, fell = max(0, int(item.get("used") or 0)), int(item.get("fellBack") or 0)
+        except ClientError:
+            pass                                   # shown as 0 rather than failing the page
+    year, mon = int(month[:4]), int(month[5:])
+    resets = f"{year + 1}-01-01" if mon == 12 else f"{year}-{mon + 1:02d}-01"
+    return {"month": month, "used": used, "limit": limit, "fellBack": fell, "resetsOn": resets}
+
+
 def get_tenant(req) -> tuple[int, dict]:
     tenant_id = req.path["tenantId"]
     profile = get_profile(tenant_id)
@@ -591,6 +620,7 @@ def get_tenant(req) -> tuple[int, dict]:
     from .zones import list_zones          # zones imports this module
     return 200, {
         "tenant": public(profile),
+        "smsUsage": sms_usage(tenant_id, profile),
         "domains": [{**{k: val for k, val in d.items() if k not in HIDDEN}, "primary": d.get("domain") == primary}
                     for d in domains],
         "zones": list_zones(tenant_id),
