@@ -167,8 +167,8 @@ describe("NewTenantPage Booqy super user", () => {
 
 describe("NewTenantPage Free plan", () => {
   const PLANS = [
-    { planId: "starter", name: "Starter", maxLocations: 1, features: {}, priceSek: 499 },
-    { planId: "growth", name: "Growth", maxLocations: 3, features: { catering: true }, priceSek: 899 },
+    { planId: "starter", name: "Bas", maxLocations: 1, features: {}, priceSek: 1995 },
+    { planId: "growth", name: "Pro", maxLocations: 3, features: { catering: true }, priceSek: 4995 },
     { planId: "free", name: "Free", maxLocations: 3, features: { catering: true }, priceSek: 0, free: true },
   ];
 
@@ -189,32 +189,31 @@ describe("NewTenantPage Free plan", () => {
     expect(screen.getByText("1 location")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Free for 3 months/ })).toBeChecked();
     expect(screen.getByTestId("free-until")).toHaveTextContent(/^Free until \d{1,2} \w{3} \d{4}$/);
-    expect(selectValue(screen.getByLabelText(/^Then switch to/))).toBe("");
+    // Pro is pre-selected as the plan after Free, with its price.
+    expect(selectValue(screen.getByLabelText(/^Then switch to/))).toBe("growth");
+    expect(screen.getByLabelText(/^Monthly price after Free/)).toHaveValue(4995);
     expect(screen.getByLabelText(/^Locations/)).toHaveValue(1);               // Free starts at 1
-    done();
-    expect(screen.getByText("Pick the plan after Free")).toBeInTheDocument();
-    expect(screen.getByText("Set the monthly price after Free")).toBeInTheDocument();
-    expect(document.getElementById("f-locations.0.name")).toBeNull();          // still on step 4
-    pick(screen.getByLabelText(/^Then switch to/), "Starter");
-    expect(screen.getByLabelText(/^Monthly price after Free/)).toHaveValue(499);
+    pick(screen.getByLabelText(/^Then switch to/), "Bas");
+    expect(screen.getByLabelText(/^Monthly price after Free/)).toHaveValue(1995);
     expect(screen.queryByText("Pick the plan after Free")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More locations" }));
     done(); done(); done();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
     const body = mocks.createTenant.mock.calls[0][0];
     expect(body).toMatchObject({ planId: "free", free: { preset: "3m", thenPlanId: "starter" }, overrides: { maxLocations: 2 } });
-    expect(body.billing).toMatchObject({ priceSek: 499, collectionPreference: "card" });
+    expect(body.billing).toMatchObject({ priceSek: 1995, collectionPreference: "card" });
   });
 
   it("the price after Free follows the plan after it unless the operator typed one", async () => {
     await pickFree();
     const plan = screen.getByLabelText(/^Then switch to/), price = screen.getByLabelText(/^Monthly price after Free/);
-    pick(plan, "Starter");
-    expect(price).toHaveValue(499);
-    pick(plan, "Growth");
-    expect(price).toHaveValue(899);                                            // not Starter's price on Growth
+    expect(price).toHaveValue(4995);                                           // Pro, pre-selected
+    pick(plan, "Bas");
+    expect(price).toHaveValue(1995);
+    pick(plan, "Pro");
+    expect(price).toHaveValue(4995);                                           // not Bas's price on Pro
     fireEvent.change(price, { target: { value: "700" } });
-    pick(plan, "Starter");
+    pick(plan, "Bas");
     expect(price).toHaveValue(700);                                            // an own price stays
   });
 
@@ -229,7 +228,7 @@ describe("NewTenantPage Free plan", () => {
   it("six months, then an own price after Free, invoiced with 30 days", async () => {
     await pickFree();
     fireEvent.click(screen.getByRole("radio", { name: /Free for 6 months/ }));
-    pick(screen.getByLabelText(/^Then switch to/), "Growth");
+    pick(screen.getByLabelText(/^Then switch to/), "Pro");
     fireEvent.change(screen.getByLabelText(/^Monthly price after Free/), { target: { value: "0" } });
     done();
     expect(screen.getByText("Set the monthly price after Free")).toBeInTheDocument();

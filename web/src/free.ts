@@ -82,6 +82,9 @@ export interface FreeForm {
   keptUntil?: string | null;
 }
 
+/** The plan pre-selected as the one after Free (Pro; the id stayed growth). */
+export const DEFAULT_THEN_PLAN_ID = "growth";
+
 /** A new Free period: 3 months, the plan after it still to pick. */
 export function newFreeForm(): FreeForm {
   return { preset: "3m", thenPlanId: "" };

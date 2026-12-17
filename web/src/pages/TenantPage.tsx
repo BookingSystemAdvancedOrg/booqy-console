@@ -1,7 +1,7 @@
 import { FormEvent, Fragment, useEffect, useRef, useState, useLayoutEffect } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { MenuButton } from "../components/RowActions";
-import { prefersReducedMotion } from "../components/motion";
+import { CountUp, prefersReducedMotion } from "../components/motion";
 import { morphTo, plainClick } from "../viewTransition";
 import { api, ApiError } from "../api";
 import {
@@ -351,6 +351,15 @@ function Overview({ detail, onSaved, fixField, onFixed }: {
           <dl className="dl">
             <Row label="Owner" value={t.ownerName && `${t.ownerName} · ${t.ownerEmail}`} />
             <Row label="Plan" value={`${planName(t.planId, plans.data)} - ${t.locationCount} of ${t.entitlements.maxLocations} locations`} />
+            {detail.smsUsage && (
+              <>
+                <dt>SMS this month</dt>
+                <dd data-testid="sms-usage">
+                  <span className="mono"><CountUp value={detail.smsUsage.used} format={(n) => String(Math.round(n))} /> / {detail.smsUsage.limit}</span>
+                  {detail.smsUsage.fellBack > 0 && <span className="muted small"> ({detail.smsUsage.fellBack} by e-mail)</span>}
+                </dd>
+              </>
+            )}
             <Row label="Features" value={Object.entries(contractFeatures(t.entitlements.features)).filter(([, on]) => on).map(([k]) => featureLabel(k)).join(", ")} />
             <Row label="Payments" value={t.stripe?.chargesEnabled ? "Ready" : t.stripe?.accountId ? "Stripe setup not finished" : "No Stripe account yet"} />
             <Row label="Website" value={t.primaryDomain} />

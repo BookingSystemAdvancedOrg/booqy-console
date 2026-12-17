@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -65,11 +65,11 @@ describe("Customer page plan name (finding 211)", () => {
     expect(await screen.findByText("Starter Plus - 1 of 1 locations")).toBeInTheDocument();
   });
 
-  it("capitalises the id while the plans are not there", async () => {
+  it("uses the known name while the plans are not there", async () => {
     mocks.tenant.mockReset().mockResolvedValue(detail);
     mocks.plans.mockReset().mockRejectedValue(new TypeError("Failed to fetch"));
     renderPage();
-    expect(await screen.findByText("Starter - 1 of 1 locations")).toBeInTheDocument();
+    expect(await screen.findByText("Bas - 1 of 1 locations")).toBeInTheDocument();
   });
 });
 
@@ -199,5 +199,16 @@ describe("Customer page Users tab: every account", () => {
     expect(tid).toBe("t1");
     expect(body).toMatchObject({ role: "staff_user", name: "Sam", email: "sam@roma.se", locationId: "l1",
                                  access: { add: ["personal"], remove: [], version: 7 } });
+  });
+});
+
+describe("Customer page SMS this month", () => {
+  it("shows the used and the allowed SMS, and how many went by e-mail", async () => {
+    mocks.tenant.mockReset().mockResolvedValue({ ...detail, smsUsage: { month: "2026-12", used: 142, limit: 600, fellBack: 3, resetsOn: "2027-01-01" } } as TenantDetail);
+    mocks.plans.mockReset().mockResolvedValue([]);
+    renderPage();
+    const row = await screen.findByTestId("sms-usage");
+    await waitFor(() => expect(row).toHaveTextContent("142 / 600"));
+    expect(row).toHaveTextContent("3 by e-mail");
   });
 });
