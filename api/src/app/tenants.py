@@ -833,6 +833,83 @@ def apply_plan(tenant_id: str, profile: dict, plan: dict, actor: str, *, overrid
     return tenant, subscription
 
 
+# The plan catalogue changed on 2026-12-17 (Bas, Plus, Pro; new smsPerMonth
+# limit, features moved down to the cheaper plans). A tenant's entitlements
+# are copied from its plan only when a plan is assigned, so the existing
+# customers get the new catalogue once, here (the daily task runs it until
+# every customer has the mark).
+CATALOGUE = "2026-12-17"
+CATALOGUE_PLANS = ("starter", "growth", FREE_PLAN_ID)
+_OLD_CATALOGUE_ZERO_LIMITS = ("phoneAgentMinutesPerMonth",)    # 0 on every plan before, so an unchanged 0 follows the plan
+
+
+def _catalogue_entitlements(ent: dict, plan: dict) -> tuple[dict, list[str]]:
+    """The tenant's features and limits brought up to its plan's: features the
+    plan has on are turned on, limits the tenant lacks are copied (a limit the
+    tenant has stays, so an operator's override survives; an untouched 0 on
+    a limit that was 0 on every old plan follows the plan). Features an
+    operator turned off on a dev twin stay off. Returns (entitlements, added features)."""
+    features = {k: bool(on) for k, on in (ent.get("features") or {}).items()}
+    twin_off = set(ent.get("twinOff") or ())
+    added = [k for k, on in _known_features(plan.get("features")).items()
+             if on and not features.get(k) and k not in twin_off]
+    for k in added:
+        features[k] = True
+    limits = {k: int(val) for k, val in (ent.get("limits") or {}).items()}
+    for k, val in _known_limits(plan.get("limits")).items():
+        if k not in limits or (k in _OLD_CATALOGUE_ZERO_LIMITS and limits[k] == 0 and int(val) > 0):
+            limits[k] = int(val)
+    return {"features": features, "limits": limits}, added
+
+
+def reapply_catalogue(actor: str = "catalogue", *, dry_run: bool = False, profiles: list[dict] | None = None) -> dict:
+    """One-off and idempotent: every Bas, Pro and Free customer gets the
+    features and limits of the new catalogue (see _catalogue_entitlements) and
+    entitlements.catalogue = CATALOGUE, so it is done once per customer and a
+    later change in the console is never overwritten. maxLocations, the plan
+    id and the price are not touched (the price follows the plan row by
+    itself). Returns {"updated": [tenantId], "failed": [text], "dryRun": bool}."""
+    if profiles is None:
+        profiles = query_all(TableName=tenant_table(), IndexName="GSI1", KeyConditionExpression="GSI1PK = :t",
+                             ExpressionAttributeValues={":t": {"S": "TENANT"}})
+    plans: dict[str, dict | None] = {}
+    updated, failed = [], []
+    for profile in profiles:
+        ent, plan_id, tenant_id = profile.get("entitlements"), profile.get("planId"), profile.get("tenantId")
+        if plan_id not in CATALOGUE_PLANS or not isinstance(ent, dict) or ent.get("catalogue") == CATALOGUE:
+            continue
+        try:
+            if plan_id not in plans:
+                plans[plan_id] = get_plan(plan_id)
+            plan = plans[plan_id]
+            if not plan:
+                continue
+            new, added = _catalogue_entitlements(ent, plan)
+            if dry_run:
+                updated.append(tenant_id)
+                continue
+            values = {":f": to_ddb_value(new["features"]), ":l": to_ddb_value(new["limits"]), ":c": {"S": CATALOGUE},
+                      ":p": {"S": plan_id}, ":n": {"S": now_iso()}, ":b": {"S": actor}}
+            expression = ("SET entitlements.features = :f, entitlements.limits = :l, entitlements.catalogue = :c, "
+                          "updatedAt = :n, updatedBy = :b")
+            if added:
+                values[":ever"] = to_ddb_value(set(added))
+                expression += " ADD entitlements.featuresEver :ever"
+            client("dynamodb").update_item(
+                TableName=tenant_table(), Key=tkey(tenant_id), UpdateExpression=expression,
+                ConditionExpression="attribute_exists(PK) AND planId = :p AND attribute_not_exists(entitlements.catalogue)",
+                ExpressionAttributeValues=values)
+            write_audit(tenant_id, "catalogue_applied", actor, {
+                "catalogue": CATALOGUE, "planId": plan_id, "featuresTurnedOn": added,
+                "limits": {k: val for k, val in new["limits"].items() if (ent.get("limits") or {}).get(k) != val}})
+            updated.append(tenant_id)
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                continue                            # changed or done in the meantime: the next run looks again
+            failed.append(f"{tenant_id}: {e}"[:300])
+    return {"updated": updated, "failed": failed, "dryRun": dry_run}
+
+
 def ensure_billing_map(tenant_id: str) -> None:
     """PROFILE.billing exists (empty map) so nested fields can be set."""
     client("dynamodb").update_item(
