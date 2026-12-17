@@ -50,7 +50,7 @@ from . import validation as v
 from .core import (CENTS, SAFE_MESSAGES, STOCKHOLM, ApiError, client, env, error_body, log, now_iso, not_while, query_all,
                    tenant_table, to_ddb, to_ddb_value, write_audit)
 from .stripe_connect import stripe_request
-from .tenants import (FREE_NOTICE_DAYS, FREE_PLAN_ID, add_months, apply_plan, ensure_billing_map, get_plan, get_profile, offboard_tenant,
+from .tenants import (FREE_NOTICE_DAYS, FREE_PLAN_ID, add_months, apply_plan, ensure_billing_map, get_plan, get_profile, offboard_tenant, reapply_catalogue,
                       resume_tenant, suspend_tenant, tkey)
 
 COLLECTION_METHODS = ("send_invoice", "charge_automatically")
@@ -3062,7 +3062,15 @@ def dunning_task(event: dict, context) -> dict:
     free_notices, free_switched, ops, overdue_all = [], [], [], []
     from .website import stockholm_today           # website imports nothing from here
     today = stockholm_today(now)
-    for profile in _all_profiles():
+    profiles = _all_profiles()
+    try:
+        # The new plan catalogue (2026-12-17) reaches the existing customers once; a no-op afterwards.
+        catalogue = reapply_catalogue(actor, profiles=profiles)
+        failed += [f"catalogue {x}" for x in catalogue["failed"]]
+    except (ClientError, BotoCoreError) as e:
+        catalogue = {"updated": []}
+        failed.append(f"catalogue: {e}"[:300])
+    for profile in profiles:
         billing = _billing(profile)
         tenant_id, name = profile["tenantId"], profile.get("name") or profile["tenantId"]
         days = _days_since(billing.get("pastDueSince"))
@@ -3153,8 +3161,10 @@ def dunning_task(event: dict, context) -> dict:
     summary = {"status": "done", "limitDays": limit, "suspended": suspended, "resumed": resumed, "failed": failed,
                "reminded": reminded, "fees": fees, "interest": interest, "converted": converted, "offboarded": offboarded,
                "freeNotices": free_notices, "freeSwitched": free_switched, "opsReminders": ops,
-               "overdue": len(overdue_all), "overdueSummarySent": overdue_sent}
-    if suspended or resumed or failed or reminded or fees or interest or converted or offboarded or free_notices or free_switched:
+               "overdue": len(overdue_all), "overdueSummarySent": overdue_sent,
+               **({"catalogueApplied": catalogue["updated"]} if catalogue["updated"] else {})}
+    if (suspended or resumed or failed or reminded or fees or interest or converted or offboarded or free_notices
+            or free_switched or catalogue["updated"]):
         lines = [f"Dunning ({env('ENVIRONMENT', 'dev')})" + (f": suspends after {limit} days past due." if limit > 0
                  else ": nothing is suspended automatically."), ""]
         lines += [f"Reminder sent: {r}" for r in reminded] + [f"Fee invoiced: {f}" for f in fees]
@@ -3162,6 +3172,7 @@ def dunning_task(event: dict, context) -> dict:
         lines += [f"Try-out became a subscription: {c}" for c in converted] + [f"Offboarded (subscription ended): {o}" for o in offboarded]
         lines += [f"Free ends in {FREE_NOTICE_DAYS} days: {n}" for n in free_notices]
         lines += [f"Free ended, switched: {w}" for w in free_switched]
+        lines += [f"New plan catalogue applied: {t}" for t in catalogue["updated"]]
         lines += [f"Suspended: {s}" for s in suspended] + [f"Resumed: {r}" for r in resumed] + [f"FAILED: {x}" for x in failed]
         topic = env("ALERT_TOPIC_ARN", "")
         if topic:
@@ -3188,6 +3199,10 @@ def finance_task(event: dict, context) -> dict:
         remaining = getattr(context, "get_remaining_time_in_millis", None)
         deadline = time.monotonic() + remaining() / 1000 - 30 if remaining else None
         return {"status": "done", **run_invoicing("invoicing", dry_run=event.get("dryRun") is True, deadline=deadline)}
+    if event.get("financeTask") == "reapply_catalogue":
+        # The new plan catalogue (2026-12-17) for the existing customers; the daily dunning task does
+        # it too. {"dryRun": true} lists who would change without writing.
+        return {"status": "done", **reapply_catalogue("catalogue", dry_run=event.get("dryRun") is True)}
     if event.get("financeTask") == "migrate_to_advance":
         # The one-shot switch from the 25th-in-arrears cycle: {"dryRun": true}
         # first (the default), then {"dryRun": false}. Every agreement on the

@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from conftest import NEW_TENANT, call
+from conftest import NEW_TENANT, REGION, call
 from test_billing import _activate, _profile, _set_billing, finance, stripe  # noqa: F401 (fixtures)
 
 
@@ -29,6 +29,14 @@ def _add_months(day, months):
     return add_months(day, months)
 
 
+def _sms_limits(aws, starter=600, growth=2500):
+    """The catalogue's SMS allowances (the PLAN rows of tfvars)."""
+    for plan, value in (("starter", starter), ("growth", growth)):
+        aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"PLAN#{plan}"}, "SK": {"S": "PLAN"}},
+                               UpdateExpression="SET limits = :l",
+                               ExpressionAttributeValues={":l": {"M": {"smsPerMonth": {"N": str(value)}}}})
+
+
 def _free(aws, tenant, until, then="starter", told=False, **body):
     """On Free with `until` as its last free day (set directly: the API wants
     at least 14 days ahead), told = the owner has had the notice for it."""
@@ -40,6 +48,7 @@ def _free(aws, tenant, until, then="starter", told=False, **body):
 
 
 def test_plans_list_free_with_growths_features_and_no_price(aws):
+    _sms_limits(aws)
     status, body = call("GET /platform/plans")
     assert status == 200
     by_id = {p["planId"]: p for p in body["plans"]}
@@ -47,7 +56,8 @@ def test_plans_list_free_with_growths_features_and_no_price(aws):
     free, growth = by_id["free"], by_id["growth"]
     assert free["name"] == "Free" and free["priceSek"] == 0 and free["free"] is True and growth["free"] is False
     assert free["features"] == growth["features"] and free["maxLocations"] == growth["maxLocations"]
-    assert free["limits"] == growth["limits"]
+    # Pro's limits, except the SMS allowance: Free gets 300 a month (owner 2026-12-17).
+    assert growth["limits"] == {"smsPerMonth": 2500} and free["limits"] == {"smsPerMonth": 300}
     assert body["freeDefaultUntil"] == (_add_months(_today(), 3) - timedelta(days=1)).isoformat()
 
 
@@ -71,11 +81,13 @@ def test_setting_free_defaults_to_three_months_then_starter(finance, stripe, aws
 
 
 def test_free_entitlements_equal_growth(aws, tenant):
+    _sms_limits(aws)
     call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant}, body={"planId": "growth"})
     growth = _profile(aws, tenant)["entitlements"]
     call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant}, body={"planId": "free", "free": {"until": None}})
     free = _profile(aws, tenant)["entitlements"]
-    assert {k: free[k] for k in ("maxLocations", "features", "limits")} == {k: growth[k] for k in ("maxLocations", "features", "limits")}
+    assert {k: free[k] for k in ("maxLocations", "features")} == {k: growth[k] for k in ("maxLocations", "features")}
+    assert growth["limits"] == {"smsPerMonth": 2500} and free["limits"] == {"smsPerMonth": 300}
 
 
 def test_no_end_date_stays_free(finance, stripe, aws, tenant, mails):
@@ -599,3 +611,47 @@ def test_free_saved_before_the_flag_treats_frees_own_number_as_not_chosen(financ
     assert "freeLocationsChosen" not in _profile(aws, tenant)["billing"]
     assert "now Starter" in free_step(_profile(aws, tenant), _today(), "dunning")["switched"]
     assert _profile(aws, tenant)["entitlements"]["maxLocations"] == 1
+
+
+def test_a_customer_on_free_gets_300_sms_and_the_operator_can_override_it(finance, stripe, aws, tenant):
+    _sms_limits(aws)
+    _activate(aws, tenant)
+    status, body = call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant}, body={"planId": "free"})
+    assert status == 200, body
+    assert body["tenant"]["entitlements"]["limits"]["smsPerMonth"] == 300
+    status, body = call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant},
+                        body={"planId": "free", "overrides": {"limits": {"smsPerMonth": 900}}})
+    assert status == 200, body
+    assert body["tenant"]["entitlements"]["limits"]["smsPerMonth"] == 900
+    status, body = call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant},
+                        body={"planId": "free", "overrides": {"limits": {"smsPerMonth": 100001}}})
+    assert status == 400
+    status, body = call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant}, body={"planId": "growth"})
+    assert body["tenant"]["entitlements"]["limits"]["smsPerMonth"] == 2500   # off Free: Pro's own allowance
+
+
+def test_after_free_the_default_plan_is_still_the_cheapest(finance, stripe, aws, tenant):
+    _activate(aws, tenant)
+    status, body = call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant}, body={"planId": "free"})
+    assert status == 200 and body["tenant"]["billing"]["freeThenPlanId"] == "starter"
+
+
+def test_tenant_detail_shows_this_months_sms_used_and_limit(finance, stripe, aws, tenant):
+    import boto3
+    from app import tenants
+    _sms_limits(aws)
+    _activate(aws, tenant)
+    call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant}, body={"planId": "free"})
+    status, body = call("GET /platform/tenants/{tenantId}", {"tenantId": tenant})
+    usage = body["smsUsage"]
+    assert status == 200 and usage["used"] == 0 and usage["limit"] == 300 and usage["fellBack"] == 0
+    month = usage["month"]
+    ddb = boto3.client("dynamodb", region_name=REGION)
+    ddb.put_item(TableName="dev-finance", Item={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": f"SMSMONTH#{month}"},
+                                                 "used": {"N": "412"}, "fellBack": {"N": "3"}})
+    ddb.put_item(TableName="dev-finance", Item={"PK": {"S": "TENANT#other"}, "SK": {"S": f"SMSMONTH#{month}"},
+                                                 "used": {"N": "9"}})
+    call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant}, body={"planId": "starter"})
+    usage = call("GET /platform/tenants/{tenantId}", {"tenantId": tenant})[1]["smsUsage"]
+    assert (usage["used"], usage["limit"], usage["fellBack"]) == (412, 600, 3)
+    assert usage["resetsOn"] > month and tenants.FREE_SMS_PER_MONTH == 300

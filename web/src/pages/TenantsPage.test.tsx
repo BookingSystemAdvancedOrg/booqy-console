@@ -205,12 +205,12 @@ describe("Customers when the invoices fail (finding 191)", () => {
 });
 
 describe("Plan column (finding 211)", () => {
-  it("shows the plan's name, and the id capitalised for a plan not in the list", async () => {
+  it("shows the plan's name, and the known name (else the id capitalised) for a plan not in the list", async () => {
     mocks.plans.mockResolvedValue([{ planId: "starter", name: "Starter Plus", maxLocations: 3, features: {} }]);
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "All" }));
     expect((await cardOf("Pizzeria Roma")).querySelector('td[data-label="Plan"]')).toHaveTextContent(/^Starter Plus$/);
-    expect((await cardOf("Krogen Norr")).querySelector('td[data-label="Plan"]')).toHaveTextContent(/^Growth$/);
+    expect((await cardOf("Krogen Norr")).querySelector('td[data-label="Plan"]')).toHaveTextContent(/^Pro$/);
   });
 });
 

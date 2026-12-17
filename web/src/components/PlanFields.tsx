@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import "./planFields.css";
 
-/** A plan card's one line: Free has no charge, Starter one location, Growth several. */
+/** A plan card's one line: Free has no charge, else the plan's locations. */
 export function planLine(p: { free?: boolean; maxLocations: number }): string {
   if (p.free) return "No charge";
   return p.maxLocations > 1 ? "Multiple locations" : "1 location";

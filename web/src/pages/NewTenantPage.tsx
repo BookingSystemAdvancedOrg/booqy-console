@@ -18,7 +18,7 @@ import { STEPS, progressPct, stepOfField, stepProblems, type StepId } from "./ne
 import { FreeFields } from "../components/FreeFields";
 import { FeatureList } from "../components/FeatureList";
 import { LocationStepper, SelectAllFeatures, defaultLocations, planLine } from "../components/PlanFields";
-import { FREE_PLAN_ID, formUntil, freeInput, freeLabel, freeProblems, newFreeForm, stockholmToday } from "../free";
+import { DEFAULT_THEN_PLAN_ID, FREE_PLAN_ID, formUntil, freeInput, freeLabel, freeProblems, newFreeForm, stockholmToday } from "../free";
 
 const PLATFORM_DOMAIN = import.meta.env.VITE_PLATFORM_DOMAIN;
 
@@ -35,6 +35,7 @@ export const featureLabel = (k: string) => (FEATURE_LABELS as Record<string, { e
 /** The input label of each contract limit (CONTRACTS.md 8.3); a new limit without one fails typecheck. */
 export const LIMIT_LABELS: Record<LimitKey, string> = {
   phoneAgentMinutesPerMonth: "Phone agent minutes per month",
+  smsPerMonth: "SMS per month",
 };
 /** A plan's or tenant's value of a limit (else the contract default), as input text. */
 export const limitValue = (k: LimitKey, limits?: Limits) => String(limits?.[k] ?? LIMITS[k].default);
@@ -154,6 +155,16 @@ export default function NewTenantPage() {
   const [featureEdits, setFeatureEdits] = useState<Record<string, boolean>>({});
   const [locationsAllowed, setLocationsAllowed] = useState<number | null>(null);
   useEffect(() => { setFeatureEdits({}); setLocationsAllowed(null); }, [f.planId]);
+  // Pro is pre-selected as the plan after Free (once, when the plans arrive); its price follows.
+  const thenDefaulted = useRef(false);
+  useEffect(() => {
+    if (thenDefaulted.current || !plans.data) return;
+    thenDefaulted.current = true;
+    const pro = plans.data.find((p) => p.planId === DEFAULT_THEN_PLAN_ID && !p.free);
+    if (!pro) return;
+    setFree((cur) => (cur.thenPlanId ? cur : { ...cur, thenPlanId: pro.planId }));
+    setFreePrice((cur) => (cur === "" && pro.priceSek != null ? String(pro.priceSek) : cur));
+  }, [plans.data]);
   // Created: the celebration runs before setup (the customer exists already).
   const [won, setWon] = useState(false);
   const celebrateTimer = useRef<number | null>(null);

@@ -15,7 +15,7 @@ export interface Plan {
   limits?: Limits;
   /** Monthly price excluding VAT (the plan's default; a customer can have their own). */
   priceSek?: number | null;
-  /** The Free plan: no monthly charge, Growth's features. */
+  /** The Free plan: no monthly charge, Pro's features. */
   free?: boolean;
 }
 
@@ -350,6 +350,17 @@ export interface TenantDetail {
   userCount: number;
   onboarding: { status: string; startDate: string; stopDate?: string } | null;
   audit: AuditEntry[];
+  /** Guest SMS sent this calendar month against the smsPerMonth allowance. */
+  smsUsage?: SmsUsage;
+}
+
+export interface SmsUsage {
+  month: string;
+  used: number;
+  limit: number;
+  /** Messages that went by e-mail because the allowance was used up. */
+  fellBack: number;
+  resetsOn: string;
 }
 
 export type UserRole = "owner_user" | "staff_user";
