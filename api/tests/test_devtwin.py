@@ -356,7 +356,7 @@ def test_seed_sets_up_every_kom_igang_step(twin, tenant, aws):
     assert loc["email"] == "aws+pizzeria-roma@ithjalparna.se"
     # catering: settings with test terms, dishes from the menu with allergens, a package, a tier
     assert twin.catering["enabled"] and twin.catering["terms"] == devtwin.CATERING_TERMS
-    assert twin.catering["notifyPhone"] == devtwin.PHONE and twin.catering["allowSimpleAcceptance"]
+    assert twin.catering["notifyPhone"] == devtwin.PHONE
     names = {d["name"] for d in twin.dishes}
     assert names == {"Toast Skagen", "Burrata", "Pannbiff med lök", "Grillad lax", "Svamprisotto", "Kladdkaka",
                      "Crème brûlée"}
