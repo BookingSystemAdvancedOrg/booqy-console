@@ -751,9 +751,10 @@ export interface FinanceKpis {
   sms: number;
   /** Customers on the Free plan (0 kr MRR). */
   freeCustomers?: number;
-  /** SMS are included in the price: the parts sent and their share of the AWS bill (our cost, USD). */
+  /** SMS are included in the price: the parts sent and their share of the AWS bill (our cost, USD;
+   * null for one location, which has no cost split). */
   smsParts: number;
-  smsCostUsd: number;
+  smsCostUsd: number | null;
 }
 
 export interface CostSplit { baseline: number; requests: number; email: number; sms: number }
@@ -803,8 +804,10 @@ export interface FinanceTenantRow {
   outstandingSek: number;
   /** MRR over the range (see FinanceKpis.recurringSek); the margin is this minus the cost. */
   recurringSek?: number;
-  costUsd: number;
-  costSplitUsd: CostSplit;
+  /** Every cost figure and the margin are null while the AWS cost is not loaded. */
+  costUsd: number | null;
+  /** Also null for one location, as is smsCostUsd. */
+  costSplitUsd: CostSplit | null;
   marginSek: number | null;
   marginPct: number | null;
   bookings: number;
@@ -814,7 +817,7 @@ export interface FinanceTenantRow {
   sms: number;
   marketingEmails: number;
   smsParts: number;
-  smsCostUsd: number;
+  smsCostUsd: number | null;
   /** On the Free plan (MRR 0), with its last free day. */
   free?: boolean;
   freeUntil?: string | null;

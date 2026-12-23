@@ -35,6 +35,11 @@ describe("billing periods (calendar months)", () => {
     expect(daysBetween("2026-09-01", "2026-09-21")).toBe(daysBetween(now.from, now.to));
     expect(previousSpanRange({ from: "2026-08-01", to: "2026-10-21" }, 3).from).toBe("2026-05-01");
   });
+  it("never lets the comparison run into the picked period after shorter months", () => {
+    expect(previousSpanRange({ from: "2026-07-01", to: "2026-07-31" }, 1)).toEqual({ from: "2026-06-01", to: "2026-06-30" });
+    expect(previousSpanRange({ from: "2026-03-01", to: "2026-03-31" }, 1)).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(previousSpanRange({ from: "2026-05-01", to: "2026-07-31" }, 3)).toEqual({ from: "2026-02-01", to: "2026-04-30" });
+  });
 });
 
 describe("formatting", () => {

@@ -223,6 +223,40 @@ describe("FinancePage", () => {
     await waitFor(() => expect(screen.queryByLabelText("Location")).not.toBeInTheDocument());
   });
 
+  it("says which customers the Stripe import could not read instead of 'Imported'", async () => {
+    const user = userEvent.setup();
+    mocks.financeStripeSync.mockResolvedValue({ sync: { tenants: 2, invoices: 0, booked: 0, errors: ["Pizzeria Roma: Stripe is busy."] } });
+    renderPage();
+    await screen.findAllByText("2 980 kr");
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Import from Stripe" }));
+    expect(await screen.findByText("Pizzeria Roma: Stripe is busy.")).toBeInTheDocument();
+    expect(screen.getByText("Not everything was imported from Stripe.")).toBeInTheDocument();
+    expect(screen.queryByText("Imported")).not.toBeInTheDocument();
+  });
+
+  it("leaves out the cost breakdown and SMS cost for one location", async () => {
+    const user = userEvent.setup();
+    mocks.financeOverview.mockImplementation(async (p: { locationId?: string | null }) => {
+      const base = overview();
+      const one = !!p.locationId;
+      return {
+        ...base, locations: [{ locationId: "loc-1", name: "Södermalm" }],
+        period: { ...base.period, tenantId: "t1", locationId: p.locationId ?? null },
+        tenants: one ? base.tenants.map((t) => ({ ...t, costSplitUsd: null, smsCostUsd: null })) : base.tenants,
+      };
+    });
+    renderPage();
+    await screen.findAllByText("2 980 kr");
+    expect(screen.getByText("What the AWS cost is for")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Filter by customer"), "roma");
+    await user.click(await screen.findByRole("option", { name: /Pizzeria Roma/ }));
+    await user.click(await screen.findByRole("combobox", { name: "Location" }));
+    await user.click(screen.getByRole("option", { name: "Södermalm" }));
+    await waitFor(() => expect(screen.queryByText("What the AWS cost is for")).not.toBeInTheDocument());
+    expect(screen.queryByText(/\$[\d.,]+ cost/)).not.toBeInTheDocument();
+  });
+
   it("sorts the table by a column", async () => {
     const user = userEvent.setup();
     renderPage();

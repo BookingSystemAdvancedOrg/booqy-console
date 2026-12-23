@@ -487,6 +487,9 @@ def test_offboarding_releases_the_own_domain(od, aws, tenant):
     status, _ = call("POST /platform/tenants/{tenantId}/offboard", {"tenantId": tenant}, {"confirmSlug": "pizzeria-roma"})
     assert status == 202
     assert od.kvs.keys == {} and {"action": "devDomain", "op": "unmount", "tenantId": tenant, "host": "dev.roma.se"} in od.site.calls
+    row = aws["ddb"].get_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "ZONE#roma.se"}})["Item"]
+    assert row["status"] == {"S": "removed"} and row["devStatus"] == {"S": "removed"}      # can be added again
+    assert row["statusDetail"] == {"S": "Detached at offboarding"}
 
 
 # ------------------------------------------------------- transfer-out code

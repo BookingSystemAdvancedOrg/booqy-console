@@ -61,7 +61,7 @@ export default function PaymentsView({ reloadRef }: { reloadRef?: MutableRefObje
         </div>
         <div className="chips" role="group" aria-label="Status">
           {STATUSES.map((st) => (
-            <button key={st.id} className={`chip${status === st.id ? " chip--on" : ""}`} onClick={() => setStatus(st.id)}>
+            <button key={st.id} className={`chip${status === st.id ? " chip--on" : ""}`} aria-pressed={status === st.id} onClick={() => setStatus(st.id)}>
               {st.label}{s && st.id !== "all" ? <span className="chip__n">{st.id === "overdue" ? s.overdue : s[st.id]}</span> : null}
             </button>
           ))}

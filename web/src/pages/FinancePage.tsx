@@ -56,6 +56,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
   const data: FinanceOverview | null = loaded?.now ?? null;
   const before = loaded?.before?.kpis ?? null;
   const sync = useAction();
+  const [syncErrors, setSyncErrors] = useState<string[]>([]);       // customers the import could not read
   // The header Refresh reloads the view on screen: the Payments list registers its own reload here.
   const paymentsReload = useRef<(() => Promise<boolean>) | null>(null);
 
@@ -173,7 +174,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
         {/* One visible action (owner plan 2026-12-14): Rebuild; Refresh is the round icon, the rest under More. */}
         <div className="row page-head__actions">
           <span className="refresh-icon"><RefreshButton reload={() => (view === "Payments" && paymentsReload.current ? paymentsReload.current() : reload())} /></span>
-          <MenuButton label="More" busy={sync.busy} status={sync.busy ? "Reading Stripe…" : sync.done ? "Imported" : undefined} items={[
+          <MenuButton label="More" busy={sync.busy} status={sync.busy ? "Reading Stripe…" : sync.done && syncErrors.length === 0 ? "Imported" : undefined} items={[
             { key: "customers", label: "Export customers (CSV)", disabled: !data || data.tenants.length === 0,
               title: "One row per customer for the chosen period (revenue SEK ex VAT, cost USD)",
               onSelect: () => { if (data) downloadCsv(csvName("customers", data.period), customersCsv(rows)); } },
@@ -181,7 +182,11 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
               title: "One row per day for the chosen period (the chart data)",
               onSelect: () => { if (data) downloadCsv(csvName("daily", data.period), dailyCsv(data.series)); } },
             { key: "stripe", label: "Import from Stripe", disabled: sync.busy,
-              onSelect: async () => { if (await sync.run(() => api.financeStripeSync())) void reload(); } },
+              onSelect: async () => {
+                setSyncErrors([]);
+                const r = await sync.run(() => api.financeStripeSync());
+                if (r) { setSyncErrors(r.sync.errors); void reload(); }
+              } },
           ]} />
           <CtaButton label="Rebuild" onClick={() => setRebuild(true)} />
         </div>
@@ -198,6 +203,12 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
       {filters}
 
       <ErrorNotice error={error ?? sync.error} onRetry={error ? () => void reload() : undefined} />
+      {syncErrors.length > 0 && (
+        <Notice kind="warn">
+          <strong>Not everything was imported from Stripe.</strong>
+          <ul className="plain-list">{syncErrors.map((e) => <li key={e}>{e}</li>)}</ul>
+        </Notice>
+      )}
       {data?.period.locationId && (
         <Notice kind="info">
           One location{" "}
@@ -263,13 +274,15 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
                       { key: "margin", label: "Profit", value: Math.max(0, k.marginSek ?? 0), tone: "ink", display: fmtSek(k.marginSek) },
                       { key: "cost", label: "AWS cost", value: costAtRate ?? 0, tone: "wine", display: fmtUsd(k.costUsd) },
                     ]} />
-              <Ring delay={80} title="What the AWS cost is for" total={k.costUsd ?? 0} centerLabel="requests" empty={costMissing ? "Not loaded yet" : "No cost yet"} format={(n) => fmtUsd(n)}
-                    segments={[
-                      { key: "requests", label: "Requests", value: split.requests, tone: "ink" },
-                      { key: "baseline", label: "Baseline", value: split.baseline, tone: "wine" },
-                      { key: "email", label: "Emails", value: split.email, tone: "tan" },
-                      { key: "sms", label: "SMS", value: split.sms, tone: "sand" },
-                    ]} />
+              {!data.period.locationId && (
+                <Ring delay={80} title="What the AWS cost is for" total={k.costUsd ?? 0} centerLabel="requests" empty={costMissing ? "Not loaded yet" : "No cost yet"} format={(n) => fmtUsd(n)}
+                      segments={[
+                        { key: "requests", label: "Requests", value: split.requests, tone: "ink" },
+                        { key: "baseline", label: "Baseline", value: split.baseline, tone: "wine" },
+                        { key: "email", label: "Emails", value: split.email, tone: "tan" },
+                        { key: "sms", label: "SMS", value: split.sms, tone: "sand" },
+                      ]} />
+              )}
               <Ring delay={160} title="How much is collected" total={k.collectedSek + k.outstandingSek} centerLabel="collected" empty="Nothing invoiced"
                     segments={[
                       { key: "collected", label: "Collected", value: k.collectedSek, tone: "ok" },
@@ -343,7 +356,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
             </Card>
           </div>
 
-          {data.tenants.length > 1 && (
+          {data.tenants.length > 1 && top.length > 0 && (
             <div className="charts">
               <Card title="Best margin">
                 <HBarChart rows={top.map((t) => ({ key: t.tenantId, label: t.name, value: t.marginSek ?? 0 }))} ariaLabel="Customers with the best margin" valueLabel="Margin" />
@@ -466,7 +479,7 @@ function TenantRow({ t }: { t: FinanceTenantRow }) {
       </td>
       <td className="num" data-label="Bookings">{fmtInt(t.bookings)}</td>
       <td className="num" data-label="Orders">{fmtInt(t.orders)}</td>
-      <td className="num" data-label="SMS">{fmtInt(t.smsParts)}<div className="muted small">{fmtUsd(t.smsCostUsd, { precise: true })} cost</div></td>
+      <td className="num" data-label="SMS">{fmtInt(t.smsParts)}{t.smsCostUsd !== null && <div className="muted small">{fmtUsd(t.smsCostUsd, { precise: true })} cost</div>}</td>
     </tr>
   );
 }

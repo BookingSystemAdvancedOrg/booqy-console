@@ -33,7 +33,10 @@ describe("PaymentsView", () => {
     const user = userEvent.setup();
     renderView();
     expect(await screen.findByText("3 of 5 paid")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: /^Paid/ }));
+    expect(screen.getByRole("button", { name: /^Paid/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "false");
     await waitFor(() => expect(mocks.financeInvoices).toHaveBeenLastCalledWith(expect.objectContaining({ status: "paid" })));
     expect(await screen.findByText("3 of 5 paid")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Open/ })).toHaveTextContent("Open2");

@@ -968,7 +968,8 @@ def _delete_site_records(row: dict) -> list[str]:
 
 def release_for_offboarding(tenant_id: str, actor: str) -> list[str]:
     """Offboarding: every live own domain's 301s, dev side and primary go
-    (the offboarding workflow then detaches the hosts)."""
+    (the offboarding workflow then detaches the hosts). A live order is
+    marked removed, so after a restore the domain can be added again."""
     notes = []
     for row in query_all(TableName=tenant_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :z)",
                          ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":z": {"S": "ZONE#"}}):
@@ -976,6 +977,11 @@ def release_for_offboarding(tenant_id: str, actor: str) -> list[str]:
             continue
         try:
             notes += release(tenant_id, row, actor)
+            # Orders still waiting on the registry keep their status: "removed" would cancel their workflow.
+            if row.get("status") in ("live", "attaching"):
+                zones._update_zone(tenant_id, row["domain"], status="removed", statusDetail="Detached at offboarding",
+                                   removedAt=now_iso(), removedBy=actor,
+                                   devStatus="removed" if row.get("devStatus") else None)
         except Exception as e:  # noqa: BLE001 - offboarding goes on
             notes.append(f"{row.get('domain')}: {e}")
     return notes

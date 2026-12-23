@@ -27,6 +27,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
   const [start, setStart] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [offboardAtEnd, setOffboardAtEnd] = useState(true);
+  const [confirmConvert, setConfirmConvert] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [run, setRun] = useState<InvoicingRun | null>(null);
   const [started, flashStarted] = useFlash();
@@ -56,6 +57,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
                           options: { offboardAtEnd?: boolean; collectionPreference?: "card" | "invoice" } = {}) {
     if (await act.run(() => api.updateSubscription(tenant.tenantId, action, options))) {
       setConfirmCancel(false);
+      setConfirmConvert(false);
       void reload();
       onChanged();
     }
@@ -186,7 +188,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
           {running && b.hasCard && pref !== "card" && (
             <button className="btn btn--ghost" disabled={act.busy} onClick={() => doAction("use_card")}>Charge the card</button>
           )}
-          {running && isTrial && <button className="btn btn--ghost" disabled={act.busy} onClick={() => doAction("convert")}>Convert to subscription</button>}
+          {running && isTrial && <button className="btn btn--ghost" disabled={act.busy} onClick={() => setConfirmConvert(true)}>Convert to subscription</button>}
           <SaveButton kind="ghost" type="button" label="Create card link" busy={link.busy} busyLabel="Creating…" done={link.done} doneLabel="Link ready"
                       onClick={async () => { const r = await link.run(() => api.cardLink(tenant.tenantId)); if (r) setUrl(r.url); }} />
           {running && !b.endsAt && <button className="btn btn--ghost danger" disabled={act.busy} onClick={() => setConfirmCancel(true)}>Cancel agreement</button>}
@@ -199,6 +201,23 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
       {start && (
         <StartModal tenant={tenant} billing={b} onClose={() => setStart(false)}
                     onDone={() => { setStart(false); flashStarted(); void reload(); onChanged(); }} />
+      )}
+      {confirmConvert && (
+        <Modal title="Convert to subscription?" onClose={() => setConfirmConvert(false)}>
+          <div className="stack">
+            <p>
+              <strong>{tenant.name}</strong> moves to {b.noticeMonths} months' notice. The earliest the agreement can then end is{" "}
+              <strong>{fmtDay(endDateFor("subscription", b.noticeMonths))}</strong>. It can't be changed back to a try-out period.
+            </p>
+            <ErrorNotice error={act.error} />
+            <div className="row">
+              <button className="btn btn--primary" disabled={act.busy} onClick={() => doAction("convert")}>
+                {act.busy ? "Converting…" : "Convert"}
+              </button>
+              <button className="btn btn--ghost" onClick={() => setConfirmConvert(false)}>Keep the try-out</button>
+            </div>
+          </div>
+        </Modal>
       )}
       {confirmCancel && (
         <Modal title="Cancel the agreement?" onClose={() => setConfirmCancel(false)}>
