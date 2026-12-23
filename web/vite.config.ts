@@ -53,6 +53,8 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
+    // Slot tests import whole pages: more than 5 s on a busy machine.
+    testTimeout: 15_000,
     include: ["src/**/*.test.{ts,tsx}"],
   },
 }));

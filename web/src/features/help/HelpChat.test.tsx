@@ -104,7 +104,8 @@ describe("HelpChat", () => {
     await openPanel(user);
     await user.type(question(), "What is our MRR?{Enter}");
     await waitFor(() => expect(screen.getByRole("log")).toHaveTextContent(/MRR is 12.345 kr right now/));
-    expect(screen.getByTestId("where")).toHaveTextContent("/finance");
+    // The answer is printed before the page changes.
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/finance"));
     await waitFor(() => expect(document.querySelector('[data-help="kpi:mrr"]')).toHaveClass("help-spotlight"));
     expect(screen.getByRole("dialog", { name: "Help assistant" })).toBeInTheDocument();
   });
@@ -115,7 +116,8 @@ describe("HelpChat", () => {
     await openPanel(user);
     await user.type(question(), "How many customers are waiting for Stripe?{Enter}");
     await waitFor(() => expect(screen.getByRole("log")).toHaveTextContent("1 active customer can't take card payments yet"));
-    expect(screen.getByTestId("where")).toHaveTextContent(/^\/$/);
+    // The answer is printed before the page changes.
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/$/));
   });
 
   it("says so when the number can't be fetched", async () => {
