@@ -18,6 +18,7 @@ def test_customer_rows_have_no_margin_before_the_aws_cost_is_loaded(two_tenants)
     assert [t["mrrSek"] > 0 for t in body["tenants"]] == [True, True]
     for row in body["tenants"]:
         assert [row[k] for k in COSTS] == [None] * len(COSTS)
+    assert [body["kpis"][k] for k in ("costPerBookingUsd", "costPerOrderUsd", "smsCostUsd")] == [None] * 3
     status, body = call("GET /platform/finance/tenants/{tenantId}", {"tenantId": tenant}, query=query)
     assert status == 200 and [body["tenant"][k] for k in COSTS] == [None] * len(COSTS)
 

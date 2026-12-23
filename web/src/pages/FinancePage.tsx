@@ -93,6 +93,9 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
   const recurring = k ? k.recurringSek ?? k.mrrSek : 0;
   const costAtRate = k && k.marginSek !== null ? recurring - k.marginSek : null;
   const costMissing = k?.costLoaded === false;
+  const unitCost = (n: number | null) => costMissing
+    ? <span className="kpi__pending">Not loaded yet</span>
+    : <CountUp value={n} format={(v) => fmtUsd(v, { precise: true })} />;
   const empty = !!data && data.tenants.length === 0 && data.series.length === 0;
   const pastDue = data?.attention.pastDue.length ?? 0;
   const noFigures = !!data && !empty && data.series.length === 0;
@@ -185,7 +188,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
               onSelect: async () => {
                 setSyncErrors([]);
                 const r = await sync.run(() => api.financeStripeSync());
-                if (r) { setSyncErrors(r.sync.errors); void reload(); }
+                if (r) { setSyncErrors(r.sync.errors); void reload(); void paymentsReload.current?.(); }
               } },
           ]} />
           <CtaButton label="Rebuild" onClick={() => setRebuild(true)} />
@@ -334,11 +337,11 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
           <Disclosure title="Unit economics" meta="ARPU, cost per booking and order, SMS">
             <section className="kpis kpis--quiet" aria-label="Unit economics">
               <Kpi label="ARPU" value={<CountUp value={k.arpuSek} format={fmtSek} />} trend={trends.arpu} />
-              <Kpi label="Cost per booking" value={<CountUp value={k.costPerBookingUsd} format={(n) => fmtUsd(n, { precise: true })} />}
+              <Kpi label="Cost per booking" value={unitCost(k.costPerBookingUsd)}
                    trend={trends.costPerBooking} />
-              <Kpi label="Cost per order" value={<CountUp value={k.costPerOrderUsd} format={(n) => fmtUsd(n, { precise: true })} />}
+              <Kpi label="Cost per order" value={unitCost(k.costPerOrderUsd)}
                    trend={trends.costPerOrder} />
-              <Kpi label="SMS" value={<CountUp value={k.smsCostUsd} format={(n) => fmtUsd(n, { precise: true })} />} trend={trends.sms} />
+              <Kpi label="SMS" value={unitCost(k.smsCostUsd)} trend={trends.sms} />
             </section>
           </Disclosure>
 

@@ -1061,11 +1061,13 @@ def restore_tenant(tenant_id: str, actor: str) -> dict:
     tab."""
     profile = get_profile(tenant_id)
     now = now_iso()
+    # A leftover offboardAtEnd (the daily task has not cleared it yet) would offboard the customer again.
+    stale = ", billing.offboardAtEnd" if isinstance(profile.get("billing"), dict) else ""
     try:
         client("dynamodb").update_item(
             TableName=tenant_table(), Key=tkey(tenant_id),
             UpdateExpression="SET #s = :active, restoredAt = :n, restoredBy = :b, updatedAt = :n, updatedBy = :b, "
-                             "restoreCount = if_not_exists(restoreCount, :zero) + :one REMOVE purgeAt, offboardedAt",
+                             "restoreCount = if_not_exists(restoreCount, :zero) + :one REMOVE purgeAt, offboardedAt" + stale,
             ConditionExpression="#s = :off AND attribute_not_exists(purgeStartedAt) AND "
                                 "(attribute_not_exists(purgeAt) OR purgeAt > :n)",
             ExpressionAttributeNames={"#s": "status"},

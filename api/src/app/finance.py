@@ -499,12 +499,13 @@ def overview(req) -> tuple[int, dict]:
             "newCustomers": new_customers, "churnedCustomers": churned,
             "churnPct": _pct(churned, customers_at_start) if customers_at_start else None,
             "arpuSek": _ratio(mrr, paying), "bookings": bookings, "orders": orders,
-            "costPerBookingUsd": _ratio(cost, bookings, USD4), "costPerOrderUsd": _ratio(cost, orders, USD4),
+            "costPerBookingUsd": _ratio(cost, bookings, USD4) if cost_loaded else None,
+            "costPerOrderUsd": _ratio(cost, orders, USD4) if cost_loaded else None,
             "requests": sum(t["requests"] for t in tenants), "emails": sum(t["emails"] for t in tenants),
             "sms": sum(t["sms"] for t in tenants),
             # SMS are included in the monthly price: the parts sent and their share of the AWS bill (our cost)
             "smsParts": sum(t["smsParts"] for t in tenants),
-            "smsCostUsd": None if location_id else cost_split["sms"] if cost_split
+            "smsCostUsd": None if location_id or not cost_loaded else cost_split["sms"] if cost_split
             else _usd(sum((t["smsCostUsd"] or 0 for t in tenants), Decimal(0))),
         },
         # The USD/SEK rates the margin used (cost itself stays USD).

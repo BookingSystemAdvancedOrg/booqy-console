@@ -117,13 +117,19 @@ describe("FinancePage", () => {
   it("says plainly when the AWS cost is not loaded yet and still shows the MRR", async () => {
     const base = overview();
     mocks.financeOverview.mockResolvedValue({ ...base, fx: null,
-      kpis: { ...base.kpis, costLoaded: false, costUsd: null, marginSek: null, marginPct: null } });
+      kpis: { ...base.kpis, costLoaded: false, costUsd: null, marginSek: null, marginPct: null,
+              costPerBookingUsd: null, costPerOrderUsd: null, smsCostUsd: null } });
     renderPage();
     const lead = await screen.findByRole("region", { name: "MRR, AWS cost and gross margin" });
     await waitFor(() => expect(lead).toHaveTextContent("2 980 kr"));
     expect(lead).toHaveTextContent("AWS cost not loaded yet");
     expect(lead).toHaveTextContent("Not loaded yet");
     expect(lead).not.toHaveTextContent(/Gross margin\s*-/);
+    const unit = screen.getByRole("region", { name: "Unit economics", hidden: true });
+    for (const label of ["Cost per booking", "Cost per order", "SMS"]) {
+      const tile = within(unit).getByText(label).closest(".kpi")!;
+      expect(tile).toHaveTextContent("Not loaded yet");
+    }
   });
 
   it("puts MRR, AWS cost, gross margin and paying customers first, cash below", async () => {
@@ -250,6 +256,25 @@ describe("FinancePage", () => {
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("menuitem", { name: "Import from Stripe" }));
     expect(await screen.findByText("Pizzeria Roma: Stripe is busy.")).toBeInTheDocument();
+  });
+
+  it("reloads the invoice list after a Stripe import on the Payments tab", async () => {
+    const user = userEvent.setup();
+    mocks.financeInvoices.mockResolvedValue({
+      period: { from: "2026-10-01", to: "2026-10-31", status: "all" },
+      summary: { invoices: 0, paid: 0, open: 0, overdue: 0, invoicedSek: 0, collectedSek: 0, outstandingSek: 0,
+                 overdueSek: 0, lateFeesSek: 0, interestSek: 0 },
+      invoices: [],
+    });
+    mocks.financeStripeSync.mockResolvedValue({ sync: { tenants: 1, invoices: 1, booked: 1, errors: [] } });
+    renderPage();
+    await screen.findAllByText("2 980 kr");
+    await user.click(screen.getByRole("tab", { name: "Payments" }));
+    await waitFor(() => expect(mocks.financeInvoices).toHaveBeenCalled());
+    const before = mocks.financeInvoices.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Import from Stripe" }));
+    await waitFor(() => expect(mocks.financeInvoices.mock.calls.length).toBeGreaterThan(before));
   });
 
   it("shows a failed Stripe import on the Payments tab", async () => {

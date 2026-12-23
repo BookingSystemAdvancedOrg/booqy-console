@@ -83,6 +83,39 @@ def test_dunning_finishes_an_offboarding_that_stopped_halfway(finance, stripe, m
     assert _runs(aws) == [f"offboard-{tenant}"]
 
 
+def test_dunning_retries_a_failed_run_until_the_offboarding_has_finished(finance, stripe, mails, ops, aws, tenant):  # noqa: F811
+    from app.billing import finance_task
+    _status(aws, tenant, "active")
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET billing = :b", ExpressionAttributeValues={":b": {"M": {}}})
+    _set_billing(aws, tenant, status="ended", offboardAtEnd=True)
+
+    def day():
+        out = finance_task({"financeTask": "dunning"}, None)
+        assert out["failed"] == [], out
+        return out["offboarded"], _profile(aws, tenant)["billing"].get("offboardAtEnd")
+
+    assert day() == (["Pizzeria Roma"], True)
+    assert day() == ([], True)                                       # still running: one run, reported once
+    assert _runs(aws) == [f"offboard-{tenant}"]
+    _stop(aws, f"offboard-{tenant}")                                 # the run failed later
+    assert day() == (["Pizzeria Roma"], True)
+    assert _runs(aws) == [f"offboard-{tenant}", f"offboard-{tenant}-a1"]
+    _status(aws, tenant, "offboarded")                               # what the workflow sets when it is done
+    assert day() == ([], None)
+    assert len(_runs(aws)) == 2
+
+
+def test_a_restored_customer_is_not_offboarded_again_by_a_leftover_flag(aws, tenant):
+    _status(aws, tenant, "offboarded")
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET billing = :b", ExpressionAttributeValues={":b": {"M": {}}})
+    _set_billing(aws, tenant, status="ended", offboardAtEnd=True)
+    status, body = call("POST /platform/tenants/{tenantId}/restore", {"tenantId": tenant})
+    assert status == 202, body
+    assert _profile(aws, tenant)["billing"].get("offboardAtEnd") is None
+
+
 # ------------------------------------------------------------------- purged
 def test_nothing_is_added_to_or_edited_on_a_purged_customer(aws, tenant):
     p = {"tenantId": tenant}

@@ -3124,11 +3124,13 @@ def dunning_task(event: dict, context) -> dict:
                 write_audit(tenant_id, "subscription_converted", actor, {"from": "trial", "after_months": trial_months})
                 converted.append(f"{name} (try-out since {since.date().isoformat()})")
             # An agreement that has ended and had its final invoice: the customer is offboarded.
-            if (billing.get("offboardAtEnd") and billing.get("status") == "ended"
-                    and profile.get("status") in ("active", "suspended", "offboarding")):
-                offboard_tenant(tenant_id, profile, actor, reason="agreement ended")
-                _write_billing(tenant_id, {"offboardAtEnd": None})
-                offboarded.append(name)
+            # offboardAtEnd stays until the run has finished, so a run that fails is started again.
+            if billing.get("offboardAtEnd") and billing.get("status") == "ended":
+                if profile.get("status") in ("offboarded", "purged"):
+                    _write_billing(tenant_id, {"offboardAtEnd": None})
+                elif (profile.get("status") in ("active", "suspended", "offboarding")
+                      and not offboard_tenant(tenant_id, profile, actor, reason="agreement ended").get("alreadyRunning")):
+                    offboarded.append(name)
         except (ApiError, ClientError, BotoCoreError) as e:
             failed.append(f"{name} terms: {getattr(e, 'message', None) or e}"[:300])
         try:
