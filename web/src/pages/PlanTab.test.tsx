@@ -332,3 +332,50 @@ describe("Integrations tab", () => {
     expect(screen.getByText("Reservations, Gift cards")).toBeInTheDocument();
   });
 });
+
+describe("Plan tab: limits and locked customers", () => {
+  it("an emptied limit is no override, not 0, and shows the plan's value again after saving", async () => {
+    mocks.plans.mockResolvedValue([{ ...STARTER, limits: { smsPerMonth: 300 } }]);
+    const own = { ...tenant, entitlements: { ...tenant.entitlements, limits: { smsPerMonth: 900 } } };
+    render(<PlanTab tenant={own} onSaved={() => {}} />);
+    await screen.findByText("Starter");
+    const sms = screen.getByLabelText(/^SMS per month/);
+    fireEvent.change(sms, { target: { value: "" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save plan" })); });
+    expect(mocks.setPlan.mock.calls[0][1].overrides).not.toHaveProperty("limits");
+    expect(sms).toHaveValue(300);
+  });
+
+  it("an explicit 0 is kept", async () => {
+    mocks.plans.mockResolvedValue([{ ...STARTER, limits: { smsPerMonth: 300 } }]);
+    render(<PlanTab tenant={tenant} onSaved={() => {}} />);
+    await screen.findByText("Starter");
+    fireEvent.change(screen.getByLabelText(/^SMS per month/), { target: { value: "0" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save plan" })); });
+    expect(mocks.setPlan.mock.calls[0][1].overrides.limits).toEqual({ smsPerMonth: 0 });
+  });
+
+  it("a deleted customer's plan cannot be changed", async () => {
+    render(<PlanTab tenant={{ ...tenant, status: "purged" }} onSaved={() => {}} />);
+    await screen.findByText("Starter");
+    expect(screen.getByText("Data deleted: nothing can be changed.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Reservations")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "More locations" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save plan" })).toBeNull();
+  });
+});
+
+describe("Customer page: a deleted customer", () => {
+  it("offers no Edit, Add or Delete", async () => {
+    mocks.tenant.mockResolvedValue({
+      tenant: { ...tenant, status: "purged" }, userCount: 0, domains: [], zones: [], audit: [],
+      locations: [{ locationId: "l1", name: "Roma", address: "Gatan 1" }],
+    });
+    render(<MemoryRouter initialEntries={["/customers/t1"]}><Routes><Route path="/customers/:tenantId" element={<TenantPage />} /></Routes></MemoryRouter>);
+    await screen.findByText("Company");
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /^Locations/ }));
+    expect(screen.getByText("Roma")).toBeInTheDocument();
+    for (const name of ["+ Add location", "Edit", "Delete"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+});

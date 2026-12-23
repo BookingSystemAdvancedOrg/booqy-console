@@ -451,6 +451,8 @@ def create_tenant(req) -> tuple[int, dict]:
     if plan_id and plan is None:
         f.fail("planId", "Unknown plan. Pick one of the listed plans.")
     entitlements = _entitlements(plan, overrides) if plan else None
+    if entitlements:
+        entitlements["catalogue"] = CATALOGUE       # made from today's plan: reapply_catalogue leaves it alone
     if entitlements and _turned_on(entitlements):
         entitlements["featuresEver"] = _turned_on(entitlements)   # a DynamoDB string set
     if entitlements and len(raw_locations) > entitlements["maxLocations"]:
@@ -631,12 +633,19 @@ def get_tenant(req) -> tuple[int, dict]:
     }
 
 
+def _not_purged(profile: dict) -> None:
+    """A purged customer is a company record only: nothing about it is edited."""
+    if profile.get("status") == "purged":
+        raise ApiError(409, "invalid_status", not_while("purged"), currentStatus="purged")
+
+
 def update_tenant(req) -> tuple[int, dict]:
     tenant_id = req.path["tenantId"]
     unknown = sorted(set(req.body) - set(EDITABLE) - set(OWNER_EDITABLE))
     if unknown:
         raise ApiError(400, "validation_failed", "Some of this can't be changed here. Reload the page and try again.",
                        fields={k: "Can't be changed here." for k in unknown})
+    _not_purged(get_profile(tenant_id))
     owner_keys = [k for k in OWNER_EDITABLE if k in req.body]
     if owner_keys:
         status = (get_profile(tenant_id) or {}).get("status")
@@ -714,6 +723,7 @@ def set_plan(req) -> tuple[int, dict]:
     force = f.boolean("force") or False
     price_sek = price_field(f)
     profile = get_profile(tenant_id)
+    _not_purged(profile)
     old = (profile.get("billing") or {}) if profile.get("planId") == FREE_PLAN_ID else {}
     since = _day(old.get("freeSince"))
     free = free_input(f, plan_id, current_until=old.get("freeUntil"), start=since,
@@ -773,9 +783,9 @@ def apply_plan(tenant_id: str, profile: dict, plan: dict, actor: str, *, overrid
     if isinstance(profile.get("entitlements"), dict):
         # Field by field, so featuresEver is only ever added to (ADD is a set union, safe against concurrent writes).
         values.update({":m": to_ddb_value(ent["maxLocations"]), ":f": to_ddb_value(ent["features"]),
-                       ":l": to_ddb_value(ent["limits"])})
+                       ":l": to_ddb_value(ent["limits"]), ":cat": {"S": CATALOGUE}})
         expression = ("SET planId = :p, entitlements.maxLocations = :m, entitlements.features = :f, "
-                      "entitlements.limits = :l, updatedAt = :n, updatedBy = :b")
+                      "entitlements.limits = :l, entitlements.catalogue = :cat, updatedAt = :n, updatedBy = :b")
         if twin_off_now is not None:
             values[":twinoff"] = to_ddb_value(sorted(twin_off_now))
             expression += ", entitlements.twinOff = :twinoff"
@@ -785,7 +795,7 @@ def apply_plan(tenant_id: str, profile: dict, plan: dict, actor: str, *, overrid
         else:
             expression_add = ""
     else:
-        values[":e"] = to_ddb_value({**ent, **({"featuresEver": ever} if ever else {}),
+        values[":e"] = to_ddb_value({**ent, "catalogue": CATALOGUE, **({"featuresEver": ever} if ever else {}),
                                      **({"twinOff": sorted(twin_off_now)} if twin_off_now is not None else {})})
         expression, expression_add = "SET planId = :p, entitlements = :e, updatedAt = :n, updatedBy = :b", ""
     removes = []
@@ -1088,8 +1098,9 @@ def offboard(req) -> tuple[int, dict]:
     tenant-purge Lambda once purgeAt has passed (purge_now moves it).
 
     The status flips to offboarding first (conditional), and the execution
-    name is fixed per tenant - a double click or two operators can't start
-    two runs, and a request that failed after the flip can be repeated."""
+    name is fixed per tenant and attempt - a double click or two operators
+    can't start two runs, a request that failed after the flip can be
+    repeated, and so can a run that failed (_start_offboarding)."""
     tenant_id = req.path["tenantId"]
     profile = get_profile(tenant_id)
     if req.body.get("confirmSlug") != profile.get("slug"):
@@ -1114,18 +1125,53 @@ def offboard_tenant(tenant_id: str, profile: dict, actor: str, reason: str | Non
     # (the workflow detaches the hosts); a registered domain stays theirs.
     from .own_domains import release_for_offboarding   # own_domains imports this module
     domain_notes = release_for_offboarding(tenant_id, actor)
-    sfn = client("stepfunctions")
-    restores = int(profile.get("restoreCount", 0))     # one execution name per offboarding
-    try:
-        sfn.start_execution(
-            stateMachineArn=env("OFFBOARDING_STATE_MACHINE_ARN"),
-            name=f"offboard-{tenant_id}" + (f"-{restores + 1}" if restores else ""),
-            input=json.dumps({"tenantId": tenant_id, "requestedBy": actor}))
-    except sfn.exceptions.ExecutionAlreadyExists:
-        pass                                    # already running / ran - nothing to do
+    started = _start_offboarding(tenant_id, profile, actor)
     details = {k: val for k, val in (("reason", reason), ("domains", domain_notes[:5] or None)) if val}
-    write_audit(tenant_id, "offboarding_started", actor, details or None)
-    return {"status": "offboarding", "subscription": subscription}
+    if started:
+        write_audit(tenant_id, "offboarding_started", actor, details or None)
+    return {"status": "offboarding", "subscription": subscription, **({} if started else {"alreadyRunning": True})}
+
+
+def _start_offboarding(tenant_id: str, profile: dict, actor: str) -> bool:
+    """True when a run was started, False when one is running already. Step
+    Functions keeps a closed execution's name for 90 days, so a failed, timed
+    out or stopped run is started again under the next attempt number
+    (PROFILE.offboardAttempts, bumped conditionally: two requests make one run)."""
+    sfn, machine = client("stepfunctions"), env("OFFBOARDING_STATE_MACHINE_ARN")
+    restores = int(profile.get("restoreCount", 0))     # one set of execution names per offboarding
+    base = f"offboard-{tenant_id}" + (f"-{restores + 1}" if restores else "")
+    attempt = int(profile.get("offboardAttempts", 0))
+
+    def name(number: int) -> str:
+        return base + (f"-a{number}" if number else "")
+
+    def start(number: int) -> bool:
+        try:
+            sfn.start_execution(stateMachineArn=machine, name=name(number),
+                                input=json.dumps({"tenantId": tenant_id, "requestedBy": actor}))
+        except sfn.exceptions.ExecutionAlreadyExists:
+            return False
+        return True
+
+    # Asked first: starting a running execution again with the same input "succeeds".
+    try:
+        previous = sfn.describe_execution(
+            executionArn=f"{machine.replace(':stateMachine:', ':execution:')}:{name(attempt)}")["status"]
+    except sfn.exceptions.ExecutionDoesNotExist:
+        return start(attempt)
+    if previous == "RUNNING":
+        return False
+    if previous == "SUCCEEDED":                        # it finished while this request ran
+        raise ApiError(409, "invalid_status", "Offboarding has already finished. Reload the page.",
+                       currentStatus="offboarded")
+    try:
+        client("dynamodb").update_item(
+            TableName=tenant_table(), Key=tkey(tenant_id), UpdateExpression="SET offboardAttempts = :next",
+            ConditionExpression="attribute_not_exists(offboardAttempts) OR offboardAttempts = :last",
+            ExpressionAttributeValues={":next": {"N": str(attempt + 1)}, ":last": {"N": str(attempt)}})
+    except client("dynamodb").exceptions.ConditionalCheckFailedException:
+        return False                                   # another request is starting it
+    return start(attempt + 1)
 
 
 def retry_onboarding(req) -> tuple[int, dict]:

@@ -19,8 +19,10 @@ and the last active operator can't be deleted or disabled by anyone.
 Every change is a permanent AUDIT# row under TENANT#PLATFORM (write_audit),
 not only a log line: the log group keeps 30 days and gets no e-mails."""
 
+from botocore.exceptions import BotoCoreError, ClientError
+
 from . import avatar, backdrop, validation as v
-from .core import ApiError, client, env, groups, log, not_found, write_audit
+from .core import FORBIDDEN_OPERATOR, ApiError, client, env, groups, log, not_found, write_audit
 
 # Platform-wide audit rows (the same partition as features/_forward.py).
 AUDIT_TENANT = "PLATFORM"
@@ -109,6 +111,25 @@ def _email_taken(email: str) -> bool:
     return True
 
 
+def require_active(username: str) -> None:
+    """An access token outlives a disabled or removed account by up to an hour
+    (API Gateway checks it offline), so every change asks the pool first."""
+    idp = client("cognito-idp")
+    try:
+        try:
+            enabled = idp.admin_get_user(UserPoolId=_pool(), Username=username).get("Enabled", True)
+        except idp.exceptions.UserNotFoundException:
+            enabled = False
+        member = enabled and any(u["username"] == username for u in _operators())
+    except (ClientError, BotoCoreError) as e:
+        log.exception("operator check failed for %s", username)
+        raise ApiError(503, "operator_check_failed",
+                       "Booqy couldn't check your operator account, so nothing was changed. "
+                       "Try again in a minute.") from e
+    if not member:
+        raise ApiError(403, "forbidden", FORBIDDEN_OPERATOR)
+
+
 def _get(username: str) -> dict:
     """An operator by username - 404 for anyone who isn't in the operator group."""
     if username not in {u["username"] for u in _operators()}:
@@ -154,8 +175,11 @@ def create_operator(req) -> tuple[int, dict]:
                             {"Name": "name", "Value": name}],
         )["User"]
     except idp.exceptions.UsernameExistsException as e:
-        raise ApiError(409, "user_exists", "This email already belongs to an operator. Use another email.",
-                       fields={"email": "Already an operator. Use another email."}) from e
+        # An invite that stopped before the group: finished instead of refused.
+        user = idp.admin_get_user(UserPoolId=pool, Username=email)
+        if not user.get("Enabled", True) or user["Username"] in {u["username"] for u in _operators()}:
+            raise ApiError(409, "user_exists", "This email already belongs to an operator. Use another email.",
+                           fields={"email": "Already an operator. Use another email."}) from e
     idp.admin_add_user_to_group(UserPoolId=pool, Username=user["Username"], GroupName=_group())
     write_audit(AUDIT_TENANT, "operator_created", req.actor, {"target": user["Username"], "email": email})
     log.info("operator %s created by %s", user["Username"], req.actor)

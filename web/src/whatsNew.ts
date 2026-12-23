@@ -110,6 +110,11 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 98, text: "Customer ID label" },
   { n: 99, text: "Plans Bas Plus Pro" },
   { n: 100, text: "SMS per month" },
+  { n: 101, text: "Run offboarding again" },
+  { n: 102, text: "Plan tab limits" },
+  { n: 103, text: "Dialog keyboard focus" },
+  { n: 104, text: "Resume stuck newsletters" },
+  { n: 105, text: "Deleted customers locked" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;

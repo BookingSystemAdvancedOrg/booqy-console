@@ -49,8 +49,8 @@ export function CostReportPopup() {
 
 /**
  * Focus for the pop-up, the pattern of AvatarLightbox and WorkspaceSheet: it
- * moves to the main button on opening, Tab stays inside the panel and focus
- * goes back where it was afterwards. Tab is moved by hand (Safari).
+ * moves to the main button on opening and Tab stays inside the panel (Modal
+ * gives the focus back afterwards). Tab is moved by hand (Safari).
  */
 function useHeldFocus(busy: boolean) {
   const body = useRef<HTMLDivElement>(null);
@@ -60,7 +60,6 @@ function useHeldFocus(busy: boolean) {
   }, []);
 
   useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     toMain();
     const onKey = (e: KeyboardEvent) => {
       const panel = body.current?.closest<HTMLElement>(".modal__panel");
@@ -75,10 +74,7 @@ function useHeldFocus(busy: boolean) {
       items[next].focus();
     };
     window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      if (before?.isConnected) before.focus({ preventScroll: true });
-    };
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [toMain]);
 
   // A button switched off while busy drops the focus: it waits on the content

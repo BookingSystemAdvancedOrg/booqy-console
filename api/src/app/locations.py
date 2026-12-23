@@ -11,13 +11,12 @@ exceeded, not even by two operators at once."""
 from botocore.exceptions import ClientError
 
 from . import validation as v
-from .core import (ApiError, audit_put, cancellation_codes, client, from_ddb, location_table, new_id,
+from .core import (LOCKED_STATUSES, ApiError, audit_put, cancellation_codes, client, from_ddb, location_table, new_id,
                    not_found, now_iso, query_all, tenant_table, to_ddb, to_ddb_value, write_audit)
 from .core import not_while
 from .validation import REQUIRED, fields_message
 from .tenants import HIDDEN, get_profile, tkey
 
-LOCKED_STATUSES = ("offboarding", "offboarded")
 
 
 def lkey(tenant_id: str, location_id: str) -> dict:

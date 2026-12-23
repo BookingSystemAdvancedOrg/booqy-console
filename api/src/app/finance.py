@@ -262,12 +262,16 @@ def _plans() -> dict:
 
 
 def _mrr(profile: dict, plans: dict | None = None) -> Decimal:
-    """The monthly price of a running agreement (own price or the plan's);
-    0 on the Free plan."""
-    from .billing import agreement_running          # billing imports tenants, not this module
+    """The monthly price of an agreement that runs today (own price or the
+    plan's); 0 before it starts, after its end date (the nightly rollup's
+    mrr_on dates) and on the Free plan."""
+    from .billing import phase                      # billing imports tenants, not this module
     from .tenants import FREE_PLAN_ID
+    from .website import stockholm_today
     billing = profile.get("billing") if isinstance(profile.get("billing"), dict) else {}
-    if not agreement_running(billing) or profile.get("planId") == FREE_PLAN_ID:
+    today = stockholm_today()
+    if (phase(billing, today) not in ("active", "ending") or profile.get("planId") == FREE_PLAN_ID
+            or str(billing.get("endsAt") or today)[:10] < today.isoformat()):
         return Decimal(0)
     if billing.get("priceSek") is not None:
         return _q(billing["priceSek"])

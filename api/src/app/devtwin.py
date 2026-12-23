@@ -63,7 +63,7 @@ from zoneinfo import ZoneInfo
 
 from botocore.exceptions import ClientError
 
-from .core import (ApiError, client, env, location_table, log, now_iso, query_all, tenant_table,
+from .core import (LOCKED_STATUSES, ApiError, client, env, location_table, log, now_iso, query_all, tenant_table,
                    to_ddb_value, user_table, write_audit)
 from .tenants import get_profile, tkey
 
@@ -71,7 +71,6 @@ OPERATOR = "dev-twin"                       # who the twin's functions see (crea
 DEFAULT_OWNER_EMAIL = "aws+{slug}@ithjalparna.se"
 ACTIVE_WAIT_SECONDS = 150                   # per run; then it hands itself the rest
 MAX_RUNS = 4
-LOCKED = ("offboarding", "offboarded", "purged")
 STEPS = ("features", "owner", "notifications", "stripe", "location", "details", "menu", "layout", "catering", "giftCards", "waitlist",
          "events", "legal", "printers", "staff", "dpa", "google", "phone")
 REFRESH_ALL_MAX = 50                        # twins one "Refresh all dev twins" (or one sweep) queues
@@ -529,7 +528,7 @@ def _twin_only(profile: dict) -> None:
     if not is_twin(profile):
         raise ApiError(409, "not_a_twin", "This dev customer is not a twin of a prod customer. Twins are created "
                                           "from prod Booqy Console.")
-    if profile.get("status") in LOCKED or profile.get("status") == "suspended":
+    if profile.get("status") in LOCKED_STATUSES or profile.get("status") == "suspended":
         raise ApiError(409, "invalid_status", f"This customer is {profile.get('status')}. Restore or resume it "
                                               "first, then refresh the dev twin.")
 
@@ -620,7 +619,7 @@ class Seeder:
     # -- the run ----------------------------------------------------------
     def run(self) -> dict:
         profile = get_profile(self.tenant_id, required=False)
-        if not profile or profile.get("status") in LOCKED:
+        if not profile or profile.get("status") in LOCKED_STATUSES:
             return {"status": "gone"}
         if not is_twin(profile):
             return {"status": "not_a_twin"}

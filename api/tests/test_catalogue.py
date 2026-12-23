@@ -24,10 +24,11 @@ def _catalogue(aws):
 
 def _plan(aws, tenant_id, plan_id):
     call("PUT /platform/tenants/{tenantId}/plan", {"tenantId": tenant_id}, body={"planId": plan_id})
-    # the entitlements the plan row had BEFORE the new catalogue: no smsPerMonth, the cheaper features off
+    # the entitlements the plan row had BEFORE the new catalogue: no smsPerMonth, the cheaper features off,
+    # and no mark (a plan assigned today carries it, so it is taken off again)
     aws["ddb"].update_item(
         TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": "PROFILE"}},
-        UpdateExpression="SET entitlements.features = :f, entitlements.limits = :l",
+        UpdateExpression="SET entitlements.features = :f, entitlements.limits = :l REMOVE entitlements.catalogue",
         ExpressionAttributeValues={":f": {"M": {"reservations": {"BOOL": True}, "ordering": {"BOOL": True},
                                                  "giftCards": {"BOOL": False}, "guestCrm": {"BOOL": False},
                                                  "catering": {"BOOL": plan_id == "growth"}}},

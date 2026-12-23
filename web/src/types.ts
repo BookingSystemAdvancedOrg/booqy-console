@@ -512,6 +512,8 @@ export interface Newsletter {
   failedCount: number;
   finishedAt?: string;
   lastError?: string;
+  /** Still "sending" but nothing has happened for minutes: Resume carries on. */
+  stalled?: boolean;
 }
 
 export interface NewsletterRecipient {

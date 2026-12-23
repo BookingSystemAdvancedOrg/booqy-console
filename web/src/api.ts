@@ -147,7 +147,7 @@ export const api = {
     request<{ tenant: Tenant }>("PUT", `${t(id)}/plan`, body),
   suspend: (id: string, reason: string) => request("POST", `${t(id)}/suspend`, { reason }),
   resume: (id: string) => request("POST", `${t(id)}/resume`, {}),
-  offboard: (id: string, confirmSlug: string) => request("POST", `${t(id)}/offboard`, { confirmSlug }),
+  offboard: (id: string, confirmSlug: string) => request<{ alreadyRunning?: boolean }>("POST", `${t(id)}/offboard`, { confirmSlug }),
   purgeNow: (id: string, confirmSlug: string) =>
     request<{ purgeAt: string; repoError?: string }>("POST", `${t(id)}/purge`, { confirmSlug }),
   restore: (id: string) =>
@@ -357,6 +357,7 @@ export const api = {
   newsletters: () => request<{ newsletters: Newsletter[] }>("GET", "/platform/mail/newsletters").then((r) => r.newsletters),
   newsletter: (id: string) =>
     request<{ newsletter: Newsletter; recipients: NewsletterRecipient[] }>("GET", `/platform/mail/newsletters/${encodeURIComponent(id)}`),
+  resumeNewsletter: (id: string) => request<{ newsletter: Newsletter }>("POST", "/platform/mail/newsletters", { resume: id }),
   sendNewsletter: (body: { subject: string; body: string; test?: boolean }) =>
     request<{ test?: boolean; sentTo?: string; newsletter?: Newsletter }>("POST", "/platform/mail/newsletters", body),
   // The help assistant (features/help): status, and an answer grounded in the console's corpus.

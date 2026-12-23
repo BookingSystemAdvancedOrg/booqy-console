@@ -307,7 +307,7 @@ function Overview({ detail, onSaved, fixField, onFixed }: {
 
   return (
     <div className="cols">
-      <Card title="Company" saved={saved} actions={!editing && <button className="btn btn--ghost" onClick={() => { setF(initial()); setBase(live); setEditing(true); }}>Edit</button>}>
+      <Card title="Company" saved={saved} actions={!editing && t.status !== "purged" && <button className="btn btn--ghost" onClick={() => { setF(initial()); setBase(live); setEditing(true); }}>Edit</button>}>
         {!editing ? (
           <CompanyRows rows={[
             ...fields.map(([k, label]): [string, string | null | undefined] => [label, t[k] as string]),
@@ -418,10 +418,11 @@ function Locations({ detail, onChanged, goPlan }: { detail: TenantDetail; onChan
   const [savedLabel, setSavedLabel] = useState("Saved");
   const changed = (label: string) => { setSavedLabel(label); flashSaved(); onChanged(); };
   const atLimit = t.locationCount >= t.entitlements.maxLocations;
+  const purged = t.status === "purged";
   return (
     <Card title={`Locations - ${t.locationCount} of ${t.entitlements.maxLocations}`} saved={saved} savedLabel={savedLabel}
-          actions={<button className="btn btn--primary" onClick={() => setEdit("new")}>+ Add location</button>}>
-      {atLimit && (
+          actions={!purged && <button className="btn btn--primary" onClick={() => setEdit("new")}>+ Add location</button>}>
+      {atLimit && !purged && (
         <Notice kind="warn">
           The plan's limit is reached. Adding a location will offer to raise the limit by one - or change the plan in <button className="link" onClick={goPlan}>Plan</button>.
         </Notice>
@@ -441,8 +442,10 @@ function Locations({ detail, onChanged, goPlan }: { detail: TenantDetail; onChan
               </td>
               <td className="small mono" data-label="Stripe override">{l.stripeAccountId ?? <span className="muted">tenant's</span>}</td>
               <td className="right">
-                <button className="btn btn--ghost btn--small" onClick={() => setEdit(l)}>Edit</button>
-                <button className="btn btn--ghost btn--small danger" onClick={() => setDel(l)}>Delete</button>
+                {!purged && <>
+                  <button className="btn btn--ghost btn--small" onClick={() => setEdit(l)}>Edit</button>
+                  <button className="btn btn--ghost btn--small danger" onClick={() => setDel(l)}>Delete</button>
+                </>}
               </td>
             </tr>
           ))}
@@ -611,12 +614,18 @@ export function PlanTab({ tenant, onSaved }: { tenant: Tenant; onSaved: () => vo
     if (plan && (plan.free || maxLocations !== plan.maxLocations)) overrides.maxLocations = maxLocations;
     const changed = plan ? Object.fromEntries(Object.entries(contractFeatures(features)).filter(([k, v]) => plan.features[k] !== v)) : {};
     if (Object.keys(changed).length) overrides.features = changed;
-    const changedLimits = plan ? LIMIT_KEYS.filter((k) => limits[k] !== limitValue(k, plan.limits)) : [];
+    // An emptied field is no override (Number("") would save 0): the plan's value applies.
+    const emptied = LIMIT_KEYS.filter((k) => limits[k].trim() === "");
+    const changedLimits = plan ? LIMIT_KEYS.filter((k) => !emptied.includes(k) && limits[k] !== limitValue(k, plan.limits)) : [];
     if (changedLimits.length) overrides.limits = Object.fromEntries(changedLimits.map((k) => [k, Number(limits[k])]));
     const body: Parameters<typeof api.setPlan>[1] = { planId, overrides, force };
     if (isFree) body.free = freeInput(free);
     if (price !== "") body.priceSek = Number(price);
-    if (await a.run(() => api.setPlan(tenant.tenantId, body))) { dirty.markSaved(); onSaved(); }
+    if (await a.run(() => api.setPlan(tenant.tenantId, body))) {
+      dirty.markSaved();
+      if (plan && emptied.length) setLimits((now) => ({ ...now, ...Object.fromEntries(emptied.map((k) => [k, limitValue(k, plan.limits)])) }));
+      onSaved();
+    }
   }
   const belowCount = a.error instanceof ApiError && a.error.code === "below_location_count";
   /** Back to what is saved: the plan, its limits, price and Free period. */
@@ -633,6 +642,8 @@ export function PlanTab({ tenant, onSaved }: { tenant: Tenant; onSaved: () => vo
 
   return (
     <Card title="Plan & limits" info={`Limits take effect immediately, e.g. a customer opening a second restaurant: raise Locations, then add the location. A changed plan or price is invoiced from the next month; the paid month stays as it is. Onto or off Free applies from that day.`}>
+      {tenant.status === "purged" && <Notice kind="info">Data deleted: nothing can be changed.</Notice>}
+      <fieldset className="fieldset-plain" disabled={tenant.status === "purged"}>
       <div className="plans">
         {(plans.data ?? []).map((p) => (
           <label key={p.planId} className={`plan${planId === p.planId ? " plan--on" : ""}${planId === p.planId && dirty.changed("planId") ? " plan--changed" : ""}`}>
@@ -677,14 +688,15 @@ export function PlanTab({ tenant, onSaved }: { tenant: Tenant; onSaved: () => vo
                        changed={(k) => !!features[k] !== !!tenant.entitlements.features[k]} />
         </div>
       </div>
+      </fieldset>
       {belowCount ? (
         <Notice kind="warn">
           {errorMessage(a.error)}
           <div className="row"><SaveButton kind="danger" small type="button" label="Apply anyway" busy={a.busy} onClick={() => void save(true)} /></div>
         </Notice>
       ) : <ErrorNotice error={a.error} />}
-      <SaveBar label="Save plan" busy={a.busy} done={a.done} dirty={dirty.dirty} disabled={!plan} failed={!!a.error && !belowCount}
-               onSave={() => void save()} onDiscard={discard} />
+      {tenant.status !== "purged" && <SaveBar label="Save plan" busy={a.busy} done={a.done} dirty={dirty.dirty} disabled={!plan} failed={!!a.error && !belowCount}
+               onSave={() => void save()} onDiscard={discard} />}
     </Card>
   );
 }
@@ -970,6 +982,26 @@ function restorable(t: Tenant): boolean {
   return t.status === "offboarded" && !t.purgeStartedAt && (!t.purgeAt || new Date(t.purgeAt).getTime() > Date.now());
 }
 
+/** Offboarding can fail or time out and stay "offboarding": it can be started again (a running one is left alone). */
+function Offboarding({ tenant, onChanged }: { tenant: Tenant; onChanged: () => void }) {
+  const a = useAction();
+  const [running, setRunning] = useState(false);
+  return (
+    <Notice kind="info">
+      Offboarding is running: this page updates by itself. If it got stuck, run it again.
+      <div className="row">
+        <SaveButton kind="ghost" small type="button" label="Run offboarding again" busy={a.busy} busyLabel="Starting…" done={a.done}
+                    doneLabel={running ? "Still running" : "Started"}
+                    onClick={async () => {
+                      const r = await a.run(() => api.offboard(tenant.tenantId, tenant.slug));
+                      if (r) { setRunning(!!r.alreadyRunning); onChanged(); }
+                    }} />
+      </div>
+      <ErrorNotice error={a.error} />
+    </Notice>
+  );
+}
+
 export function Danger({ tenant, onChanged }: { tenant: Tenant; onChanged: () => void }) {
   const a = useAction();
   const [failed, setFailed] = useState<string[]>([]);
@@ -983,7 +1015,7 @@ export function Danger({ tenant, onChanged }: { tenant: Tenant; onChanged: () =>
   if (done) {
     return (
       <div className="stack">
-        {tenant.status === "offboarding" && <Notice kind="info">Offboarding is running: this page updates by itself.</Notice>}
+        {tenant.status === "offboarding" && <Offboarding tenant={tenant} onChanged={onChanged} />}
         {tenant.status === "offboarded" && <Restore tenant={tenant} onChanged={onChanged} />}
         {tenant.status !== "offboarding" && <DeleteCustomer tenant={tenant} onChanged={onChanged} />}
         <Slot id="tenant.offboard.personalliggare" props={{ tenantId: tenant.tenantId }} />

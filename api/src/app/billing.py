@@ -3125,7 +3125,7 @@ def dunning_task(event: dict, context) -> dict:
                 converted.append(f"{name} (try-out since {since.date().isoformat()})")
             # An agreement that has ended and had its final invoice: the customer is offboarded.
             if (billing.get("offboardAtEnd") and billing.get("status") == "ended"
-                    and profile.get("status") in ("active", "suspended")):
+                    and profile.get("status") in ("active", "suspended", "offboarding")):
                 offboard_tenant(tenant_id, profile, actor, reason="agreement ended")
                 _write_billing(tenant_id, {"offboardAtEnd": None})
                 offboarded.append(name)
