@@ -968,14 +968,29 @@ def _delete_site_records(row: dict) -> list[str]:
 
 def release_for_offboarding(tenant_id: str, actor: str) -> list[str]:
     """Offboarding: every live own domain's 301s, dev side and primary go
-    (the offboarding workflow then detaches the hosts)."""
+    (the offboarding workflow then detaches the hosts). A live order is
+    marked removed, so after a restore the domain can be added again, and
+    gets the rest of remove()'s cleanup, which refuses it from then on. If
+    release failed the order stays, so Remove or a rerun tries again."""
     notes = []
     for row in query_all(TableName=tenant_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :z)",
                          ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":z": {"S": "ZONE#"}}):
         if row.get("status") in ("removed",) or row.get("mode") == "transfer":
             continue
         try:
-            notes += release(tenant_id, row, actor)
+            failed = release(tenant_id, row, actor)
+            notes += failed
+            # Orders still waiting on the registry keep their status: "removed" would cancel their workflow.
+            if not failed and row.get("status") in ("live", "attaching"):
+                mode = row.get("mode") or "connect"
+                if not row.get("simulated"):
+                    if mode in ZONE_MODES and row.get("hostedZoneId") not in (None, "sim"):
+                        notes += _delete_site_records(row)
+                    if mode == "records":
+                        zones._release_claim(tenant_id, row["domain"])
+                zones._update_zone(tenant_id, row["domain"], status="removed", statusDetail="Detached at offboarding",
+                                   removedAt=now_iso(), removedBy=actor,
+                                   devStatus="removed" if row.get("devStatus") else None)
         except Exception as e:  # noqa: BLE001 - offboarding goes on
             notes.append(f"{row.get('domain')}: {e}")
     return notes

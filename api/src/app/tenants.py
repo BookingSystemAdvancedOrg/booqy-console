@@ -605,8 +605,8 @@ def get_tenant(req) -> tuple[int, dict]:
         TableName=tenant_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :a)",
         ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":a": {"S": "AUDIT#"}},
         ScanIndexForward=False, Limit=25).get("Items", [])]
-    locations = query_all(TableName=location_table(), KeyConditionExpression="PK = :pk",
-                          ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}})
+    locations = query_all(TableName=location_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :l)",
+                          ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":l": {"S": "LOCATION#"}})
     users = ddb.query(TableName=user_table(), IndexName=env("USER_TENANT_INDEX_NAME"),
                       KeyConditionExpression="tenantId = :t", Select="COUNT",
                       ExpressionAttributeValues={":t": {"S": tenant_id}}).get("Count", 0)

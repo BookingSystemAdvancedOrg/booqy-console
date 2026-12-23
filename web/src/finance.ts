@@ -64,10 +64,13 @@ export function spanRange(periodFrom: string, span: Span, today = new Date()): {
 }
 
 /** The comparison range: the same number of periods before, cut at the same number of days, so a
- * period in progress is compared with the same days of the period before it. */
+ * period in progress is compared with the same days of the period before it. Never into `range`: after
+ * shorter months that number of days would reach its 1st, with that day's invoices and MRR. */
 export function previousSpanRange(range: { from: string; to: string }, span: Span): { from: string; to: string } {
   const from = periodBefore(range.from, span).from;
-  return { from, to: addDays(from, daysBetween(range.from, range.to) - 1) };
+  const to = addDays(from, daysBetween(range.from, range.to) - 1);
+  const last = addDays(range.from, -1);
+  return { from, to: to < last ? to : last };
 }
 
 export function daysBetween(from: string, to: string): number {
@@ -220,7 +223,7 @@ export function previousRange(from: string, to: string): { from: string; to: str
 }
 
 /** AWS cost (USD) summed per allocation bucket over the customer rows. */
-export function costSplitTotals(rows: { costSplitUsd: { baseline: number; requests: number; email: number; sms: number } }[]) {
+export function costSplitTotals(rows: { costSplitUsd: { baseline: number; requests: number; email: number; sms: number } | null }[]) {
   const out = { requests: 0, baseline: 0, email: 0, sms: 0 };
   for (const r of rows) {
     for (const k of Object.keys(out) as (keyof typeof out)[]) out[k] += Number(r.costSplitUsd?.[k]) || 0;

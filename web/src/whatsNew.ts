@@ -115,6 +115,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 103, text: "Dialog keyboard focus" },
   { n: 104, text: "Resume stuck newsletters" },
   { n: 105, text: "Deleted customers locked" },
+  { n: 106, text: "Finance and billing" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;
