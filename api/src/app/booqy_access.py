@@ -26,9 +26,8 @@ from datetime import datetime, timedelta, timezone
 from botocore.exceptions import ClientError
 
 from . import domain_mail, operators, validation as v
-from .core import (ApiError, client, env, from_ddb, log, new_id, not_found, now_iso, query_all, tenant_table,
+from .core import (LOCKED_STATUSES, ApiError, client, env, from_ddb, log, new_id, not_found, now_iso, query_all, tenant_table,
                    to_ddb_value, write_audit)
-from .locations import LOCKED_STATUSES
 from .tenants import get_profile, tkey
 
 ACCOUNT_DOMAIN = "support.booqy.invalid"      # a reserved TLD: the address can never receive mail

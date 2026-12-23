@@ -6,7 +6,7 @@ import { api, ApiError } from "../api";
 
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()),
-  api: { mailTemplate: vi.fn(), mailRecipients: vi.fn(), mailPreview: vi.fn() },
+  api: { mailTemplate: vi.fn(), mailRecipients: vi.fn(), mailPreview: vi.fn(), newsletters: vi.fn(), newsletter: vi.fn(), resumeNewsletter: vi.fn() },
 }));
 
 beforeEach(() => {
@@ -53,5 +53,20 @@ describe("MailPage: the logo picker", () => {
     fireEvent.drop(picker, dt);
     expect(screen.queryByText("Drop logo here")).toBeNull();
     expect(await screen.findByText(/can't open this file as a picture/)).toBeInTheDocument();
+  });
+});
+
+describe("MailPage: a stalled send", () => {
+  it("reads Stopped in the list and can be resumed", async () => {
+    const stuck = { newsletterId: "n1", subject: "Nyheter", body: "Hej", status: "sending" as const, stalled: true,
+                    createdAt: "2026-12-01T10:00:00Z", createdBy: "op-1", recipientCount: 2, sentCount: 1, failedCount: 0 };
+    vi.mocked(api.newsletters).mockResolvedValue([stuck]);
+    vi.mocked(api.newsletter).mockResolvedValue({ newsletter: stuck, recipients: [] });
+    vi.mocked(api.resumeNewsletter).mockResolvedValue({ newsletter: stuck });
+    render(<MemoryRouter initialEntries={["/mail?tab=sent"]}><MailPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "Nyheter" }));
+    expect(screen.getAllByText("Stopped").length).toBeGreaterThan(0);
+    fireEvent.click(await screen.findByRole("button", { name: "Resume sending" }));
+    expect(api.resumeNewsletter).toHaveBeenCalledWith("n1");
   });
 });

@@ -35,6 +35,10 @@ describe("audit layout fixes", () => {
     expect(styles).toContain(".kpis--units > .kpi:nth-child(odd):last-child { grid-column: 1 / -1; }");
   });
 
+  it("wraps a pending KPI text inside its tile instead of spilling into the next one", () => {
+    expect(styles).toMatch(/\.kpi__pending \{[^}]*white-space: normal;/);
+  });
+
   it("greys disabled primary buttons in dark mode too, after the lacquer rules (194)", () => {
     const disabled = styles.indexOf(':root[data-theme="dark"] .btn.btn--primary:disabled:not(.save-btn--done)');
     expect(disabled).toBeGreaterThan(-1);

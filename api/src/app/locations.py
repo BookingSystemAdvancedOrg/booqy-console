@@ -11,13 +11,12 @@ exceeded, not even by two operators at once."""
 from botocore.exceptions import ClientError
 
 from . import validation as v
-from .core import (ApiError, audit_put, cancellation_codes, client, from_ddb, location_table, new_id,
+from .core import (LOCKED_STATUSES, ApiError, audit_put, cancellation_codes, client, from_ddb, location_table, new_id,
                    not_found, now_iso, query_all, tenant_table, to_ddb, to_ddb_value, write_audit)
 from .core import not_while
 from .validation import REQUIRED, fields_message
 from .tenants import HIDDEN, get_profile, tkey
 
-LOCKED_STATUSES = ("offboarding", "offboarded")
 
 
 def lkey(tenant_id: str, location_id: str) -> dict:
@@ -31,8 +30,8 @@ def _public(item: dict) -> dict:
 def list_locations(req) -> tuple[int, dict]:
     tenant_id = req.path["tenantId"]
     get_profile(tenant_id)
-    items = query_all(TableName=location_table(), KeyConditionExpression="PK = :pk",
-                      ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}})
+    items = query_all(TableName=location_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :l)",
+                      ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":l": {"S": "LOCATION#"}})
     return 200, {"locations": [_public(i) for i in items]}
 
 
@@ -123,12 +122,16 @@ def update_location(req) -> tuple[int, dict]:
 def delete_location(req) -> tuple[int, dict]:
     """Removes the location row and frees a slot in the plan. The location's
     menu, reservations and orders stay in their tables (keyed by its id, which
-    is never reused) - nothing reaches them any more."""
+    is never reused). The DELETEDLOCATION# row keeps the id, so guest export,
+    erasure, retention and the purge still reach that data. It has no
+    locationId attribute, so the byLocationId index never resolves it."""
     tenant_id, location_id = req.path["tenantId"], req.path["locationId"]
     profile = get_profile(tenant_id)
     now = now_iso()
     items = [{"Delete": {"TableName": location_table(), "Key": lkey(tenant_id, location_id),
-                         "ConditionExpression": "attribute_exists(PK)"}}]
+                         "ConditionExpression": "attribute_exists(PK)"}},
+             {"Put": {"TableName": location_table(), "Item": to_ddb({
+                 "PK": f"TENANT#{tenant_id}", "SK": f"DELETEDLOCATION#{location_id}", "deletedAt": now})}}]
     if int(profile.get("locationCount") or 0) > 0:
         items.append({"Update": {
             "TableName": tenant_table(), "Key": tkey(tenant_id),

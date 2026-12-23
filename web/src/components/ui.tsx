@@ -1,4 +1,4 @@
-import { ReactNode, cloneElement, isValidElement, useCallback, useEffect, useId, useRef, useState } from "react";
+import { ReactNode, RefObject, cloneElement, isValidElement, useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApiError } from "../api";
 import { Link } from "react-router-dom";
@@ -8,6 +8,7 @@ import { InfoTip } from "./StepFlow";
 import { useClosing, useOpener, useOriginFrom } from "./motion";
 import { helpSlug } from "../features/help/helpId";
 import { quietly, sameData, useLiveRefresh } from "../live";
+import { trapTab } from "./focusTrap";
 
 export function Field(props: {
   label: ReactNode;
@@ -119,6 +120,7 @@ export const STATUS_TEXT: Record<string, string> = {
   transferring: "Transferring",
   transferred: "Transferred",
   sending: "Sending",
+  stalled: "Stopped",
   sent: "Sent",
   partly_sent: "Partly sent",
   creating: "Setting up",
@@ -263,11 +265,14 @@ export function Card(props: { title: string; info?: ReactNode; actions?: ReactNo
 
 /** A dialog. It grows from the control that opened it (`from`, else the
  * focused button at open) and eases out in half the time when closed from
- * inside: Esc, the backdrop or the close button (ux-motion #11, #18). */
+ * inside: Esc, the backdrop or the close button (ux-motion #11, #18). Focus
+ * moves into it (unless a field has autoFocus), Tab stays inside the top
+ * dialog and focus returns to the opener afterwards. */
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; from?: Element | null }) {
   const opener = useOpener();
   const panel = useOriginFrom<HTMLDivElement>(props.from ?? opener);
   const [closing, close] = useClosing(props.onClose);
+  useModalFocus(panel, opener);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
@@ -277,7 +282,7 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
   // otherwise trap position: fixed and leave the backdrop as a rectangle.
   return createPortal(
     <div className="modal" role="dialog" aria-modal aria-label={props.title} onMouseDown={close} data-closing={closing || undefined}>
-      <div ref={panel} className={`modal__panel${props.wide ? " modal__panel--wide" : ""}`} onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={panel} tabIndex={-1} className={`modal__panel${props.wide ? " modal__panel--wide" : ""}`} onMouseDown={(e) => e.stopPropagation()}>
         <header className="modal__head">
           <h3>{props.title}</h3>
           <button className="btn btn--ghost" onClick={close} aria-label="Close">✕</button>
@@ -287,6 +292,32 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
     </div>,
     document.body,
   );
+}
+
+function useModalFocus(panel: RefObject<HTMLDivElement>, opener: Element | null) {
+  // Read while rendering: an autoFocus field takes the focus before any effect runs.
+  const [before] = useState(() => (document.activeElement === document.body ? null : document.activeElement));
+  useEffect(() => {
+    const box = panel.current;
+    if (!box) return;
+    if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;                               // a control inside moved the focus itself
+      const open = document.querySelectorAll(".modal");
+      if (open[open.length - 1] !== box.parentElement) return;      // the dialog on top traps
+      const other = document.activeElement?.closest('[role="dialog"]:not(.modal)');
+      if (other && !other.contains(box)) return;                    // a calendar or picture opened from here
+      trapTab(e, box);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (box.isConnected) return;                                  // still open (StrictMode runs effects twice)
+      // Safari does not focus a clicked button, so the pressed control (opener) stands in.
+      const back = [before, opener].find((el): el is HTMLElement => el instanceof HTMLElement && el.isConnected);
+      back?.focus({ preventScroll: true });
+    };
+  }, [panel, before, opener]);
 }
 
 /**

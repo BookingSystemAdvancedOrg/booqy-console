@@ -60,3 +60,24 @@ describe("Suspend or offboard", () => {
     expect(screen.getByText(/The slug is free again/)).toBeInTheDocument();
   });
 });
+
+describe("Offboarding that got stuck", () => {
+  const stuck: Tenant = { ...base, status: "offboarding" };
+
+  it("can be run again", async () => {
+    mocks.offboard.mockResolvedValue({});
+    const onChanged = vi.fn();
+    render(<Danger tenant={stuck} onChanged={onChanged} />);
+    await userEvent.click(screen.getByRole("button", { name: "Run offboarding again" }));
+    expect(mocks.offboard).toHaveBeenCalledWith("t1", "pizzeria-roma");
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.getByText("Started")).toBeInTheDocument();
+  });
+
+  it("says so when a run is still going", async () => {
+    mocks.offboard.mockResolvedValue({ alreadyRunning: true });
+    render(<Danger tenant={stuck} onChanged={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Run offboarding again" }));
+    expect(await screen.findByText("Still running")).toBeInTheDocument();
+  });
+});

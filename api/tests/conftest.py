@@ -79,6 +79,15 @@ def aws():
         os.environ["PLATFORM_DOMAIN"] = ""
 
 
+@pytest.fixture(autouse=True)
+def _operator_accounts(request, monkeypatch):
+    """A change asks the operator pool whether the caller is still enabled and
+    in the group (operators.require_active). The tests' callers ("op-1") have
+    no account there, so only the tests marked real_operator_check ask."""
+    if "real_operator_check" not in request.keywords:
+        monkeypatch.setattr("app.operators.require_active", lambda username: None)
+
+
 class Ctx:
     aws_request_id = "req-1"
 

@@ -106,3 +106,12 @@ describe("Users tab", () => {
     expect(screen.queryByRole("button", { name: "Invite user" })).toBeNull();
   });
 });
+
+describe("Users tab: a deleted customer", () => {
+  it("offers no invite or row actions", async () => {
+    render(<UsersTab tenant={{ ...tenant, status: "purged" }} locations={locations} />);
+    await screen.findByText("Owner One");
+    expect(screen.queryByRole("button", { name: "Invite user" })).toBeNull();
+    expect(within(screen.getByRole("table")).queryByRole("button")).toBeNull();
+  });
+});

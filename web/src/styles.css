@@ -399,7 +399,7 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 .status--creating, .status--deploying { color: var(--warn); }
 .status--slug_only, .status--not_mounted, .status--unknown,
 .status--archived, .status--none, .status--legacy, .status--cancelled, .status--skipped { color: var(--print-2); }
-.status--provisioning_failed, .status--failed, .status--validation_timeout, .status--suspended, .status--timed_out { color: var(--ink-red); }
+.status--provisioning_failed, .status--failed, .status--stalled, .status--validation_timeout, .status--suspended, .status--timed_out { color: var(--ink-red); }
 /* a stamp on the wall needs the lifted inks, not the paper ones */
 .page-head .status { --ok: #8fd3a5; --warn: #e8c478; --ink-red: #f4a3a8; }
 .table .status { animation: none; }
@@ -451,6 +451,7 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) var(--tooth-h) repeat-x, linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth-h) + 1px) no-repeat;
           mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) var(--tooth-h) repeat-x, linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth-h) + 1px) no-repeat; }
 .modal__panel--wide { width: min(980px, 100%); }
+.modal__panel:focus { outline: none; }
 /* the dialog grows from the button that opened it (--origin, set by Modal) and
    leaves in half the time with ease-in (ux-motion #11, #18) */
 @keyframes modal-in { from { opacity: 0; scale: 0.96; } }
@@ -706,7 +707,7 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 .kpis--quiet .kpi { padding: 14px 18px 16px; gap: 4px; }
 .kpis--quiet .kpi::before { margin: -14px -18px 8px; }
 .kpis--quiet > .kpi > .kpi__value { font-size: min(24px, 20cqi); }
-.kpi__pending { font-size: 15px; font-weight: 600; color: var(--print-2); letter-spacing: 0; }
+.kpi__pending { font-size: 15px; font-weight: 600; color: var(--print-2); letter-spacing: 0; white-space: normal; display: inline-block; line-height: 1.3; }
 .kpi__pct { margin-left: 0.45em; font-size: 0.42em; font-weight: 600; letter-spacing: 0; color: var(--print-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Only a label and a number: every tile in a grid as tall as the tallest, the number at the bottom so the figures line up. */
 .kpis--lead, .kpis--units, .kpis--row { grid-auto-rows: 1fr; }

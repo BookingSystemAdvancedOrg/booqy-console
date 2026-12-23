@@ -262,12 +262,16 @@ def _plans() -> dict:
 
 
 def _mrr(profile: dict, plans: dict | None = None) -> Decimal:
-    """The monthly price of a running agreement (own price or the plan's);
-    0 on the Free plan."""
-    from .billing import agreement_running          # billing imports tenants, not this module
+    """The monthly price of an agreement that runs today (own price or the
+    plan's); 0 before it starts, after its end date (the nightly rollup's
+    mrr_on dates) and on the Free plan."""
+    from .billing import phase                      # billing imports tenants, not this module
     from .tenants import FREE_PLAN_ID
+    from .website import stockholm_today
     billing = profile.get("billing") if isinstance(profile.get("billing"), dict) else {}
-    if not agreement_running(billing) or profile.get("planId") == FREE_PLAN_ID:
+    today = stockholm_today()
+    if (phase(billing, today) not in ("active", "ending") or profile.get("planId") == FREE_PLAN_ID
+            or str(billing.get("endsAt") or today)[:10] < today.isoformat()):
         return Decimal(0)
     if billing.get("priceSek") is not None:
         return _q(billing["priceSek"])
@@ -374,11 +378,12 @@ def _tenant_totals(profile: dict, first: str, last: str, series: dict, location_
         or overdue_since,
         "mrrSek": mrr_now, "recurringSek": recurring, "revenueSek": revenue, "collectedSek": _q(sums["paidSek"] - sums["refundedSek"]),
         "creditedSek": _q(sums["creditedSek"]), "refundedSek": _q(sums["refundedSek"]), "outstandingSek": _outstanding(invoices),
-        "costUsd": cost, "costSplitUsd": {k: _usd(val) for k, val in split.items()},
+        # a location's rows hold its usage and total cost, not what the cost is for: unknown, not zero
+        "costUsd": cost, "costSplitUsd": None if location_id else {k: _usd(val) for k, val in split.items()},
         "marginSek": margin, "marginPct": _pct(margin, recurring) if margin is not None else None,
         "bookings": int(sums["bookings"]), "orders": int(sums["orders"]), "requests": int(sums["requests"]),
         "emails": int(sums["emails"]), "sms": int(sums["sms"]), "marketingEmails": int(sums["marketingEmails"]),
-        "smsParts": int(sums["smsParts"]), "smsCostUsd": _usd(split["sms"]),
+        "smsParts": int(sums["smsParts"]), "smsCostUsd": None if location_id else _usd(split["sms"]),
         "free": profile.get("planId") == "free",
         "freeUntil": (profile.get("billing") or {}).get("freeUntil") if profile.get("planId") == "free"
         and isinstance(profile.get("billing"), dict) else None,
@@ -388,6 +393,11 @@ def _tenant_totals(profile: dict, first: str, last: str, series: dict, location_
         "activeDays": active_days, "invoiceCount": len(invoices),
         "createdAt": profile.get("createdAt"), "offboardedAt": profile.get("offboardedAt"),
     }
+
+
+# Until Cost Explorer has the range, a row's cost reads 0 and its margin the whole MRR at 100 %: unknown.
+_NO_COST = dict.fromkeys(("costUsd", "costSplitUsd", "smsCostUsd", "costPerBookingUsd", "costPerOrderUsd",
+                          "marginSek", "marginPct"))
 
 
 def overview(req) -> tuple[int, dict]:
@@ -446,6 +456,9 @@ def overview(req) -> tuple[int, dict]:
     # AWS cost is loaded once Cost Explorer has a day in (or after) the range's start.
     cost_loaded = bool(cost_as_of) and cost_as_of >= first
     margin = None if cost_sek is None or not cost_loaded else _q(recurring - cost_sek)
+    if not cost_loaded:
+        for t in tenants:
+            t.update(_NO_COST)
     mrr = _q(sum((t["mrrSek"] for t in tenants), Decimal(0)))
     paying = sum(1 for t in tenants if t["mrrSek"] > 0)
     active_now = sum(1 for t in tenants if t["status"] == "active")
@@ -486,12 +499,14 @@ def overview(req) -> tuple[int, dict]:
             "newCustomers": new_customers, "churnedCustomers": churned,
             "churnPct": _pct(churned, customers_at_start) if customers_at_start else None,
             "arpuSek": _ratio(mrr, paying), "bookings": bookings, "orders": orders,
-            "costPerBookingUsd": _ratio(cost, bookings, USD4), "costPerOrderUsd": _ratio(cost, orders, USD4),
+            "costPerBookingUsd": _ratio(cost, bookings, USD4) if cost_loaded else None,
+            "costPerOrderUsd": _ratio(cost, orders, USD4) if cost_loaded else None,
             "requests": sum(t["requests"] for t in tenants), "emails": sum(t["emails"] for t in tenants),
             "sms": sum(t["sms"] for t in tenants),
             # SMS are included in the monthly price: the parts sent and their share of the AWS bill (our cost)
             "smsParts": sum(t["smsParts"] for t in tenants),
-            "smsCostUsd": cost_split["sms"] if cost_split else _usd(sum((t["smsCostUsd"] for t in tenants), Decimal(0))),
+            "smsCostUsd": None if location_id or not cost_loaded else cost_split["sms"] if cost_split
+            else _usd(sum((t["smsCostUsd"] or 0 for t in tenants), Decimal(0))),
         },
         # The USD/SEK rates the margin used (cost itself stays USD).
         "fx": rates.summary(),
@@ -511,6 +526,8 @@ def tenant_detail(req) -> tuple[int, dict]:
     series: dict = {}
     rates = Rates(_platform_days(first, last))
     totals = _tenant_totals(profile, first, last, series, rates=rates)
+    if (_cost_as_of() or "") < first:
+        totals.update(_NO_COST)
     for point in series.values():
         point["costUsd"] = _usd(point["costUsd"])
     days = [{"day": r["SK"][4:], **{k: r.get(k) for k in SUM_FIELDS}, "mrrSek": r.get("mrrSek"),

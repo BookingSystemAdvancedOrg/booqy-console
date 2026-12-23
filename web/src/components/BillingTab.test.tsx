@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Billing, BillingView, Invoice, Tenant } from "../types";
-import { endDateFor, monthOf, isoDay, addDays } from "../finance";
+import { endDateFor, monthOf, isoDay, addDays, fmtDay } from "../finance";
 
 const mocks = vi.hoisted(() => ({
   billing: vi.fn(), startSubscription: vi.fn(), updateSubscription: vi.fn(), cardLink: vi.fn(), remindInvoice: vi.fn(), invoiceNow: vi.fn(), creditNotes: vi.fn(),
@@ -76,6 +76,13 @@ describe("BillingTab", () => {
     expect(screen.queryByText(/SMS per location/)).not.toBeInTheDocument();
     expect(screen.getByText("Included in the price")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Convert to subscription" }));
+    // the terms change for good: nothing is sent until it is confirmed
+    expect(mocks.updateSubscription).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Convert to subscription?" });
+    expect(dialog).toHaveTextContent(tenant.name);
+    expect(dialog).toHaveTextContent("3 months' notice");
+    expect(dialog).toHaveTextContent(fmtDay(endDateFor("subscription", 3)));
+    await user.click(within(dialog).getByRole("button", { name: "Convert" }));
     await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledWith("t1", "convert", {}));
   });
 

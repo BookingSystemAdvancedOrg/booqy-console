@@ -18,11 +18,10 @@ from dataclasses import replace
 from botocore.exceptions import ClientError
 
 from . import validation as v
-from .core import (ApiError, client, env, from_ddb, log, not_found, not_while, now_iso, tenant_table, to_ddb,
+from .core import (LOCKED_STATUSES, ApiError, client, env, from_ddb, log, not_found, not_while, now_iso, tenant_table, to_ddb,
                    user_table, write_audit)
 from .tenants import get_profile, tenant_users, tkey
 
-LOCKED_STATUSES = ("offboarding", "offboarded")
 OWNER = "owner_user"
 STAFF = "staff_user"
 SYSTEM_PREFIX = "agent:"            # the phone assistant's account (application shared/tenant.py)
@@ -187,12 +186,16 @@ def invite_owner(req) -> tuple[int, dict]:
                             {"Name": "name", "Value": name}, {"Name": "custom:tenant_id", "Value": tenant_id},
                             *([{"Name": "phone_number", "Value": phone}] if phone else [])],
         )["User"]
+        sub = next(a["Value"] for a in user["Attributes"] if a["Name"] == "sub")
     except idp.exceptions.UsernameExistsException as e:
         # custom:tenant_id is immutable - an existing account can't be moved
         # to another restaurant, so this needs a different email.
-        raise ApiError(409, "user_exists", "This email is already used. Use another email.",
-                       fields={"email": "Already used. Use another email."}) from e
-    sub = next(a["Value"] for a in user["Attributes"] if a["Name"] == "sub")
+        sub = _half_made(tenant_id, email)
+        if not sub:
+            raise ApiError(409, "user_exists", "This email is already used. Use another email.",
+                           fields={"email": "Already used. Use another email."}) from e
+        if profile.get("status") != "suspended":
+            idp.admin_enable_user(UserPoolId=pool, Username=sub)
     idp.admin_add_user_to_group(UserPoolId=pool, Username=sub, GroupName=env("OWNER_GROUP_NAME"))
     if profile.get("status") == "suspended":
         # A suspended customer's users can't sign in; resume enables this one
@@ -211,6 +214,19 @@ def invite_owner(req) -> tuple[int, dict]:
     write_audit(tenant_id, "owner_invited", req.actor, {"email": email, **({"phone": True} if phone else {})})
     return 201, {"user": {"cognitoSub": sub, "email": email, "name": name, "role": "owner_user", "status": "active",
                           **({"phone": phone} if phone else {})}}
+
+
+def _half_made(tenant_id: str, email: str) -> str | None:
+    """An invite that stopped after the sign-in was made: this customer's
+    account with no user row yet. It is finished instead of refused. An
+    account with a row (any role) is never touched."""
+    user = client("cognito-idp").admin_get_user(UserPoolId=env("TENANT_USER_POOL_ID"), Username=email)
+    attrs = {a["Name"]: a["Value"] for a in user.get("UserAttributes", [])}
+    if attrs.get("custom:tenant_id") != tenant_id or not attrs.get("sub"):
+        return None
+    row = client("dynamodb").get_item(TableName=user_table(), ConsistentRead=True,
+                                      Key={"PK": {"S": f"USER#{attrs['sub']}"}, "SK": {"S": "PROFILE"}})
+    return None if row.get("Item") else attrs["sub"]
 
 
 # ------------------------------------------------- the admin's own functions

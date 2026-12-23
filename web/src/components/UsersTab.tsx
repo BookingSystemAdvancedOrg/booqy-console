@@ -78,7 +78,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
   const [removing, setRemoving] = useState<TenantUser | null>(null);
   const [inviting, setInviting] = useState(false);
   const [done, setDone] = useState<string | null>(null);
-  const locked = tenant.status === "offboarding" || tenant.status === "offboarded";
+  const locked = ["offboarding", "offboarded", "purged"].includes(tenant.status);
   const users = list.data?.users;
   const access = list.data?.access ?? null;
   const activeOwners = (users ?? []).filter((u) => u.role === "owner_user" && !u.system && (u.status ?? "active") === "active").length;

@@ -29,7 +29,7 @@ import json
 import re
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.header import Header
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
@@ -53,6 +53,7 @@ SUBJECT_MAX = 150
 BODY_MAX = 20_000
 SEND_PAUSE_S = 0.12          # ~8/s, under the SES rate; the sandbox is 1/s and retries cover that
 HANDOVER_MS = 6_000          # re-invoke when less than this remains
+STALL_MINUTES = 5            # "sending" without progress this long: Resume is offered
 HEX_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
 URL_RE = re.compile(r"(https?://[^\s<>\"']+)")
 _INVERT_MS = 10 ** 13 - 1
@@ -407,8 +408,9 @@ def _newsletter_key(newsletter_id: str, created_at: str) -> dict:
 
 
 def _view(row: dict) -> dict:
-    return {k: row.get(k) for k in ("newsletterId", "subject", "body", "status", "createdAt", "createdBy",
-                                      "recipientCount", "sentCount", "failedCount", "finishedAt", "lastError")}
+    return {**{k: row.get(k) for k in ("newsletterId", "subject", "body", "status", "createdAt", "createdBy",
+                                        "recipientCount", "sentCount", "failedCount", "finishedAt", "lastError")},
+            "stalled": _stalled(row)}
 
 
 def list_newsletters(req) -> tuple[int, dict]:
@@ -436,7 +438,10 @@ def get_newsletter(req) -> tuple[int, dict]:
 
 def send(req) -> tuple[int, dict]:
     """POST /platform/mail/newsletters - {"subject", "body", "test": true}
-    sends one copy to the operator; without test, to every owner."""
+    sends one copy to the operator; without test, to every owner.
+    {"resume": newsletterId} carries on a stalled send."""
+    if req.body.get("resume"):
+        return _resume(req, str(req.body["resume"]))
     subject, body = _validate_message(req.body)
     template = _load_template()
     if req.body.get("test"):
@@ -454,11 +459,81 @@ def send(req) -> tuple[int, dict]:
            "recipientCount": len(recipients), "sentCount": 0, "failedCount": 0, "cursor": 0}
     client("dynamodb").put_item(TableName=tenant_table(), Item=to_ddb(row))
     if req.function_arn:
-        _invoke_self(req.function_arn, {"mailTask": "send", "newsletterId": newsletter_id, "createdAt": created_at})
+        try:
+            _invoke_self(req.function_arn, {"mailTask": "send", "newsletterId": newsletter_id, "createdAt": created_at})
+        except (ClientError, BotoCoreError) as e:
+            log.exception("newsletter %s: the send did not start", newsletter_id)
+            if _mark_not_started(newsletter_id, created_at, type(e).__name__):
+                raise ApiError(503, "send_not_started",
+                               "The newsletter didn't start, so nothing was sent. Try again in a minute.") from e
+            row = _find(newsletter_id)          # the task got it after all: report where it is
     else:
         _send_task({"newsletterId": newsletter_id, "createdAt": created_at}, None)
         row = _find(newsletter_id)
     return 202, {"newsletter": _view(row)}
+
+
+def _mark_not_started(newsletter_id: str, created_at: str, reason: str) -> bool:
+    """A send that never started is failed (a late task then skips it). False
+    when it has moved on: the invoke worked and only its answer got lost."""
+    try:
+        client("dynamodb").update_item(
+            TableName=tenant_table(), Key=_newsletter_key(newsletter_id, created_at),
+            UpdateExpression="SET #st = :failed, lastError = :e, finishedAt = :at",
+            ConditionExpression="#st = :sending AND #c = :zero",
+            ExpressionAttributeNames={"#st": "status", "#c": "cursor"},
+            ExpressionAttributeValues={":failed": {"S": "failed"}, ":sending": {"S": "sending"}, ":zero": {"N": "0"},
+                                       ":e": {"S": f"The send did not start: {reason}"}, ":at": {"S": now_iso()}})
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise
+        return False
+    return True
+
+
+def _stalled(row: dict) -> bool:
+    """Still "sending" with no progress for STALL_MINUTES: the task died or a
+    hand-over was lost (no retries on this function). Resume carries on."""
+    if row.get("status") != "sending":
+        return False
+    last = row.get("progressAt") or row.get("createdAt") or ""
+    limit = datetime.now(timezone.utc) - timedelta(minutes=STALL_MINUTES)
+    return datetime.fromisoformat(last.replace("Z", "+00:00")) < limit
+
+
+def _resume(req, newsletter_id: str) -> tuple[int, dict]:
+    """POST .../newsletters {"resume": id}: a stalled send goes on from its
+    stored cursor. Claiming progressAt first makes two presses one task."""
+    row = _find(newsletter_id)
+    if not _stalled(row):
+        raise ApiError(409, "not_stalled", "This newsletter is not stuck. Reload the page to see where it is.")
+    key, at = _newsletter_key(newsletter_id, row["createdAt"]), now_iso()
+    last = row.get("progressAt")
+    try:
+        client("dynamodb").update_item(
+            TableName=tenant_table(), Key=key, UpdateExpression="SET progressAt = :at",
+            ConditionExpression="#st = :sending AND " + ("progressAt = :last" if last else "attribute_not_exists(progressAt)"),
+            ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues={":at": {"S": at}, ":sending": {"S": "sending"},
+                                       **({":last": {"S": last}} if last else {})})
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise
+        raise ApiError(409, "not_stalled", "This newsletter is not stuck. Reload the page to see where it is.") from exc
+    task = {"mailTask": "send", "newsletterId": newsletter_id, "createdAt": row["createdAt"]}
+    if req.function_arn:
+        try:
+            _invoke_self(req.function_arn, task)
+        except (ClientError, BotoCoreError) as e:
+            # Free the claim so Resume can be pressed again at once.
+            client("dynamodb").update_item(
+                TableName=tenant_table(), Key=key,
+                UpdateExpression="SET progressAt = :last" if last else "REMOVE progressAt",
+                **({"ExpressionAttributeValues": {":last": {"S": last}}} if last else {}))
+            raise ApiError(503, "send_not_started", "The newsletter didn't start again. Try again in a minute.") from e
+    else:
+        _send_task(task, None)
+    return 202, {"newsletter": _view(_find(newsletter_id))}
 
 
 def _invoke_self(function_arn: str, payload: dict) -> None:
@@ -523,8 +598,8 @@ def _save_progress(ddb, key: dict, index: int, sent: int, failed: int, error: st
     """Moves the cursor past recipient `index` with its result and the new
     counts, only while the row is still sending at that cursor. False when
     another invocation already moved on (nothing more to do here)."""
-    sets = ["#c = :next", "sentCount = :s", "failedCount = :f", f"recipients[{index}].#st = :rs"]
-    values = {":next": {"N": str(index + 1)}, ":s": {"N": str(sent)}, ":f": {"N": str(failed)},
+    sets = ["#c = :next", "sentCount = :s", "failedCount = :f", f"recipients[{index}].#st = :rs", "progressAt = :at"]
+    values = {":at": {"S": now_iso()}, ":next": {"N": str(index + 1)}, ":s": {"N": str(sent)}, ":f": {"N": str(failed)},
               ":rs": {"S": "failed" if error else "sent"}, ":cur": {"N": str(index)}, ":sending": {"S": "sending"}}
     names = {"#c": "cursor", "#st": "status"}
     if error:

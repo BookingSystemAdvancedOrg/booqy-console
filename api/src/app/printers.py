@@ -26,7 +26,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from .core import (ApiError, client, env, from_ddb, location_table, not_found, query_all, tenant_table, to_ddb,
+from .core import (LOCKED_STATUSES, ApiError, client, env, from_ddb, location_table, not_found, query_all, tenant_table, to_ddb,
                    write_audit)
 from .core import not_while
 from .tenants import get_profile
@@ -39,7 +39,6 @@ NAME_MAX = 40
 OFFLINE_SECONDS = 120   # as printing.OFFLINE_SECONDS: no poll for this long = not connected
 JOB_TTL_DAYS = 30
 SIM_TTL_DAYS = 2
-LOCKED_STATUSES = ("offboarding", "offboarded", "purged")
 # Worst first: what the customer list shows for a customer with several locations.
 STATUS_ORDER = ("offline", "none", "skipped", "ok")
 

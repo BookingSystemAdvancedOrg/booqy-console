@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { trapTab } from "./focusTrap";
 import { useClosing } from "./motion";
 
 /**
@@ -26,8 +27,6 @@ export function FilterSheet({ summary, label = "Filters", children }: { summary:
   );
 }
 
-const TABBABLE = "a[href], button:not(:disabled), input:not(:disabled):not([type='hidden']), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
-
 function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const [closing, close] = useClosing(onClose, 140);
   const box = useRef<HTMLDivElement>(null);
@@ -40,19 +39,10 @@ function Sheet({ label, onClose, children }: { label: string; onClose: () => voi
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, [close]);
-  // aria-modal: keep Tab inside the sheet, wrapping between its first and last control.
-  const trap = (e: ReactKeyboardEvent) => {
-    if (e.key !== "Tab" || !box.current) return;
-    const stops = [...box.current.querySelectorAll<HTMLElement>(TABBABLE)].filter((el) => el.tabIndex >= 0 && !el.closest("[hidden], [inert]"));
-    if (!stops.length) { e.preventDefault(); return; }
-    const first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
-    if (e.shiftKey && (at === first || at === box.current)) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
-  };
   return createPortal(
     <>
       <div className="select-scrim filter-sheet__scrim" aria-hidden="true" data-closing={closing || undefined} onClick={close} />
-      <div ref={box} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onKeyDown={trap}
+      <div ref={box} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onKeyDown={(e) => box.current && trapTab(e, box.current)}
            className="select-list select-list--sheet filter-sheet" data-closing={closing || undefined}>
         <div className="select-list__grip" aria-hidden="true" />
         <div className="filter-sheet__body">{children}</div>

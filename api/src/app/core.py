@@ -176,6 +176,10 @@ STATUS_WORDS = {
     "purged": "deleted",
 }
 
+# Offboarding and after: the customer's accounts, locations, printers and
+# access are frozen. "purged" has no personal data left and gets none again.
+LOCKED_STATUSES = ("offboarding", "offboarded", "purged")
+
 # What the operator does next, per status.
 STATUS_NEXT = {
     "provisioning": "Wait until setup has finished, then try again.",
