@@ -194,6 +194,15 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
 
       <Tabs names={VIEWS} value={view} onSelect={setView} helpPrefix="finance-tab" label="Finance" />
 
+      {/* Above both views: "Import from Stripe" is in the page head. */}
+      <ErrorNotice error={sync.error} />
+      {syncErrors.length > 0 && (
+        <Notice kind="warn">
+          <strong>Not everything was imported from Stripe.</strong>
+          <ul className="plain-list">{syncErrors.map((e) => <li key={e}>{e}</li>)}</ul>
+        </Notice>
+      )}
+
       {view === "Payments" && <PaymentsView reloadRef={paymentsReload} />}
       {view === "Overview" && <>
       {/* Phones and small tablets: one Filters chip with the active range, the filters in a sheet. */}
@@ -202,13 +211,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
       </FilterSheet>
       {filters}
 
-      <ErrorNotice error={error ?? sync.error} onRetry={error ? () => void reload() : undefined} />
-      {syncErrors.length > 0 && (
-        <Notice kind="warn">
-          <strong>Not everything was imported from Stripe.</strong>
-          <ul className="plain-list">{syncErrors.map((e) => <li key={e}>{e}</li>)}</ul>
-        </Notice>
-      )}
+      <ErrorNotice error={error} onRetry={() => void reload()} />
       {data?.period.locationId && (
         <Notice kind="info">
           One location{" "}

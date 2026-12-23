@@ -235,6 +235,40 @@ describe("FinancePage", () => {
     expect(screen.queryByText("Imported")).not.toBeInTheDocument();
   });
 
+  it("shows what the Stripe import could not read on the Payments tab too", async () => {
+    const user = userEvent.setup();
+    mocks.financeInvoices.mockResolvedValue({
+      period: { from: "2026-10-01", to: "2026-10-31", status: "all" },
+      summary: { invoices: 0, paid: 0, open: 0, overdue: 0, invoicedSek: 0, collectedSek: 0, outstandingSek: 0,
+                 overdueSek: 0, lateFeesSek: 0, interestSek: 0 },
+      invoices: [],
+    });
+    mocks.financeStripeSync.mockResolvedValue({ sync: { tenants: 2, invoices: 0, booked: 0, errors: ["Pizzeria Roma: Stripe is busy."] } });
+    renderPage();
+    await screen.findAllByText("2 980 kr");
+    await user.click(screen.getByRole("tab", { name: "Payments" }));
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Import from Stripe" }));
+    expect(await screen.findByText("Pizzeria Roma: Stripe is busy.")).toBeInTheDocument();
+  });
+
+  it("shows a failed Stripe import on the Payments tab", async () => {
+    const user = userEvent.setup();
+    mocks.financeInvoices.mockResolvedValue({
+      period: { from: "2026-10-01", to: "2026-10-31", status: "all" },
+      summary: { invoices: 0, paid: 0, open: 0, overdue: 0, invoicedSek: 0, collectedSek: 0, outstandingSek: 0,
+                 overdueSek: 0, lateFeesSek: 0, interestSek: 0 },
+      invoices: [],
+    });
+    mocks.financeStripeSync.mockRejectedValue(new Error("Stripe did not answer."));
+    renderPage();
+    await screen.findAllByText("2 980 kr");
+    await user.click(screen.getByRole("tab", { name: "Payments" }));
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Import from Stripe" }));
+    expect(await screen.findByText(/Stripe did not answer/)).toBeInTheDocument();
+  });
+
   it("leaves out the cost breakdown and SMS cost for one location", async () => {
     const user = userEvent.setup();
     mocks.financeOverview.mockImplementation(async (p: { locationId?: string | null }) => {
