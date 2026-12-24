@@ -108,9 +108,14 @@ customers past due longer than `BILLING_SUSPEND_AFTER_DAYS` are suspended
 (as with Suspend) and resumed when they pay. On the 25th it runs with
 `{"financeTask": "invoice"}`: one Stripe invoice per customer for the
 period from the 25th to the 24th that just ended, the monthly price (pro
-rata by days); SMS are included, never invoiced. The daily run also
+rata by days); SMS are included, never invoiced. The operators are emailed
+only when a person must act: something failed, needs attention or was
+suspended, an invoice was not created or not sent, and in prod each
+reminder step and the list of overdue invoices (when one is new or could
+not be checked with Stripe, else weekly). Routine work is in the log line
+and the audit log. The daily run also
 handles the Free plan: 14 days before a free period ends the owner gets
-an email and the operators a line in the summary (an email that goes out
+an email (an email that goes out
 later moves the last free day, so nobody pays without 14 days notice), and
 the day after its last free day the customer moves to the plan chosen for
 afterwards, at their own price if one is kept, and an agreement that did

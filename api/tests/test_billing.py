@@ -214,6 +214,12 @@ def ops(monkeypatch):
     return sent
 
 
+@pytest.fixture
+def prod(monkeypatch):
+    """The operators hear about overdue invoices in prod only."""
+    monkeypatch.setenv("ENVIRONMENT", "prod")
+
+
 def _activate(aws, tenant_id):
     aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": "PROFILE"}},
                            UpdateExpression="SET #s = :a", ExpressionAttributeNames={"#s": "status"},
@@ -583,6 +589,32 @@ def test_a_rerun_after_a_stopped_run_never_bills_twice(finance, stripe, aws, ten
     assert _profile(aws, tenant)["billing"]["paidThrough"] == "2026-12-31"
 
 
+def test_the_invoicing_mail_only_when_an_invoice_failed_or_was_not_sent(finance, stripe, aws, tenant, ops, monkeypatch):
+    from datetime import date
+    from app import billing
+    _activate(aws, tenant)
+    _start(tenant, startDate="2026-10-01")
+    real, broken = billing.stripe_request, {"path": None}
+
+    def flaky(method, path, params=None, **kw):
+        if broken["path"] and method == "POST" and path.endswith(broken["path"]):
+            raise billing.ApiError(503, "stripe_unavailable", "Stripe is down")
+        return real(method, path, params, **kw)
+    monkeypatch.setattr(billing, "stripe_request", flaky)
+    assert len(billing.run_invoicing("invoicing", today=date(2026, 10, 1))["invoices"]) == 1 and ops == []
+    # created but not sent: also from the console, whose Billing tab does not show it
+    broken["path"] = "/send"
+    (inv,) = billing.run_invoicing("ops@booqy.se", today=date(2026, 11, 1), by_operator=True)["invoices"]
+    assert inv["delivery"].startswith("not sent")
+    assert [s for s, _m in ops] == ["[dev] Booqy invoicing: 0 failed, 1 not sent, 0 not reached"] and "Stripe is down" in ops[0][1]
+    # not created: the console shows its own run's errors, the daily run mails them
+    ops.clear()
+    broken["path"] = "/finalize"
+    assert billing.run_invoicing("ops@booqy.se", today=date(2026, 12, 1), by_operator=True)["errors"] and ops == []
+    assert billing.run_invoicing("invoicing", today=date(2026, 12, 1))["errors"]
+    assert [s for s, _m in ops] == ["[dev] Booqy invoicing: 1 failed, 0 not sent, 0 not reached"]
+
+
 def test_a_draft_left_by_a_stopped_run_gets_its_lines_once(finance, stripe, aws, tenant, monkeypatch):
     from datetime import date
     from app import billing
@@ -613,7 +645,7 @@ def test_no_invoice_without_the_vat_rate(finance, stripe, aws, tenant, monkeypat
     assert out["invoices"] == [] and "VAT rate isn't set up" in out["errors"][0]["error"] and stripe["oneoff"] == []
 
 
-def test_a_run_out_of_time_leaves_the_rest_to_the_next_daily_run(finance, stripe, aws, tenant):
+def test_a_run_out_of_time_leaves_the_rest_to_the_next_daily_run(finance, stripe, aws, tenant, ops):
     import time as clock
     from datetime import date
     from app.billing import run_invoicing
@@ -622,6 +654,7 @@ def test_a_run_out_of_time_leaves_the_rest_to_the_next_daily_run(finance, stripe
     _start(tenant, startDate="2026-09-01")
     out = run_invoicing("invoicing", today=date(2026, 12, 1), deadline=clock.monotonic() - 1)
     assert out["invoices"] == [] and out["unfinished"][0]["name"] == "Pizzeria Roma" and stripe["oneoff"] == []
+    assert [s for s, _m in ops] == ["[dev] Booqy invoicing: 0 failed, 0 not sent, 1 not reached"]
 
     class Ctx:
         def get_remaining_time_in_millis(self):
@@ -877,7 +910,7 @@ def test_reminders_at_3_7_14_and_a_final_notice_at_30(finance, stripe, aws, tena
     assert mails == []
 
 
-def test_operators_get_each_step_once_and_the_daily_summary(finance, stripe, aws, tenant, mails, ops):
+def test_operators_get_each_step_once_and_the_summary(finance, stripe, aws, tenant, mails, ops, prod):
     from app.handler import handler
     _activate(aws, tenant)
     _start(tenant)
@@ -885,8 +918,8 @@ def test_operators_get_each_step_once_and_the_daily_summary(finance, stripe, aws
     _ledger(finance, tenant, "in_c", status="open", dueDate=_ago(30))
     out = handler({"financeTask": "dunning"}, None)
     steps = [s for s, _m in ops if "overdue invoice(s)" not in s]
-    assert sorted(steps) == sorted([f"[dev] Booqy: Pizzeria Roma invoice F-b 3 days overdue",
-                                    f"[dev] Booqy: Pizzeria Roma invoice F-c 30 days overdue FINAL NOTICE"])
+    assert sorted(steps) == sorted([f"[prod] Booqy: Pizzeria Roma invoice F-b 3 days overdue",
+                                    f"[prod] Booqy: Pizzeria Roma invoice F-c 30 days overdue FINAL NOTICE"])
     message = dict(ops)[next(s for s in steps if "F-b" in s)]
     assert "Amount due: 1 237,50 kr incl. VAT" in message and "Due date: " + _ago(3)[:10] in message
     assert f"https://ops.example.se/tenants/{tenant}?tab=billing" in message and "Days overdue: 3" in message
@@ -901,10 +934,10 @@ def test_operators_get_each_step_once_and_the_daily_summary(finance, stripe, aws
     _ledger(finance, tenant, "in_e", status="open", dueDate=_ago(7), opsReminder3At=_ago(4), customerReminder3At=_ago(4),
             reminderFeeAt=_ago(4), reminderFeeSek=Decimal(60))
     handler({"financeTask": "dunning"}, None)
-    assert [s for s, _m in ops] == ["[dev] Booqy: Pizzeria Roma invoice F-e 7 days overdue"]
+    assert [s for s, _m in ops] == ["[prod] Booqy: Pizzeria Roma invoice F-e 7 days overdue", "[prod] Booqy: 3 overdue invoice(s)"]
 
 
-def test_no_summary_without_an_overdue_invoice_and_a_failed_send_is_retried(finance, stripe, aws, tenant, mails, ops):
+def test_no_summary_without_an_overdue_invoice_and_a_failed_send_is_retried(finance, stripe, aws, tenant, mails, ops, prod):
     from app.handler import handler
     _activate(aws, tenant)
     _start(tenant)
@@ -914,6 +947,7 @@ def test_no_summary_without_an_overdue_invoice_and_a_failed_send_is_retried(fina
     ops.append("FAIL")                                                               # SNS throttles the first one
     handler({"financeTask": "dunning"}, None)
     assert "opsReminder3At" not in _row(finance, tenant, "in_b")
+    assert [s for s, _m in ops] == ["[prod] Booqy: 1 overdue invoice(s)"]
     ops.clear()
     from app import billing
     from datetime import date
@@ -921,6 +955,77 @@ def test_no_summary_without_an_overdue_invoice_and_a_failed_send_is_retried(fina
     assert len(ops) == 1 and _row(finance, tenant, "in_b")["opsReminder3At"]
     assert billing.ops_reminder(_profile(aws, tenant), _row(finance, tenant, "in_b"), 3, 3) is False
     assert isinstance(date.today(), date)
+
+
+def test_dev_invoices_never_reach_the_operators(finance, stripe, aws, tenant, mails, ops):
+    from app.handler import handler
+    _activate(aws, tenant)
+    _start(tenant)
+    _ledger(finance, tenant, "in_b", status="open", dueDate=_ago(8))
+    out = handler({"financeTask": "dunning"}, None)
+    assert ops == [] and out["overdue"] == 1 and out["overdueSummarySent"] is False and len(mails) == 1
+    assert "opsReminder7At" not in _row(finance, tenant, "in_b")
+
+
+def _overdue(number, late=8, **more):
+    return {"tenantId": "t1", "name": "Pizzeria Roma", "number": number, "late": late, "amountSek": Decimal(100),
+            "dueDate": "2026-12-01", **more}
+
+
+def test_the_overdue_list_is_sent_when_something_is_new_else_weekly(aws, ops, prod):
+    from app.billing import overdue_summary
+    from datetime import date
+    day = lambda n: date(2026, 12, n)  # noqa: E731
+    assert overdue_summary([_overdue("F-0", late=2)], day(1)) is False                # before the first reminder step
+    assert overdue_summary([_overdue("F-1"), _overdue("F-2")], day(1)) is True
+    assert overdue_summary([_overdue("F-1", late=9), _overdue("F-2", late=9)], day(2)) is False      # unchanged
+    assert overdue_summary([_overdue("F-1")], day(3)) is False                         # F-2 paid
+    assert overdue_summary([_overdue("F-1"), _overdue("F-3")], day(4)) is True         # a new one
+    assert overdue_summary([_overdue("F-1", unverified=True), _overdue("F-3")], day(5)) is True
+    assert overdue_summary([_overdue("F-1"), _overdue("F-3")], day(6)) is False        # checked again: good news
+    assert overdue_summary([_overdue("F-1", unverified=True), _overdue("F-3")], day(7)) is True      # and unchecked again
+    assert overdue_summary([_overdue("F-1", unverified=True), _overdue("F-3")], day(13)) is False
+    assert overdue_summary([_overdue("F-1", unverified=True), _overdue("F-3")], day(14)) is True     # 7 days later
+    assert overdue_summary([], day(28)) is False                                       # all paid
+    assert overdue_summary([_overdue("F-0", late=1, unverified=True)], day(29)) is True
+    assert len(ops) == 6
+
+
+def test_an_overdue_list_that_was_not_sent_is_sent_the_next_run(aws, ops, prod):
+    from app.billing import overdue_summary
+    from datetime import date
+    ops.append("FAIL")
+    assert overdue_summary([_overdue("F-1")], date(2026, 12, 1)) is False
+    assert overdue_summary([_overdue("F-1")], date(2026, 12, 1)) is True
+    ops.append("FAIL")
+    assert overdue_summary([_overdue("F-1"), _overdue("F-2")], date(2026, 12, 2)) is False
+    assert overdue_summary([_overdue("F-1"), _overdue("F-2")], date(2026, 12, 3)) is True
+    assert len(ops) == 2
+
+
+def test_routine_dunning_work_sends_no_mail_and_a_failed_reminder_says_so(finance, stripe, aws, tenant, ops, monkeypatch):
+    from app import mail
+    from app.core import ApiError
+    from app.handler import handler
+    _activate(aws, tenant)
+    _start(tenant)
+    _ledger(finance, tenant, "in_a", status="paid", dueDate="2026-09-30T00:00:00Z", paidAt="2026-10-20T10:00:00Z",
+            amountPaidSek=Decimal("1237.50"), amountRemainingSek=Decimal(0))
+    _ledger(finance, tenant, "in_b", status="open", dueDate=_ago(3))
+
+    def refused(*_a):
+        raise ApiError(502, "mail_failed", "SES said no")
+    monkeypatch.setattr(mail, "_send_one", refused)
+    out = handler({"financeTask": "dunning"}, None)
+    assert out["reminded"] == [] and out["failed"] == ["Pizzeria Roma F-b: reminder not sent: SES said no"]
+    ((subject, message),) = ops
+    assert subject == "[dev] Booqy dunning: 1 failed, 0 need attention, 0 suspended"
+    assert "FAILED: Pizzeria Roma F-b: reminder not sent: SES said no" in message and "Interest added" in message
+    # the next run sends it: routine, only in the log
+    ops.clear()
+    monkeypatch.setattr(mail, "_send_one", lambda *_a: None)
+    out = handler({"financeTask": "dunning"}, None)
+    assert len(out["reminded"]) == 1 and out["failed"] == [] and ops == []
 
 
 def test_reminder_fee_60_then_forseningsersattning_390_on_separate_fee_invoices(finance, stripe, aws, tenant, mails, ops):
@@ -1009,7 +1114,9 @@ def test_fees_never_exceed_450_kr_when_the_reminder_fee_fails(finance, stripe, a
         return real(customer_id, tenant_id, row, step, lines, actor)
     monkeypatch.setattr(billing, "_fee_invoice", flaky)
     out = handler({"financeTask": "dunning"}, None)
-    assert any("reminder fee FAILED" in f for f in out["fees"])
+    assert out["failed"] == ["Pizzeria Roma F-b: reminder fee not invoiced: Stripe is down"] and out["fees"] == []
+    assert [s for s, _m in ops] == ["[dev] Booqy dunning: 1 failed, 0 need attention, 0 suspended"]
+    assert "FAILED: Pizzeria Roma F-b: reminder fee not invoiced" in ops[0][1]
     assert _fee_invoices(stripe) == []                                               # no 450 kr on its own
     row = _row(finance, tenant, "in_b")
     assert "lateFeeAdded" not in row and "reminderFeeAt" not in row and row["customerReminder7At"]
@@ -1033,7 +1140,7 @@ def test_no_reminder_fee_after_the_forseningsersattning(finance, stripe, aws, te
     assert _fee_invoices(stripe) == [] and "reminderFeeAt" not in _row(finance, tenant, "in_b")
 
 
-def test_a_card_invoice_has_no_due_date_and_is_late_from_its_charge(finance, stripe, aws, tenant, mails, ops):
+def test_a_card_invoice_has_no_due_date_and_is_late_from_its_charge(finance, stripe, aws, tenant, mails, ops, prod):
     """Stripe leaves due_date empty on charge_automatically invoices: the
     day it was finalized (charged) is the due date, for the restaurant's
     reminders, the operators' steps, the summary and the console."""
@@ -1048,7 +1155,7 @@ def test_a_card_invoice_has_no_due_date_and_is_late_from_its_charge(finance, str
     assert mail[1] == "Påminnelse: faktura F-c från Booqy" and "försökt dra beloppet från ert kort" in mail[2]
     assert "förseningsersättning på 390 kr" in mail[2]
     steps = [s for s, _m in ops if "overdue invoice(s)" not in s]
-    assert steps == ["[dev] Booqy: Pizzeria Roma invoice F-c 7 days overdue"]
+    assert steps == ["[prod] Booqy: Pizzeria Roma invoice F-c 7 days overdue"]
     message = dict(ops)[steps[0]]
     assert "Due date: " + _ago(7)[:10] in message and "card (Stripe retries)" in message
     assert out["overdue"] == 1 and out["overdueSummarySent"] is True
@@ -1068,7 +1175,7 @@ def test_a_card_invoice_has_no_due_date_and_is_late_from_its_charge(finance, str
     assert emailed["dueDate"] == billing._iso(now + 86400)
 
 
-def test_an_uncollectible_invoice_is_still_reminded_and_listed(finance, stripe, aws, tenant, mails, ops):
+def test_an_uncollectible_invoice_is_still_reminded_and_listed(finance, stripe, aws, tenant, mails, ops, prod):
     """Stripe marks a card invoice uncollectible after its last retry; it is
     still owed (and payable), so it stays in the reminders and the lists."""
     from app.handler import handler
@@ -1079,7 +1186,7 @@ def test_an_uncollectible_invoice_is_still_reminded_and_listed(finance, stripe, 
     stripe["remote"] = {"in_u": {"id": "in_u", "status": "uncollectible"}}
     out = handler({"financeTask": "dunning"}, None)
     assert [m[1] for m in mails] == ["Påminnelse: faktura F-u från Booqy"]
-    assert [s for s, _m in ops if "overdue invoice(s)" not in s] == ["[dev] Booqy: Pizzeria Roma invoice F-u 14 days overdue"]
+    assert [s for s, _m in ops if "overdue invoice(s)" not in s] == ["[prod] Booqy: Pizzeria Roma invoice F-u 14 days overdue"]
     assert out["overdue"] == 1
     status, body = call("GET /platform/finance/invoices", query={"from": "2026-01-01", "to": "2026-12-31", "status": "overdue"})
     assert [r["invoiceId"] for r in body["invoices"]] == ["in_u"]
@@ -1432,7 +1539,7 @@ def test_a_failed_charge_records_stripes_invoice_as_it_is_now(finance, stripe, a
     assert [r["status"] for r in rows] == ["paid"]
 
 
-def test_a_partly_paid_invoice_is_reminded_for_what_is_left(finance, stripe, aws, tenant, mails, ops):
+def test_a_partly_paid_invoice_is_reminded_for_what_is_left(finance, stripe, aws, tenant, mails, ops, prod):
     """Same status in Stripe, another amount left: the ledger follows
     Stripe, and the reminder and the operators' list say what is left."""
     from app.handler import handler
@@ -1453,7 +1560,7 @@ def test_a_partly_paid_invoice_is_reminded_for_what_is_left(finance, stripe, aws
     assert "500 kr" in summary.split("\n")[0]
 
 
-def test_stripe_not_answering_means_no_reminder_and_no_fee_this_run(finance, stripe, aws, tenant, mails, ops, monkeypatch):
+def test_stripe_not_answering_means_no_reminder_and_no_fee_this_run(finance, stripe, aws, tenant, mails, ops, prod, monkeypatch):
     from app import billing
     from app.core import ApiError
     from app.handler import handler

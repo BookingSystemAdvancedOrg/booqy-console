@@ -33,8 +33,9 @@ days after the due date and a final notice at BILLING_FINAL_NOTICE_DAYS,
 to the restaurant and to the operators (once per invoice and step); a
 reminder fee at the first step and the statutory förseningsersättning at
 the second (offset by the reminder fee), interest (reference rate + 8 %)
-once paid, all on separate fee invoices; a daily overdue summary to the
-operators. Nothing is suspended automatically (BILLING_SUSPEND_AFTER_DAYS
+once paid, all on separate fee invoices; a list of the overdue invoices to
+the operators when it has something new, else weekly. In dev the operators
+get neither (test invoices). Nothing is suspended automatically (BILLING_SUSPEND_AFTER_DAYS
 0). The ledger rows mirror those platform-stripe-webhook writes
 (application shared/billing.py), with the same booking flags.
 """
@@ -47,7 +48,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from botocore.exceptions import BotoCoreError, ClientError
 
 from . import validation as v
-from .core import (CENTS, SAFE_MESSAGES, STOCKHOLM, ApiError, client, env, error_body, log, now_iso, not_while, query_all,
+from .core import (CENTS, SAFE_MESSAGES, STOCKHOLM, ApiError, client, env, error_body, from_ddb, log, now_iso, not_while, query_all,
                    tenant_table, to_ddb, to_ddb_value, write_audit)
 from .stripe_connect import stripe_request
 from .tenants import (FREE_NOTICE_DAYS, FREE_PLAN_ID, add_months, apply_plan, ensure_billing_map, get_plan, get_profile, offboard_tenant, reapply_catalogue,
@@ -1819,14 +1820,17 @@ def _settle_end(tenant_id: str, billing: dict, today: date) -> dict:
 
 
 def run_invoicing(actor: str, *, dry_run: bool = False, only: str | None = None, today: date | None = None,
-                  deadline: float | None = None, closing_only: bool = False) -> dict:
+                  deadline: float | None = None, closing_only: bool = False, by_operator: bool = False) -> dict:
     """Every running agreement (or one customer's): the switch from the old
     cycle (one closing invoice), then each month in advance once its first
     day has come. dry_run = the preview. Safe to rerun: the ledger, Stripe's
     own records and idempotency keys keep every stretch on one invoice.
     Past `deadline` (time.monotonic()) no new customer is started: they are
     listed as unfinished and the next daily run invoices them.
-    closing_only: the one-shot switch (financeTask migrate_to_advance)."""
+    closing_only: the one-shot switch (financeTask migrate_to_advance).
+    The operators are emailed only when an invoice failed, was not sent or
+    was not reached; by_operator: a run from the console, which shows the
+    errors itself, so only an invoice that was not sent is emailed."""
     today = today or _today()
     summary = {"dryRun": dry_run, "today": today.isoformat(), "invoices": [], "skipped": [], "errors": [], "migrated": [],
                "unfinished": [], "switched": []}
@@ -1884,7 +1888,9 @@ def run_invoicing(actor: str, *, dry_run: bool = False, only: str | None = None,
             summary["errors"].append({"tenantId": tenant_id, "name": profile.get("name"),
                                       "error": (getattr(e, "message", None) or str(e))[:300]})
     summary["totalSek"] = sum((Decimal(i.get("totalSek") or 0) for i in summary["invoices"]), Decimal(0))
-    if not dry_run and (summary["invoices"] or summary["errors"] or summary["migrated"] or summary["unfinished"]):
+    # A card that was declined ("not charged") is Stripe's to retry: the webhook and the reminder steps tell.
+    undelivered = [i for i in summary["invoices"] if (i.get("delivery") or "").startswith("not sent")]
+    if not dry_run and (undelivered or (not by_operator and (summary["errors"] or summary["unfinished"]))):
         lines = [f"Invoicing ({env('ENVIRONMENT', 'dev')}) on {today.isoformat()}: {len(summary['invoices'])} invoice(s), "
                  f"{summary['totalSek']} kr ex VAT.", ""]
         lines += [f"{i['name']}: {i['period']}, {i['feeSek']} kr, {i.get('delivery')}" for i in summary["invoices"]]
@@ -1895,15 +1901,11 @@ def run_invoicing(actor: str, *, dry_run: bool = False, only: str | None = None,
         lines += [f"NOT REACHED (out of time, the next daily run continues): {u['name']}" for u in summary["unfinished"]]
         if seller_missing():
             lines += ["", "Booqy's seller details are incomplete (BILLING_SELLER_JSON): " + ", ".join(seller_missing())]
-        topic = env("ALERT_TOPIC_ARN", "")
-        if topic:
-            try:
-                client("sns").publish(TopicArn=topic, Subject=f"[{env('ENVIRONMENT', 'dev')}] Booqy invoicing: "
-                                      f"{len(summary['invoices'])} invoices, {len(summary['errors'])} failed"
-                                      + (f", {len(summary['unfinished'])} not reached" if summary["unfinished"] else ""),
-                                      Message="\n".join(lines))
-            except (ClientError, BotoCoreError):
-                log.warning("invoicing summary not published", exc_info=True)
+        try:
+            _ops_publish(f"[{env('ENVIRONMENT', 'dev')}] Booqy invoicing: {len(summary['errors'])} failed, "
+                         f"{len(undelivered)} not sent, {len(summary['unfinished'])} not reached", "\n".join(lines))
+        except (ClientError, BotoCoreError):
+            log.warning("invoicing summary not published", exc_info=True)
     log.info(json.dumps({"invoicing": {k: v for k, v in summary.items() if k != "invoices"},
                          "count": len(summary["invoices"])}, default=str))
     return summary
@@ -1914,14 +1916,14 @@ def invoicing(req) -> tuple[int, dict]:
     f = v.Fields(req.body)
     dry_run = f.boolean("dryRun")
     f.done()
-    return 200, run_invoicing(req.actor, dry_run=dry_run is not False)
+    return 200, run_invoicing(req.actor, dry_run=dry_run is not False, by_operator=True)
 
 
 def invoice_now(req) -> tuple[int, dict]:
     """POST .../billing/invoice: every pending period of one customer."""
     tenant_id = req.path["tenantId"]
     get_profile(tenant_id)
-    return 200, run_invoicing(req.actor, dry_run=False, only=tenant_id)
+    return 200, run_invoicing(req.actor, dry_run=False, only=tenant_id, by_operator=True)
 
 
 # ------------------------------------------------------------- the Free plan
@@ -2054,8 +2056,9 @@ def free_step(profile: dict, today: date, actor: str) -> dict:
     after the last free day, once told, the customer is on the plan chosen
     for afterwards and an agreement runs and the first paid day is invoiced at once (the rest of
     that month, pro rata), then every 1st; an
-    agreement that did not start is tried again every day. Idempotent."""
-    out = {"notice": None, "switched": None, "failed": None}
+    agreement that did not start is tried again every day. `attention`: what
+    an operator must sort out after the switch. Idempotent."""
+    out = {"notice": None, "switched": None, "failed": None, "attention": []}
     billing = _billing(profile)
     tenant_id, name = profile["tenantId"], profile.get("name") or profile["tenantId"]
     pending = billing.get("freeSwitchAgreementPending")
@@ -2097,12 +2100,15 @@ def free_step(profile: dict, today: date, actor: str) -> dict:
             _write_billing(tenant_id, {"freeSwitchAgreementPending": None})
         else:
             why = _start_after_free(tenant_id, fresh, actor, switch_on.isoformat())
-            line += (f", NO AGREEMENT: {why} (tried again tomorrow)" if why
-                     else f", agreement started from {switch_on.isoformat()}")
+            if why:
+                out["attention"].append(f"{name}: switched off Free, NO AGREEMENT yet from {switch_on.isoformat()}: {why} "
+                                        "(tried again tomorrow)")
+            else:
+                line += f", agreement started from {switch_on.isoformat()}"
         count = int(fresh.get("locationCount") or 0)
         limit = int(((fresh.get("entitlements") or {}).get("maxLocations")) or 0)
         if count > limit:
-            line += f"; {count} locations, the plan allows {limit}"
+            out["attention"].append(f"{name}: {count} locations, {then.get('name')} allows {limit}")
         out["switched"] = line
         return out
     if today >= switch_on - timedelta(days=FREE_NOTICE_DAYS) and not told:
@@ -2362,8 +2368,8 @@ def _ops_publish(subject: str, message: str) -> bool:
 def ops_reminder(profile: dict, row: dict, step: int, late: int) -> bool:
     """The operators' copy of a reminder step (3, 7, 14 and 30 days): once
     per invoice and step (claimed on the ledger row before it is sent,
-    released when sending fails)."""
-    if not env("ALERT_TOPIC_ARN", ""):
+    released when sending fails). Prod only: dev invoices are test data."""
+    if env("ENVIRONMENT", "dev") != "prod" or not env("ALERT_TOPIC_ARN", ""):
         return False
     field = f"opsReminder{step}At"
     if not _claim(row, field):
@@ -2408,11 +2414,12 @@ def work_invoices(profile: dict, now: datetime, actor: str) -> dict:
     restaurant and to the operators at each step, the reminder fee and the
     förseningsersättning on separate fee invoices, interest once paid.
     Every step is claimed on the ledger row first, so a rerun never repeats
-    it (the operators never get the same step twice)."""
+    it (the operators never get the same step twice). What went wrong is in
+    `failed`, never among the steps done."""
     tenant_id, name = profile["tenantId"], profile.get("name") or profile["tenantId"]
     billing = _billing(profile)
     customer_id = billing.get("customerId")
-    out = {"reminded": [], "fees": [], "interest": [], "ops": [], "overdue": [], "oneOff": None}
+    out = {"reminded": [], "fees": [], "interest": [], "ops": [], "overdue": [], "failed": [], "oneOff": None}
     if not customer_id:
         return out
     steps = all_steps()
@@ -2492,7 +2499,7 @@ def work_invoices(profile: dict, now: datetime, actor: str) -> dict:
                 except (ApiError, ClientError, BotoCoreError) as e:
                     for st in new:
                         _unclaim(row, f"customerReminder{st}At")
-                    out["reminded"].append(f"{name} {number}: FAILED {getattr(e, 'message', None) or e}")
+                    out["failed"].append(f"{name} {number}: reminder not sent: {getattr(e, 'message', None) or e}"[:300])
             reminded_before = any(row.get(f"customerReminder{st}At") for st in reached)
             reminder_fee_failed = False
             # The reminder fee only with a reminder sent (now or earlier).
@@ -2506,7 +2513,7 @@ def work_invoices(profile: dict, now: datetime, actor: str) -> dict:
                 except ApiError as e:
                     _unclaim(row, "reminderFeeAt")
                     reminder_fee_failed = True
-                    out["fees"].append(f"{name} {number}: reminder fee FAILED {e.message}")
+                    out["failed"].append(f"{name} {number}: reminder fee not invoiced: {e.message}"[:300])
             # A reminder fee that failed just now is retried first (the next
             # run), so the förseningsersättning is then 450 kr less it, never
             # 450 kr with the 60 kr on top.
@@ -2525,7 +2532,7 @@ def work_invoices(profile: dict, now: datetime, actor: str) -> dict:
                     out["fees"].append(f"{name} {number} (förseningsersättning {amount} kr, {late} days late)")
                 except ApiError as e:
                     _unclaim(row, "lateFeeAdded")
-                    out["fees"].append(f"{name} {number}: förseningsersättning FAILED {e.message}")
+                    out["failed"].append(f"{name} {number}: förseningsersättning not invoiced: {e.message}"[:300])
             # The operators: the same steps, by email through the alerts topic.
             new_ops = [st for st in reached if not row.get(f"opsReminder{st}At")]
             if new_ops and ops_reminder(profile, row, max(new_ops), late):
@@ -2560,26 +2567,46 @@ def work_invoices(profile: dict, now: datetime, actor: str) -> dict:
                 out["interest"].append(f"{name} {number} ({amount} kr for {late} days)")
             except ApiError as e:
                 _unclaim(row, "interestAdded")
-                out["interest"].append(f"{name} {number}: FAILED {e.message}")
+                out["failed"].append(f"{name} {number}: interest not invoiced: {e.message}"[:300])
     return out
 
 
+OVERDUE_REPEAT_DAYS = 7
+
+
 def overdue_summary(overdue: list[dict], today: date) -> bool:
-    """The operators' morning list of every overdue invoice, once a day and
-    only when there is one (claimed on PLATFORM#BILLING / OPS_OVERDUE#day)."""
-    if not overdue or not env("ALERT_TOPIC_ARN", ""):
+    """The operators' list of the invoices past the first reminder step, or
+    not checked with Stripe. Sent when one is new on it or newly unchecked,
+    else every OVERDUE_REPEAT_DAYS while any is left, so a debt past the last
+    step is not forgotten; never because someone paid. What was on it last is
+    kept on PLATFORM#BILLING / OPS_OVERDUE#last, written before the mail.
+    Prod only: dev invoices are test data."""
+    if env("ENVIRONMENT", "dev") != "prod" or not env("ALERT_TOPIC_ARN", ""):
         return False
-    key = {"PK": {"S": "PLATFORM#BILLING"}, "SK": {"S": f"OPS_OVERDUE#{today.isoformat()}"}}
+    first_step = (all_steps() or [0])[0]
+    rows = sorted((o for o in overdue if o["late"] >= first_step or o.get("unverified")), key=lambda o: -o["late"])
+    seen = sorted({o["number"] for o in rows} | {f"{o['number']} unverified" for o in rows if o.get("unverified")})
+    key = {"PK": {"S": "PLATFORM#BILLING"}, "SK": {"S": "OPS_OVERDUE#last"}}
+    old = client("dynamodb").get_item(TableName=tenant_table(), Key=key, ConsistentRead=True).get("Item")
+    last = from_ddb(old) or {}
+    sent_on = _date(last.get("sentAt"))
+    send = bool(rows) and (bool(set(seen) - set(last.get("seen") or [])) or sent_on is None
+                           or (today - sent_on).days >= OVERDUE_REPEAT_DAYS)
+    if not send and seen == (last.get("seen") or []):
+        return False
+    # A list that only got shorter is remembered too, so what comes back on it is new.
+    item = {**key, **to_ddb({"seen": seen, "sentAt": today.isoformat() if send else last.get("sentAt"), "at": now_iso()})}
+    unchanged = ({"ConditionExpression": "#a = :a", "ExpressionAttributeNames": {"#a": "at"},
+                  "ExpressionAttributeValues": {":a": old["at"]}} if old
+                 else {"ConditionExpression": "attribute_not_exists(PK)"})
     try:
-        client("dynamodb").put_item(TableName=tenant_table(), Item={**key, "count": {"N": str(len(overdue))},
-                                                                   "at": {"S": now_iso()},
-                                                                   "ttl": {"N": str(int(time.time()) + 90 * 86400)}},
-                                    ConditionExpression="attribute_not_exists(PK)")
+        client("dynamodb").put_item(TableName=tenant_table(), Item=item, **unchanged)
     except ClientError as e:
         if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
-            return False
+            return False                            # another run at the same time has it
         raise
-    rows = sorted(overdue, key=lambda o: -o["late"])
+    if not send:
+        return False
     total = sum((Decimal(o.get("amountSek") or 0) for o in rows), Decimal(0))
     lines = [f"{len(rows)} overdue invoice(s), {_kr(total)} incl. VAT, on {today.isoformat()}:", ""]
     lines += [f"{o['name']}: {o['number']}, {_kr(o.get('amountSek'))}, due {o['dueDate']}, {o['late']} days overdue, "
@@ -2588,7 +2615,10 @@ def overdue_summary(overdue: list[dict], today: date) -> bool:
     try:
         _ops_publish(f"[{env('ENVIRONMENT', 'dev')}] Booqy: {len(rows)} overdue invoice(s)", "\n".join(lines))
     except (ClientError, BotoCoreError):
-        client("dynamodb").delete_item(TableName=tenant_table(), Key=key)
+        if old:
+            client("dynamodb").put_item(TableName=tenant_table(), Item=old)
+        else:
+            client("dynamodb").delete_item(TableName=tenant_table(), Key=key)
         log.warning("overdue summary not published", exc_info=True)
         return False
     return True
@@ -3048,18 +3078,19 @@ def _days_since(iso: str | None) -> int | None:
 def dunning_task(event: dict, context) -> dict:
     """The daily look at every customer: reminders, fees and interest on
     late invoices (to the restaurant and the operators), the operators'
-    morning list of overdue invoices, the Free plan, try-outs that become
+    list of overdue invoices, the Free plan, try-outs that become
     subscriptions, ended agreements, the billing customer's details.
     Suspends customers past due longer than BILLING_SUSPEND_AFTER_DAYS only
     when set (0 = off, the default: the owner chose reminders and fees) and
-    resumes the ones it suspended that have paid. Emails the operators a
-    summary when it did something."""
+    resumes the ones it suspended that have paid. Emails the operators only
+    when something failed, needs a person or was suspended; the routine work
+    is in the log line and the audit log."""
     actor = "dunning"
     limit = int(env("BILLING_SUSPEND_AFTER_DAYS", "0"))
     now = datetime.now(timezone.utc)
     trial_months = int(_env_num("BILLING_TRIAL_MONTHS", "6"))
     suspended, resumed, failed, reminded, fees, interest, converted, offboarded = [], [], [], [], [], [], [], []
-    free_notices, free_switched, ops, overdue_all = [], [], [], []
+    free_notices, free_switched, attention, ops, overdue_all = [], [], [], [], []
     from .website import stockholm_today           # website imports nothing from here
     today = stockholm_today(now)
     profiles = _all_profiles()
@@ -3080,6 +3111,7 @@ def dunning_task(event: dict, context) -> dict:
             fees += worked["fees"]
             interest += worked["interest"]
             ops += worked["ops"]
+            failed += worked["failed"]
             overdue_all += worked["overdue"]
             # Past due: a failed card payment (webhook) or an emailed invoice
             # past its due date (ledger), whichever is older.
@@ -3092,6 +3124,7 @@ def dunning_task(event: dict, context) -> dict:
             stepped = free_step(profile, today, actor)
             if stepped["notice"]:
                 free_notices.append(stepped["notice"])
+            attention += stepped["attention"]
             if stepped["switched"]:
                 free_switched.append(stepped["switched"])
                 profile = get_profile(tenant_id)
@@ -3160,32 +3193,28 @@ def dunning_task(event: dict, context) -> dict:
     except (ClientError, BotoCoreError) as e:
         overdue_sent = False
         failed.append(f"overdue summary: {e}"[:300])
-    summary = {"status": "done", "limitDays": limit, "suspended": suspended, "resumed": resumed, "failed": failed,
+    summary = {"status": "done", "limitDays": limit, "suspended": suspended, "resumed": resumed, "failed": failed, "attention": attention,
                "reminded": reminded, "fees": fees, "interest": interest, "converted": converted, "offboarded": offboarded,
                "freeNotices": free_notices, "freeSwitched": free_switched, "opsReminders": ops,
                "overdue": len(overdue_all), "overdueSummarySent": overdue_sent,
                **({"catalogueApplied": catalogue["updated"]} if catalogue["updated"] else {})}
-    if (suspended or resumed or failed or reminded or fees or interest or converted or offboarded or free_notices
-            or free_switched or catalogue["updated"]):
+    if failed or attention or suspended:
         lines = [f"Dunning ({env('ENVIRONMENT', 'dev')})" + (f": suspends after {limit} days past due." if limit > 0
                  else ": nothing is suspended automatically."), ""]
+        lines += [f"FAILED: {x}" for x in failed] + [f"NEEDS ATTENTION: {x}" for x in attention]
+        lines += [f"Suspended: {s}" for s in suspended]
         lines += [f"Reminder sent: {r}" for r in reminded] + [f"Fee invoiced: {f}" for f in fees]
         lines += [f"Interest added: {i}" for i in interest]
         lines += [f"Try-out became a subscription: {c}" for c in converted] + [f"Offboarded (subscription ended): {o}" for o in offboarded]
         lines += [f"Free ends in {FREE_NOTICE_DAYS} days: {n}" for n in free_notices]
         lines += [f"Free ended, switched: {w}" for w in free_switched]
         lines += [f"New plan catalogue applied: {t}" for t in catalogue["updated"]]
-        lines += [f"Suspended: {s}" for s in suspended] + [f"Resumed: {r}" for r in resumed] + [f"FAILED: {x}" for x in failed]
-        topic = env("ALERT_TOPIC_ARN", "")
-        if topic:
-            try:
-                client("sns").publish(TopicArn=topic, Subject=f"[{env('ENVIRONMENT', 'dev')}] Booqy dunning: "
-                                      f"{len(reminded)} reminded, {len(fees)} fees, {len(suspended)} suspended, "
-                                      f"{len(resumed)} resumed"
-                                      + (f", {len(free_notices) + len(free_switched)} free plan" if free_notices or free_switched else ""),
-                                      Message="\n".join(lines))
-            except (ClientError, BotoCoreError):
-                log.warning("dunning summary not published", exc_info=True)
+        lines += [f"Resumed: {r}" for r in resumed]
+        try:
+            _ops_publish(f"[{env('ENVIRONMENT', 'dev')}] Booqy dunning: {len(failed)} failed, "
+                         f"{len(attention)} need attention, {len(suspended)} suspended", "\n".join(lines))
+        except (ClientError, BotoCoreError):
+            log.warning("dunning summary not published", exc_info=True)
     log.info(json.dumps(summary, default=str))
     return summary
 

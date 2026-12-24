@@ -99,7 +99,7 @@ def test_no_end_date_stays_free(finance, stripe, aws, tenant, mails):
     profile = _profile(aws, tenant)
     assert "freeUntil" not in profile["billing"] and profile["billing"]["freeThenPlanId"] == "growth"
     out = free_step(profile, _today() + timedelta(days=3650), "dunning")
-    assert out == {"notice": None, "switched": None, "failed": None} and mails == []
+    assert out == {"notice": None, "switched": None, "failed": None, "attention": []} and mails == []
     assert _profile(aws, tenant)["planId"] == "free"
     status, body = call("GET /platform/tenants")
     assert next(r for r in body["tenants"] if r["tenantId"] == tenant)["freeUntil"] is None
@@ -416,7 +416,7 @@ def test_an_agreement_that_did_not_start_at_the_switch_is_tried_again(finance, s
         raise ApiError(409, "no_card", "No card on file yet")
     monkeypatch.setattr(billing, "start_for", broken)
     out = billing.free_step(_profile(aws, tenant), _today(), "dunning")
-    assert "NO AGREEMENT" in out["switched"] and seen == ["card"]
+    assert "NO AGREEMENT" in out["attention"][0] and "NO AGREEMENT" not in out["switched"] and seen == ["card"]
     profile = _profile(aws, tenant)
     assert profile["planId"] == "starter" and profile["billing"]["freeSwitchAgreementPending"] == _today().isoformat()
     out = billing.free_step(profile, _today() + timedelta(days=1), "dunning")     # still failing: said again
@@ -431,7 +431,7 @@ def test_an_agreement_that_did_not_start_at_the_switch_is_tried_again(finance, s
     b = _profile(aws, tenant)["billing"]
     assert b["status"] == "active" and b["startsAt"] == _today().isoformat() and "freeSwitchAgreementPending" not in b
     assert billing.free_step(_profile(aws, tenant), _today() + timedelta(days=3), "dunning") == \
-        {"notice": None, "switched": None, "failed": None}
+        {"notice": None, "switched": None, "failed": None, "attention": []}
 
 
 # ------------------------------------------------------------------ presets
@@ -477,7 +477,7 @@ def test_until_changed_has_no_end_and_needs_no_price(finance, stripe, aws, tenan
     assert status == 200, body
     profile = _profile(aws, tenant)
     assert "freeUntil" not in profile["billing"] and profile["billing"]["freePreset"] == "until_changed"
-    assert free_step(profile, _today() + timedelta(days=3650), "dunning") == {"notice": None, "switched": None, "failed": None}
+    assert free_step(profile, _today() + timedelta(days=3650), "dunning") == {"notice": None, "switched": None, "failed": None, "attention": []}
 
 
 def test_an_unchanged_preset_keeps_its_end_and_a_changed_one_counts_from_the_start(finance, stripe, aws, tenant):
@@ -543,9 +543,27 @@ def test_the_chosen_number_of_locations_stays_after_free(finance, stripe, aws, t
     _activate(aws, tenant)
     _free(aws, tenant, _today() - timedelta(days=1), then="starter", told=True, overrides={"maxLocations": 2})
     assert _profile(aws, tenant)["entitlements"]["maxLocations"] == 2
-    assert "now Starter" in free_step(_profile(aws, tenant), _today(), "dunning")["switched"]
+    out = free_step(_profile(aws, tenant), _today(), "dunning")
+    assert "now Starter" in out["switched"] and out["attention"] == []
     profile = _profile(aws, tenant)
     assert profile["planId"] == "starter" and profile["entitlements"]["maxLocations"] == 2
+
+
+def test_more_locations_than_the_plan_after_free_allows_is_mailed(finance, stripe, aws, tenant, mails, monkeypatch):
+    from app import billing
+    sent = []
+    monkeypatch.setattr(billing, "_ops_publish", lambda subject, message: sent.append((subject, message)))
+    _activate(aws, tenant)
+    _free(aws, tenant, _today() - timedelta(days=1), then="starter", told=True)
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET locationCount = :n", ExpressionAttributeValues={":n": {"N": "4"}})
+    out = billing.dunning_task({}, None)
+    ((subject, message),) = sent
+    assert subject == "[dev] Booqy dunning: 0 failed, 1 need attention, 0 suspended", message
+    assert "4 locations, Starter allows 1" in out["attention"][0] and f"NEEDS ATTENTION: {out['attention'][0]}" in message
+    # the next day: nothing new
+    billing.dunning_task({}, None)
+    assert len(sent) == 1
 
 
 def test_free_with_one_location_then_growth_gets_growths_number(finance, stripe, aws, tenant):

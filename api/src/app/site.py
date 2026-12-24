@@ -74,14 +74,22 @@ def invoke(payload: dict, *, wait: bool = True) -> dict:
     if not wait:
         return {}
     body = json.loads(response["Payload"].read() or b"{}")
-    if response.get("FunctionError"):
+    failed = response.get("FunctionError")
+    # site-repo answers a mistyped name (older versions raised it, see below).
+    if not failed and body.get("error") == "unknown_github_user":
+        raise _unknown_github_user()
+    if failed:
         message = str(body.get("errorMessage") or "The site repo function failed")[:500]
         log.info(json.dumps({"siteRepoError": message, "action": payload.get("action")}))
         if message == "not a GitHub username":
-            raise ApiError(400, "validation_failed", "GitHub doesn't know this username. Check it for typos.",
-                                 fields={"username": "GitHub doesn't know this username. Check it, e.g. anna-dev."})
+            raise _unknown_github_user()
         raise ApiError(502, "site_repo_failed", message)
     return body
+
+
+def _unknown_github_user() -> ApiError:
+    return ApiError(400, "validation_failed", "GitHub doesn't know this username. Check it for typos.",
+                    fields={"username": "GitHub doesn't know this username. Check it, e.g. anna-dev."})
 
 
 def _require(tenant_id: str) -> dict:

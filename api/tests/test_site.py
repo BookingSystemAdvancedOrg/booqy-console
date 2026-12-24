@@ -69,6 +69,9 @@ def test_invite(site_repo, tenant):
     site_repo.error = "not a GitHub username"
     status, body = call("POST /platform/tenants/{tenantId}/site/invite", p, {"username": "a/b"})
     assert status == 400 and body["fields"] == {"username": "GitHub doesn't know this username. Check it, e.g. anna-dev."}
+    site_repo.error, site_repo.answer = None, {"error": "unknown_github_user"}
+    status, body = call("POST /platform/tenants/{tenantId}/site/invite", p, {"username": "nobody"})
+    assert status == 400 and list(body["fields"]) == ["username"]
 
 
 def test_site_repo_errors_reach_the_operator_in_plain_words(site_repo, tenant):
