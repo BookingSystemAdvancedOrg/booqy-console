@@ -677,3 +677,38 @@ def test_a_failed_sign_out_leaves_two_step_login_on_to_try_again(fns, tenant, co
 def test_reset_two_step_never_reaches_another_customers_account(fns, tenant, cognito):
     assert call(f"POST {U}/reset-two-step", {"tenantId": tenant, "userId": "someone-else"})[0] == 404
     assert cognito.calls == []
+
+
+# ------------------------------------------------- the contact owner is never a disabled account
+def _tenant(aws, tenant):
+    from app.core import from_ddb
+    return from_ddb(aws["ddb"].get_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}})["Item"])
+
+
+def test_disabling_the_contact_owner_hands_on_to_the_other_owner(fns, aws, tenant):
+    first, second = _owner(tenant, "owner@roma.se", "Maria Rossi"), _owner(tenant, "anna@roma.se", "Anna")
+    assert _tenant(aws, tenant)["ownerEmail"] == "owner@roma.se"
+    # someone else is disabled: the contact owner stays
+    assert call(f"POST {U}/disable", {"tenantId": tenant, "userId": second})[0] == 200
+    assert _tenant(aws, tenant)["ownerEmail"] == "owner@roma.se"
+    assert call(f"POST {U}/enable", {"tenantId": tenant, "userId": second})[0] == 200
+    status, body = call(f"POST {U}/disable", {"tenantId": tenant, "userId": first})
+    assert status == 200 and body["user"]["status"] == "disabled" and body["getsInvoices"] is False
+    profile = _tenant(aws, tenant)
+    assert (profile["ownerEmail"], profile["ownerName"]) == ("anna@roma.se", "Anna")
+    from app.billing import billing_email_of
+    assert billing_email_of(profile) == "anna@roma.se"
+    # enabled again: an owner, the contact stays with the other one
+    assert call(f"POST {U}/enable", {"tenantId": tenant, "userId": first})[0] == 200
+    assert _tenant(aws, tenant)["ownerEmail"] == "anna@roma.se"
+
+
+@pytest.mark.parametrize("method,answer", [("POST", 200), ("DELETE", 200)])
+def test_the_operator_hears_that_invoices_still_go_to_the_person(fns, aws, tenant, method, answer):
+    first = _owner(tenant, "owner@roma.se", "Maria Rossi")
+    _owner(tenant, "anna@roma.se", "Anna")
+    assert call("PATCH /platform/tenants/{tenantId}", {"tenantId": tenant}, {"billingEmail": "Owner@Roma.se"})[0] == 200
+    status, body = call(f"{method} {U}" + ("/disable" if method == "POST" else ""), {"tenantId": tenant, "userId": first})
+    assert status == answer and body["getsInvoices"] is True
+    profile = _tenant(aws, tenant)
+    assert profile["ownerEmail"] == "anna@roma.se" and profile["billingEmail"].lower() == "owner@roma.se"      # never moved by itself

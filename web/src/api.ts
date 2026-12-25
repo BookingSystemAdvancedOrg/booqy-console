@@ -145,7 +145,7 @@ export const api = {
     request<{ tenantId: string; status: string }>("POST", "/platform/tenants", input),
   updateTenant: (id: string, patch: Record<string, unknown>) =>
     request<{ tenant: Tenant }>("PATCH", t(id), patch),
-  setPlan: (id: string, body: { planId: string; overrides?: unknown; force?: boolean; priceSek?: number; free?: FreeInput }) =>
+  setPlan: (id: string, body: { planId: string; overrides?: unknown; force?: boolean; priceSek?: number | null; free?: FreeInput }) =>
     request<{ tenant: Tenant }>("PUT", `${t(id)}/plan`, body),
   suspend: (id: string, reason: string) => request("POST", `${t(id)}/suspend`, { reason }),
   resume: (id: string) => request("POST", `${t(id)}/resume`, {}),
@@ -187,8 +187,8 @@ export const api = {
   createUser: (id: string, body: Record<string, unknown>) => request<{ user: TenantUser }>("POST", `${t(id)}/users`, body),
   updateUser: (id: string, userId: string, patch: Record<string, unknown>) =>
     request<{ user: TenantUser; inviteResent: boolean }>("PATCH", `${t(id)}/users/${encodeURIComponent(userId)}`, patch),
-  deleteUser: (id: string, userId: string) => request("DELETE", `${t(id)}/users/${encodeURIComponent(userId)}`),
-  disableUser: (id: string, userId: string) => request("POST", `${t(id)}/users/${encodeURIComponent(userId)}/disable`, {}),
+  deleteUser: (id: string, userId: string) => request<{ getsInvoices?: boolean }>("DELETE", `${t(id)}/users/${encodeURIComponent(userId)}`),
+  disableUser: (id: string, userId: string) => request<{ getsInvoices?: boolean }>("POST", `${t(id)}/users/${encodeURIComponent(userId)}/disable`, {}),
   enableUser: (id: string, userId: string) => request("POST", `${t(id)}/users/${encodeURIComponent(userId)}/enable`, {}),
   resendUserInvite: (id: string, userId: string) =>
     request("POST", `${t(id)}/users/${encodeURIComponent(userId)}/resend-invite`, {}),
