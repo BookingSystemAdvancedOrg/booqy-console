@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .core import ApiError, client, env, now_iso, tenant_table, to_ddb_value, write_audit
+from .core import ApiError, client, env, log, now_iso, tenant_table, to_ddb_value, write_audit
 from .tenants import get_profile, tkey
 
 _API = "https://api.stripe.com"
@@ -47,7 +47,31 @@ def stripe_request(method: str, path: str, params: dict | None = None, *, accoun
     prefix is a v1 call (form-encoded); a path starting with /v2/ is an API
     v2 call (JSON body). `account` = act on a connected account
     (Stripe-Account header) - how every restaurant-side object is created,
-    so it belongs to the restaurant, not to the platform."""
+    so it belongs to the restaurant, not to the platform.
+    A key Stripe refuses (401) may have been rotated: the secret is read
+    again and the same call repeated once."""
+    key = _api_key()
+    try:
+        return _send(key, method, path, params, account, idempotency_key)
+    except ApiError as e:
+        if e.extra.get("stripeStatus") != 401:
+            raise
+    _key_cache.clear()
+    fresh = _api_key()
+    if fresh != key:
+        try:
+            return _send(fresh, method, path, params, account, idempotency_key)
+        except ApiError as e:
+            if e.extra.get("stripeStatus") != 401:
+                raise
+    _key_cache.clear()                    # the next call reads the secret again
+    log.error("STRIPE_KEY_REFUSED")
+    raise ApiError(503, "stripe_key_refused", "Booqy's error: Stripe refuses Booqy's key. Try again in a minute; if it "
+                                              "keeps happening, report it to Booqy.")
+
+
+def _send(key: str, method: str, path: str, params: dict | None, account: str | None,
+          idempotency_key: str | None) -> dict:
     v2 = path.startswith("/v2/")
     if v2:
         query = ""
@@ -60,7 +84,7 @@ def stripe_request(method: str, path: str, params: dict | None = None, *, accoun
         url = f"{_API}/v1{path}" + (f"?{query}" if method == "GET" and query else "")
         content_type = "application/x-www-form-urlencoded"
     headers = {
-        "Authorization": f"Bearer {_api_key()}",
+        "Authorization": f"Bearer {key}",
         "Stripe-Version": env("STRIPE_API_VERSION"),
         "Content-Type": content_type,
     }
