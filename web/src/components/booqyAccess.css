@@ -16,6 +16,8 @@ section.booqy__part { gap: 0; }
 .booqy__part > .notice { margin: 14px 0 0; }
 .booqy__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .booqy__row > .select, .booqy__row > .field { flex: 1 1 180px; min-width: 0; }
+.booqy__dialog .chips .chip { min-height: 44px; }
+.booqy__session { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 650; }
 .booqy__log { margin-top: 20px; display: grid; gap: 10px; justify-items: start; }
 .booqy__log > .table-wrap { justify-self: stretch; min-width: 0; }
 .booqy__time { white-space: nowrap; }

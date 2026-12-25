@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { BooqyAccessView, BooqyGrant, BooqyLogRow, BooqyOpened, Tenant } from "../types";
-import { Card, ErrorNotice, Field, Modal, Notice, fmtDate, fmtDateOnly, useAction, useLoad } from "./ui";
+import type { BooqyAccessView, BooqyGrant, BooqyLogRow, BooqyOpened, BooqySession, Tenant } from "../types";
+import { Card, ErrorNotice, Field, Modal, ModalActions, Notice, fmtDate, fmtDateOnly, useAction, useLoad } from "./ui";
 import { SkelPage, SkelRows } from "./Skeleton";
 import { Select } from "./Select";
 import { InfoTip } from "./StepFlow";
@@ -192,11 +192,43 @@ function AddSuperUser({ tenantId, addable, onAdded, onStart }: {
   );
 }
 
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** "Open admin" from the customer page's head, on every tab: why, for how long, or the session already open. */
+export function OpenAdminDialog({ tenantId, session, onClose, onChanged }: {
+  tenantId: string; session: BooqySession | null; onClose: () => void; onChanged: () => void;
+}) {
+  const [blocked, setBlocked] = useState<BooqyOpened | null>(null);
+  const end = useAction();
+  const endSession = async (id: string) => {
+    if (await end.run(() => api.closeBooqySession(tenantId, id))) { setBlocked(null); onChanged(); }
+  };
+  return (
+    <Modal title="Open admin" onClose={onClose}>
+      <div className="stack booqy__dialog">
+        {session && (
+          <div className="booqy__session">
+            <span>Ends {clock(session.expiresAt)}</span>
+            <button type="button" className="btn btn--ghost" disabled={end.busy} onClick={() => void endSession(session.sessionId)}>End</button>
+          </div>
+        )}
+        <ErrorNotice error={end.error} />
+        <OpenAdmin tenantId={tenantId} dialog blocked={blocked} setBlocked={setBlocked} onCancel={onClose}
+                   onOpened={(wasBlocked) => { onChanged(); if (!wasBlocked) onClose(); }} />
+      </div>
+    </Modal>
+  );
+}
+
+const REASONS = ["Support call", "Setup help"];
+
 /** The desktop app sends outside links to the system browser; a blank window first would stay behind, empty. */
 const inDesktopApp = () => /\bBooqyDesktop\//.test(navigator.userAgent);
 
-function OpenAdmin({ tenantId, blocked, setBlocked, onOpened }: {
-  tenantId: string; blocked: BooqyOpened | null; setBlocked: (b: BooqyOpened | null) => void; onOpened: () => void;
+function OpenAdmin({ tenantId, blocked, setBlocked, onOpened, dialog = false, onCancel }: {
+  tenantId: string; blocked: BooqyOpened | null; setBlocked: (b: BooqyOpened | null) => void; onOpened: (blocked: boolean) => void;
+  /** In the head's dialog: reason chips, and the button is the filled one. */
+  dialog?: boolean; onCancel?: () => void;
 }) {
   const [reason, setReason] = useState("");
   const [hours, setHours] = useState(DEFAULT_HOURS);
@@ -222,7 +254,7 @@ function OpenAdmin({ tenantId, blocked, setBlocked, onOpened }: {
     else if (desktop) window.open(r.link, "_blank", "noopener,noreferrer");
     else setBlocked(r);
     setReason("");
-    onOpened();
+    onOpened(!desktop && !(tab && !tab.closed));
   };
   const openBlocked = () => {
     if (!blocked) return;
@@ -232,16 +264,31 @@ function OpenAdmin({ tenantId, blocked, setBlocked, onOpened }: {
   return (
     <form noValidate onSubmit={submit} className="booqy__open">
       <ErrorNotice error={a.error && !Object.keys(a.fields).length ? a.error : null} />
+      {dialog && (
+        <div className="chips" role="group" aria-label="Common reasons">
+          {REASONS.map((r) => (
+            <button key={r} type="button" className={`chip${reason === r ? " chip--on" : ""}`} aria-pressed={reason === r}
+                    onClick={() => { setReason(r); setMissing(false); }}>{r}</button>
+          ))}
+        </div>
+      )}
       <Field label="Reason" required error={missing ? "Write why you need to open it." : a.fields.reason}>
         <input ref={input} className="input" value={reason} maxLength={200} autoComplete="off"
                onChange={(e) => { setReason(e.target.value); setMissing(false); }} />
       </Field>
-      <div className="booqy__row">
+      {dialog ? (
         <Field label="Duration" error={a.fields.hours}>
           <Select value={hours} onChange={setHours} options={HOURS} aria-label="Duration" />
         </Field>
-        <button type="submit" className="btn btn--primary" disabled={a.busy}>{a.busy ? "Opening…" : "Open admin"}</button>
-      </div>
+      ) : (
+        <div className="booqy__row">
+          <Field label="Duration" error={a.fields.hours}>
+            <Select value={hours} onChange={setHours} options={HOURS} aria-label="Duration" />
+          </Field>
+          {/* not filled: the head's "Open admin" is the page's filled one */}
+          <button type="submit" className="btn btn--ghost" disabled={a.busy}>{a.busy ? "Opening…" : "Open admin"}</button>
+        </div>
+      )}
       {blocked && (
         <Notice kind="warn">
           <span>Your browser blocked the new tab. Press the button to open it.</span>
@@ -249,6 +296,12 @@ function OpenAdmin({ tenantId, blocked, setBlocked, onOpened }: {
             <button type="button" className="btn btn--ghost btn--small" onClick={openBlocked}>Open admin in new tab</button>
           </span>
         </Notice>
+      )}
+      {dialog && (
+        <ModalActions>
+          <button type="button" className="btn btn--ghost" onClick={onCancel}>Cancel</button>
+          <button type="submit" className="btn btn--primary" disabled={a.busy}>{a.busy ? "Opening…" : "Open admin"}</button>
+        </ModalActions>
       )}
     </form>
   );

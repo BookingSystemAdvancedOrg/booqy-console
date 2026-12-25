@@ -16,7 +16,6 @@ const later = new Date(Date.now() + 30 * 86400000).toISOString();
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
 });
 
 describe("Suspend or offboard", () => {
@@ -34,6 +33,8 @@ describe("Suspend or offboard", () => {
     render(<Danger tenant={{ ...base, status: "offboarded", purgeAt: later }} onChanged={onChanged} />);
     expect(screen.getByText(/Restorable until/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Restore customer" }));
+    expect(mocks.restore).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Restore" }));
     expect(mocks.restore).toHaveBeenCalledWith("t1");
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
@@ -58,6 +59,20 @@ describe("Suspend or offboard", () => {
   it("tells that a purged customer's slug is free again", () => {
     render(<Danger tenant={{ ...base, status: "purged", purgedAt: "2026-10-01T00:00:00Z" }} onChanged={() => {}} />);
     expect(screen.getByText(/The slug is free again/)).toBeInTheDocument();
+  });
+});
+
+describe("Suspend", () => {
+  it("asks first, in a dialog", async () => {
+    mocks.suspend.mockResolvedValue({});
+    render(<Danger tenant={base} onChanged={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Suspend customer" }));
+    expect(screen.getByRole("dialog", { name: "Suspend Pizzeria Roma?" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mocks.suspend).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Suspend customer" }));
+    await userEvent.click(screen.getByRole("button", { name: "Suspend" }));
+    await waitFor(() => expect(mocks.suspend).toHaveBeenCalledWith("t1", ""));
   });
 });
 

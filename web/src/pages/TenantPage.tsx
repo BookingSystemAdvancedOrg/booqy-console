@@ -1,14 +1,14 @@
-import { FormEvent, Fragment, useEffect, useRef, useState, useLayoutEffect } from "react";
+import { FormEvent, Fragment, type ReactNode, useEffect, useRef, useState, useLayoutEffect } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { MenuButton } from "../components/RowActions";
 import { CountUp, prefersReducedMotion } from "../components/motion";
 import { morphTo, plainClick } from "../viewTransition";
 import { api, ApiError } from "../api";
 import {
-  Card, ChangedNote, ErrorNotice, Field, Modal, Notice, Reason, Status, compact, errorMessage, fmtDate, useAction, useLoad } from "../components/ui";
+  Card, ChangedNote, ErrorNotice, Field, Modal, Notice, Reason, Status, compact, errorMessage, fmtDate, useAction, useConfirm, useLoad } from "../components/ui";
 import type { AuditEntry, Location, LocationInput, SimulateEvent, Tenant, TenantDetail, Zone } from "../types";
 import { UsersTab } from "../components/UsersTab";
-import { BooqyAccessCard, SelfGrantNotice, type SelfGrant } from "../components/BooqyAccessCard";
+import { BooqyAccessCard, OpenAdminDialog, SelfGrantNotice, type SelfGrant } from "../components/BooqyAccessCard";
 import { PhoneInput } from "../components/PhoneInput";
 import { POSTAL_CODE_INPUT, formatPostalCode, postalCodeDigits } from "../postalCode";
 import { formatOrgNumber, orgNumberProblem, vatFromOrgNumber, vatPreview } from "../orgNumber";
@@ -27,7 +27,7 @@ import { Tabs } from "../components/Tabs";
 import { FreeBadge, FreeFields } from "../components/FreeFields";
 import { FREE_PLAN_ID, formUntil, freeInput, freeProblems, newFreeForm, savedFreeForm, stockholmToday } from "../free";
 import { FeatureList } from "../components/FeatureList";
-import { LocationStepper, SelectAllFeatures, defaultLocations, planLine } from "../components/PlanFields";
+import { LocationStepper, SelectAllFeatures, defaultLocations, PlanCard } from "../components/PlanFields";
 import { DrawnTick, InfoTip } from "../components/StepFlow";
 import { celebrate } from "../components/Celebrate";
 import { planName } from "../components/planName";
@@ -36,6 +36,9 @@ import { DevKindBadge, DevTwinCard, devKind, devTwinBusy } from "../components/D
 import { BackButton } from "../components/ds";
 import { AuditTimeline } from "../components/AuditTimeline";
 import { SetupCard } from "../components/SetupCard";
+import { PrinterBadge } from "../components/PrintersCard";
+import { customerInvoices } from "../finance";
+import "./tenant.css";
 
 const PLATFORM_DOMAIN = import.meta.env.VITE_PLATFORM_DOMAIN;
 
@@ -52,13 +55,16 @@ export default function TenantPage() {
   const selfGrant = navState?.selfGrant;
   const navigate = useNavigate();
   const tabsRef = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<Tab>(search.get("stripe") ? "Payments" : search.get("tab") === "billing" ? "Billing" : search.get("tab") === "website" ? "Website" : "Overview");
+  const [tab, setTab] = useState<Tab>(search.get("stripe") ? "Payments" : TABS.find((n) => n.toLowerCase() === search.get("tab")) ?? "Overview");
   const { data, error, loading, reload } = useLoad(() => api.tenant(tenantId), [tenantId]);
   // Refresh also loads a tab (Billing, Website, Users) whose own first load failed.
   const [refreshed, setRefreshed] = useState(0);
   const refresh = () => { setRefreshed((n) => n + 1); return reload(); };
   // Switching tabs drops what a form holds, so a dirty form asks first.
   const goTab = (next: Tab) => { if (next === tab || confirmLeave()) setTab(next); };
+  // Booqy super users open the restaurant's admin from the head, on every tab.
+  const access = useLoad(() => api.booqyAccess(tenantId), [tenantId]);
+  const [opening, setOpening] = useState(false);
   // "Fix it" on the failed-setup banner: open Overview's edit form on that field.
   const [fixField, setFixField] = useState<string | null>(null);
 
@@ -113,6 +119,9 @@ export default function TenantPage() {
     </>
   );
   const t = data.tenant;
+  const me = access.data?.me;
+  const canOpen = t.status === "active" && !!access.data?.grants?.some((g) => g.operator === me);
+  const mySession = access.data?.sessions?.find((x) => x.operator === me) ?? null;
 
   return (
     <>
@@ -131,7 +140,12 @@ export default function TenantPage() {
         </div>
         <div className="row page-head__actions">
           <span className="refresh-icon"><RefreshButton reload={refresh} /></span>
-          <MenuButton label="More" items={[{ key: "danger", label: DANGER, danger: true, onSelect: () => goTab(DANGER) }]} />
+          <MenuButton label="More" items={[
+            ...(canOpen ? [] : [{ key: "access", label: "Booqy access", onSelect: () => goTab("Users") }]),
+            { key: "danger", label: DANGER, danger: true, onSelect: () => goTab(DANGER) },
+          ]} />
+          {canOpen ? <button type="button" className="btn btn--primary open-admin" onClick={() => setOpening(true)}>Open admin</button>
+            : t.status === "active" && access.loading && <span className="open-admin" aria-hidden="true" />}
         </div>
       </div>
 
@@ -159,13 +173,14 @@ export default function TenantPage() {
         <RetryBanner tenant={t} onDone={reload} onFix={(field) => { if (confirmLeave()) { setTab("Overview"); setFixField(field); } }} />
       )}
       <ErrorNotice error={error} />
+      {opening && <OpenAdminDialog tenantId={t.tenantId} session={mySession} onClose={() => setOpening(false)} onChanged={() => void access.reload()} />}
 
       <Tabs names={TABS.filter((name) => name !== DANGER && (name !== "Integrations" || hasIntegrations(t)))} value={tab}
             onSelect={goTab} helpPrefix="tenant-tab" className="tabs tabs--scroll" barRef={tabsRef} label="Customer"
             suffix={(name) => name === "Locations" && <span className="tab__n">{t.locationCount}/{t.entitlements.maxLocations}</span>} />
 
       {tab === "Overview" && <>
-        <Overview detail={data} onSaved={reload} fixField={fixField} onFixed={() => setFixField(null)} />
+        <Overview detail={data} goTab={goTab} onSaved={reload} fixField={fixField} onFixed={() => setFixField(null)} />
         {!isProd() && devKind(t) === "twin" && <DevTwinCard tenant={t} onChanged={reload} />}
       </>}
       {tab === "Locations" && <>
@@ -237,8 +252,8 @@ const OWNER_FIELDS: [keyof Tenant, string, string?][] = [
   ["ownerName", "Owner full name"], ["ownerEmail", "Owner business email", "Used to sign in"], ["ownerPhone", "Owner phone"],
 ];
 
-function Overview({ detail, onSaved, fixField, onFixed }: {
-  detail: TenantDetail; onSaved: () => void; fixField: string | null; onFixed: () => void;
+function Overview({ detail, goTab, onSaved, fixField, onFixed }: {
+  detail: TenantDetail; goTab: (tab: Tab) => void; onSaved: () => void; fixField: string | null; onFixed: () => void;
 }) {
   const live = detail.tenant;
   const plans = useLoad(() => api.plans());
@@ -308,6 +323,31 @@ function Overview({ detail, onSaved, fixField, onFixed }: {
 
   return (
     <div className="cols">
+      <div className="stack">
+        <Card title="At a glance">
+          <dl className="dl">
+            <Health tenant={t} goTab={goTab} />
+            <Row label="Owner" value={t.ownerName && `${t.ownerName} · ${t.ownerEmail}`} />
+            <Row label="Plan" value={`${planName(t.planId, plans.data)} - ${t.locationCount} of ${t.entitlements.maxLocations} locations`} />
+            {detail.smsUsage && (
+              <>
+                <dt>SMS this month</dt>
+                <dd data-testid="sms-usage">
+                  <span className="mono"><CountUp value={detail.smsUsage.used} format={(n) => String(Math.round(n))} /> / {detail.smsUsage.limit}</span>
+                  {detail.smsUsage.fellBack > 0 && <span className="muted small"> ({detail.smsUsage.fellBack} by e-mail)</span>}
+                </dd>
+              </>
+            )}
+            <Row label="Created" value={`${fmtDate(t.createdAt)}`} />
+            <Row label="Features" value={Object.entries(contractFeatures(t.entitlements.features)).filter(([, on]) => on).map(([k]) => featureLabel(k)).join(", ")} />
+            <Row label="Users" value={String(detail.userCount)} />
+            {detail.onboarding && detail.onboarding.status !== "SUCCEEDED" && (
+              <Row label="Setup run" value={`${detail.onboarding.status} · ${fmtDate(detail.onboarding.startDate)}`} />
+            )}
+          </dl>
+        </Card>
+        <SetupCard tenant={t} />
+      </div>
       <Card title="Company" saved={saved} actions={!editing && t.status !== "purged" && <button className="btn btn--ghost" onClick={() => { setF(initial()); setBase(live); setEditing(true); }}>Edit</button>}>
         {!editing ? (
           <CompanyRows rows={[
@@ -347,31 +387,45 @@ function Overview({ detail, onSaved, fixField, onFixed }: {
           </form>
         )}
       </Card>
-      <div className="stack">
-        <Card title="At a glance">
-          <dl className="dl">
-            <Row label="Owner" value={t.ownerName && `${t.ownerName} · ${t.ownerEmail}`} />
-            <Row label="Plan" value={`${planName(t.planId, plans.data)} - ${t.locationCount} of ${t.entitlements.maxLocations} locations`} />
-            {detail.smsUsage && (
-              <>
-                <dt>SMS this month</dt>
-                <dd data-testid="sms-usage">
-                  <span className="mono"><CountUp value={detail.smsUsage.used} format={(n) => String(Math.round(n))} /> / {detail.smsUsage.limit}</span>
-                  {detail.smsUsage.fellBack > 0 && <span className="muted small"> ({detail.smsUsage.fellBack} by e-mail)</span>}
-                </dd>
-              </>
-            )}
-            <Row label="Features" value={Object.entries(contractFeatures(t.entitlements.features)).filter(([, on]) => on).map(([k]) => featureLabel(k)).join(", ")} />
-            <Row label="Payments" value={t.stripe?.chargesEnabled ? "Ready" : t.stripe?.accountId ? "Stripe setup not finished" : "No Stripe account yet"} />
-            <Row label="Website" value={t.primaryDomain} />
-            <Row label="Users" value={String(detail.userCount)} />
-            <Row label="Setup run" value={detail.onboarding ? `${detail.onboarding.status} · ${fmtDate(detail.onboarding.startDate)}` : undefined} />
-            <Row label="Created" value={`${fmtDate(t.createdAt)}`} />
-          </dl>
-        </Card>
-        <SetupCard tenant={t} />
-      </div>
     </div>
+  );
+}
+
+/** Invoices, payments, printers and website at a glance: each a pill that opens its tab, loading on its own. */
+function Health({ tenant: t, goTab }: { tenant: Tenant; goTab: (tab: Tab) => void }) {
+  const billing = useLoad(() => api.billing(t.tenantId), [t.tenantId]);
+  const printers = useLoad(() => api.tenantPrinters(t.tenantId), [t.tenantId]);
+  const site = useLoad(() => api.site(t.tenantId), [t.tenantId]);
+  const pill = (label: string, tab: Tab, load: { data: unknown; error: unknown }, content: () => ReactNode, extra?: ReactNode) => (
+    <>
+      <dt>{label}</dt>
+      <dd>
+        <button type="button" className="health" onClick={() => goTab(tab)}>
+          {load.data ? content() : load.error ? <span className="status status--unknown">Not loaded</span>
+            : <span className="muted" role="status" aria-label={`Loading ${label.toLowerCase()}`}>…</span>}
+        </button>
+        {extra}
+      </dd>
+    </>
+  );
+  const badge = (tone: string, text: string) => <span className={`status status--${tone}`}>{text}</span>;
+  return (
+    <>
+      {pill("Invoices", "Billing", billing, () => {
+        const i = customerInvoices(billing.data?.invoices?.map((x) => ({ ...x, daysLate: x.daysLate ?? 0 })) ?? []);
+        if (i.state === "overdue") return badge("invoice-overdue", `Overdue ${i.daysLate} ${i.daysLate === 1 ? "day" : "days"}`);
+        return i.state === "open" ? badge("invoice-open", `${i.open} open`) : i.state === "paid" ? badge("invoice-paid", "Paid") : badge("none", "None yet");
+      })}
+      {pill("Payments", "Payments", { data: t, error: null }, () => t.stripe?.chargesEnabled ? badge("ready", "Ready")
+        : t.stripe?.accountId ? badge("creating", "Stripe setup not finished") : badge("none", "No Stripe account yet"))}
+      {pill("Printers", "Locations", printers, () => (
+        <PrinterBadge status={printers.data?.status ?? "none"} offline={printers.data?.locations?.flatMap((l) => l.printers ?? []).filter((p) => !p.online).length} />
+      ))}
+      {pill("Website", "Website", site, () => {
+        const w = site.data!;
+        return w.enabled ? <Status value={w.status} /> : badge("slug_only", "Shared site");
+      }, t.primaryDomain && <div className="muted small">{t.primaryDomain}</div>)}
+    </>
   );
 }
 
@@ -647,10 +701,8 @@ export function PlanTab({ tenant, onSaved }: { tenant: Tenant; onSaved: () => vo
       <fieldset className="fieldset-plain" disabled={tenant.status === "purged"}>
       <div className="plans">
         {(plans.data ?? []).map((p) => (
-          <label key={p.planId} className={`plan${planId === p.planId ? " plan--on" : ""}${planId === p.planId && dirty.changed("planId") ? " plan--changed" : ""}`}>
-            <input type="radio" checked={planId === p.planId} onChange={() => setPlanId(p.planId)} />
-            <strong>{p.name}</strong><span>{planLine(p)}</span>
-          </label>
+          <PlanCard key={p.planId} plan={p} name="tenant-plan" on={planId === p.planId}
+                    changed={planId === p.planId && dirty.changed("planId")} onChange={() => setPlanId(p.planId)} />
         ))}
       </div>
       {isFree && (
@@ -778,6 +830,7 @@ export function Domains({ detail, onChanged }: { detail: TenantDetail; onChanged
   const [wizard, setWizard] = useState<null | { path?: "move"; domain?: string }>(null);
   const [transfer, setTransfer] = useState<string | null>(null);
   const remove = useAction();
+  const [confirm, confirmDialog] = useConfirm();
   const zones = detail.zones.filter((z) => z.status !== "removed");
   const removed = detail.zones.filter((z) => z.status === "removed");
   return (
@@ -817,7 +870,7 @@ export function Domains({ detail, onChanged }: { detail: TenantDetail; onChanged
                   <td className="right">{d.kind === "custom" && d.status !== "removing" && !ofOrder && (
                     <button className="btn btn--ghost btn--small danger" disabled={remove.busy}
                             onClick={async () => {
-                              if (window.confirm(`Remove ${d.domain}? The site stops answering on it.`) &&
+                              if (await confirm({ title: `Remove ${d.domain}?`, body: "The site stops answering on it.", action: "Remove domain", danger: true }) &&
                                   await remove.run(() => api.removeDomain(t.tenantId, d.domain))) onChanged();
                             }}>Remove</button>
                   )}</td>
@@ -832,6 +885,7 @@ export function Domains({ detail, onChanged }: { detail: TenantDetail; onChanged
       {wizard && <DomainWizard tenant={t} onClose={() => setWizard(null)} onChanged={onChanged}
                                initial={wizard.path ? { path: wizard.path, domain: wizard.domain } : undefined} />}
       {transfer && <TransferModal tenant={t} domain={transfer} onClose={() => setTransfer(null)} onDone={onChanged} />}
+      {confirmDialog}
     </div>
   );
 }
@@ -842,6 +896,7 @@ function ZoneCard({ tenant, zone: z, onChanged, onTransfer, onMoveAgain }: {
 }) {
   const act = useAction();
   const notify = useAction();
+  const [confirm, confirmDialog] = useConfirm();
   const [code, setCode] = useState<string | null>(null);
   const [sim, setSim] = useState<SimulateEvent | "">("");
   const id = tenant.tenantId;
@@ -911,8 +966,8 @@ function ZoneCard({ tenant, zone: z, onChanged, onTransfer, onMoveAgain }: {
         )}
         {z.canRemove && (
           <button type="button" className="btn btn--ghost btn--small danger" disabled={act.busy}
-                  onClick={() => {
-                    if (window.confirm(`Remove ${z.domain}? Guests go back to the slug address; dev.${z.domain} leaves the dev site.`)) {
+                  onClick={async () => {
+                    if (await confirm({ title: `Remove ${z.domain}?`, body: `Guests go back to the slug address; dev.${z.domain} leaves the dev site.`, action: "Remove domain", danger: true })) {
                       void run(() => api.removeZone(id, z.domain));
                     }
                   }}>Remove</button>
@@ -926,6 +981,7 @@ function ZoneCard({ tenant, zone: z, onChanged, onTransfer, onMoveAgain }: {
                   onClick={() => { if (sim) void run(() => api.simulateZone(id, z.domain, sim)); setSim(""); }}>Simulate</button>
         </div>
       )}
+      {confirmDialog}
     </section>
   );
 }
@@ -938,6 +994,7 @@ function ZoneCard({ tenant, zone: z, onChanged, onTransfer, onMoveAgain }: {
  */
 function RerunSetup({ tenant, running, onDone }: { tenant: Tenant; running: boolean; onDone: () => void }) {
   const a = useAction();
+  const [confirm, confirmDialog] = useConfirm();
   return (
     <span className="row-actions">
       <SaveButton
@@ -946,14 +1003,15 @@ function RerunSetup({ tenant, running, onDone }: { tenant: Tenant; running: bool
         disabled={running}
         title="Adds anything missing from setup (like the platform address). No new invite, no new Stripe account."
         onClick={async () => {
-          const ok = window.confirm(
-            `Re-run setup for ${tenant.name}?\n\nAdds anything that's missing, like the platform address. ` +
-              "It doesn't send a new invite, doesn't create another Stripe account and won't take the site offline.",
-          );
+          const ok = await confirm({
+            title: `Re-run setup for ${tenant.name}?`, action: "Re-run setup",
+            body: "Adds anything that's missing, like the platform address. It doesn't send a new invite, doesn't create another Stripe account and won't take the site offline.",
+          });
           if (ok && (await a.run(() => api.retryOnboarding(tenant.tenantId)))) onDone();
         }}
       />
       {a.error != null && <ErrorNotice error={a.error} />}
+      {confirmDialog}
     </span>
   );
 }
@@ -1018,6 +1076,7 @@ export function Danger({ tenant, onChanged }: { tenant: Tenant; onChanged: () =>
   };
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [ask, askDialog] = useConfirm();
   const done = ["offboarding", "offboarded", "purged"].includes(tenant.status);
   if (done) {
     return (
@@ -1052,7 +1111,10 @@ export function Danger({ tenant, onChanged }: { tenant: Tenant; onChanged: () =>
             </p>
             <Field label="Reason (kept in the activity log)"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
             <SaveButton kind="danger" type="button" label="Suspend customer" busy={a.busy} busyLabel="Suspending…" disabled={tenant.status !== "active"}
-                        onClick={() => { if (window.confirm(`Suspend ${tenant.name}?`)) void lifecycle(() => api.suspend(tenant.tenantId, reason)); }} />
+                        onClick={async () => {
+                          if (await ask({ title: `Suspend ${tenant.name}?`, body: "Every user is signed out and the website shows \"unavailable\". Resume undoes it.", action: "Suspend", danger: true }))
+                            void lifecycle(() => api.suspend(tenant.tenantId, reason));
+                        }} />
           </>
         )}
       </Card>
@@ -1077,12 +1139,14 @@ export function Danger({ tenant, onChanged }: { tenant: Tenant; onChanged: () =>
                     onClick={async () => { if (await a.run(() => api.offboard(tenant.tenantId, confirm))) { setConfirm(""); onChanged(); } }} />
       </Card>
       <Slot id="tenant.offboard.personalliggare" props={{ tenantId: tenant.tenantId }} />
+      {askDialog}
     </div>
   );
 }
 
 function Restore({ tenant, onChanged }: { tenant: Tenant; onChanged: () => void }) {
   const a = useAction();
+  const [confirm, confirmDialog] = useConfirm();
   const [result, setResult] = useState<{ failed: string[]; onboardingError?: string } | null>(null);
   if (!restorable(tenant)) return null;
   return (
@@ -1099,10 +1163,11 @@ function Restore({ tenant, onChanged }: { tenant: Tenant; onChanged: () => void 
       <p className="muted small">Own domains are added again on the Domains tab; start the subscription again on the Billing tab.</p>
       <SaveButton type="button" label="Restore customer" busy={a.busy} busyLabel="Restoring…"
                   onClick={async () => {
-                    if (!window.confirm(`Restore ${tenant.name}?`)) return;
+                    if (!await confirm({ title: `Restore ${tenant.name}?`, body: "Users can sign in again and the website comes back.", action: "Restore" })) return;
                     const r = await a.run(() => api.restore(tenant.tenantId));
                     if (r) { setResult(r); onChanged(); }
                   }} />
+      {confirmDialog}
     </Card>
   );
 }
