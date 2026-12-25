@@ -559,10 +559,36 @@ def _refunded_ex(inv: dict) -> Decimal:
     return refunded * Decimal(inv.get("subtotalSek") or 0) / total
 
 
+def _received_sek(inv: dict) -> Decimal:
+    """What came in on a paid invoice, incl VAT. One credited in full before
+    anyone paid is "paid" in Stripe with nothing received; one marked as paid
+    outside Stripe can have no Stripe amount: its total less what was
+    credited before it was paid."""
+    if inv.get("status") != "paid":
+        return Decimal(0)
+    paid = Decimal(inv.get("amountPaidSek") or 0)
+    if paid or not inv.get("paidOutOfBand"):
+        return paid
+    credited = Decimal(inv.get("refundedSek") or 0) + Decimal(inv.get("creditedSek") or 0)
+    return max(Decimal(inv.get("totalSek") or 0) - (credited - Decimal(inv.get("postPaymentSek") or 0)), Decimal(0))
+
+
+def _received_ex(inv: dict) -> Decimal:
+    """The same ex VAT, the way record_invoice books it (the Overview's Collected)."""
+    received, total = _received_sek(inv), Decimal(inv.get("totalSek") or 0)
+    return _q(received * Decimal(inv.get("subtotalSek") or 0) / total) if received and total else Decimal(0)
+
+
+def _is_paid(inv: dict) -> bool:
+    """Paid, not only closed by a credit note (shown as Credited)."""
+    return inv.get("status") == "paid" and (not Decimal(inv.get("creditedSek") or 0) or _received_sek(inv) > 0)
+
+
 def invoices(req) -> tuple[int, dict]:
     """The Payments view: every invoice whose period (or date) falls in the
     range, with days late, reminders and fees. status filter: open, paid,
-    overdue (open and past due), all (default)."""
+    overdue (open and past due), all (default). One closed by a credit note
+    with nothing received is not paid: it is in all only."""
     q = req.query or {}
     first, last = _range(q)
     wanted = (q.get("status") or "all").strip()
@@ -589,12 +615,14 @@ def invoices(req) -> tuple[int, dict]:
     rows.sort(key=lambda r: -(r["daysLate"] if r["status"] in _OWED else 0))
     # The summary covers every invoice of the month, whatever the status
     # filter, so the chip counts and the KPIs stay put when a chip is picked.
-    paid = sum(1 for r in rows if r["status"] == "paid")
+    paid = sum(1 for r in rows if _is_paid(r))
     overdue = [r for r in rows if r["status"] in _OWED and r["daysLate"] > 0]
     if wanted == "overdue":
         shown = overdue
     elif wanted == "all":
         shown = rows
+    elif wanted == "paid":
+        shown = [r for r in rows if _is_paid(r)]
     else:
         shown = [r for r in rows if r["status"] == wanted]
     return 200, {
@@ -602,8 +630,7 @@ def invoices(req) -> tuple[int, dict]:
         "summary": {"invoices": len(rows), "paid": paid, "open": sum(1 for r in rows if r["status"] == "open"),
                     "overdue": len(overdue),
                     "invoicedSek": _q(sum((Decimal(r.get("subtotalSek") or 0) for r in rows if r["status"] != "void"), Decimal(0))),
-                    "collectedSek": _q(sum((Decimal(r.get("subtotalSek") or 0) - _refunded_ex(r) for r in rows if r["status"] == "paid"),
-                                           Decimal(0))),
+                    "collectedSek": _q(sum((_received_ex(r) - _refunded_ex(r) for r in rows if r["status"] == "paid"), Decimal(0))),
                     "refundedSek": _q(sum((_refunded_ex(r) for r in rows), Decimal(0))),
                     "outstandingSek": _q(sum((Decimal(r.get("outstandingSek") or 0) for r in rows), Decimal(0))),
                     "overdueSek": _q(sum((Decimal(r.get("outstandingSek") or 0) for r in overdue), Decimal(0))),

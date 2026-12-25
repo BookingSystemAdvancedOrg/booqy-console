@@ -79,6 +79,8 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
   const [removing, setRemoving] = useState<TenantUser | null>(null);
   const [inviting, setInviting] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  // The billing email is the address of the person just disabled or removed.
+  const [invoicesTo, setInvoicesTo] = useState<string | null>(null);
   const locked = ["offboarding", "offboarded", "purged"].includes(tenant.status);
   const users = list.data?.users;
   const access = list.data?.access ?? null;
@@ -88,8 +90,14 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
 
   const act = async (fn: () => Promise<unknown>, msg: string) => {
     setDone(null);
+    setInvoicesTo(null);
     if (await row.run(fn) !== undefined) { setDone(msg); reload(); }
   };
+  const disable = (u: TenantUser, who: string) => act(async () => {
+    const r = await api.disableUser(tenant.tenantId, u.cognitoSub);
+    if (r?.getsInvoices) setInvoicesTo(u.email);
+    return r;
+  }, `${who} is disabled and signed out.`);
 
   const resetTwoStep = async (u: TenantUser, who: string) => {
     const ok = await confirm({
@@ -109,6 +117,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
         <ErrorNotice error={list.error} onRetry={() => void retry()} />
         <ErrorNotice error={row.error} />
         {done && <Notice kind="ok">{done}</Notice>}
+        {invoicesTo && <Notice kind="warn">Invoices still go to {invoicesTo}. Change the billing email on the Overview tab.</Notice>}
         {(list.loading || retrying) && !list.data ? <SkelPage label="Loading users"><SkelRows n={3} cols={5} /></SkelPage> : users && (
         <div className="table-wrap">
         <table className="table table--fold users-table">
@@ -156,7 +165,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
                       {active ? (
                         <button type="button" className="row-action" disabled={row.busy || lastOwner}
                                 title={lastOwner ? "The only active owner. Invite another owner first." : undefined}
-                                onClick={() => act(() => api.disableUser(tenant.tenantId, u.cognitoSub), `${who} is disabled and signed out.`)}>
+                                onClick={() => void disable(u, who)}>
                           Disable
                         </button>
                       ) : (
@@ -167,7 +176,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
                       )}
                       <button type="button" className="row-action row-action--danger" disabled={row.busy || lastOwner}
                               title={lastOwner ? "The only active owner. Invite another owner first." : undefined}
-                              onClick={() => { setDone(null); setRemoving(u); }}>
+                              onClick={() => { setDone(null); setInvoicesTo(null); setRemoving(u); }}>
                         Remove
                       </button>
                     </RowActions>
@@ -194,7 +203,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
       )}
       {removing && (
         <RemoveUser tenantId={tenant.tenantId} user={removing} onClose={() => setRemoving(null)}
-                    onRemoved={() => { const e = removing.email; setRemoving(null); setDone(`${e} was removed.`); reload(); }} />
+                    onRemoved={(getsInvoices) => { const e = removing.email; setRemoving(null); setInvoicesTo(getsInvoices ? e : null); setDone(`${e} was removed.`); reload(); }} />
       )}
     </div>
   );
@@ -362,12 +371,13 @@ function EditUser({ tenant, user, locations, access, lastOwner, onClose, onSaved
   );
 }
 
-function RemoveUser({ tenantId, user, onClose, onRemoved }: { tenantId: string; user: TenantUser; onClose: () => void; onRemoved: () => void }) {
+function RemoveUser({ tenantId, user, onClose, onRemoved }: { tenantId: string; user: TenantUser; onClose: () => void; onRemoved: (getsInvoices: boolean) => void }) {
   const [confirm, setConfirm] = useState("");
   const a = useAction();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (await a.run(() => api.deleteUser(tenantId, user.cognitoSub)) !== undefined) onRemoved();
+    const r = await a.run(() => api.deleteUser(tenantId, user.cognitoSub));
+    if (r !== undefined) onRemoved(!!r?.getsInvoices);
   };
   return (
     <Modal title={user.role === "owner_user" ? "Remove owner" : "Remove staff"} onClose={onClose}>

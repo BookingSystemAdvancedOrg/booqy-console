@@ -116,7 +116,7 @@ function InvoicingModal({ onClose, onDone }: { onClose: () => void; onDone: () =
         {preview.loading && !preview.data ? <SkelRows n={4} cols={4} /> : shown && (
           <>
             {shown.invoices.length === 0 && shown.errors.length === 0 ? (
-              <Notice kind="info">{result ? "Nothing was invoiced." : "Nothing to invoice: every month is already invoiced."}</Notice>
+              <Notice kind="info">{result ? "Nothing was invoiced." : shown.notSetUp?.length ? "Nothing to invoice yet." : "Nothing to invoice: every month is already invoiced."}</Notice>
             ) : (
               <div className="table-wrap table-wrap--inner">
                 <table className="table">
@@ -141,7 +141,8 @@ function InvoicingModal({ onClose, onDone }: { onClose: () => void; onDone: () =
             <p className="small muted">
               {shown.invoices.length} invoice{shown.invoices.length === 1 ? "" : "s"}, {fmtSek(shown.totalSek, { decimals: true })} ex VAT
               {shown.skipped?.length ? `; ${shown.skipped.length} period${shown.skipped.length === 1 ? "" : "s"} with nothing to charge` : ""}
-              {shown.migrated?.length ? `; ${shown.migrated.length} legacy subscription${shown.migrated.length === 1 ? "" : "s"} moved to monthly invoicing` : ""}.
+              {shown.migrated?.length ? `; ${shown.migrated.length} legacy subscription${shown.migrated.length === 1 ? "" : "s"} moved to monthly invoicing` : ""}
+              {shown.notSetUp?.length ? `; waiting for setup: ${shown.notSetUp.map((c) => c.name).join(", ")}` : ""}.
             </p>
           </>
         )}

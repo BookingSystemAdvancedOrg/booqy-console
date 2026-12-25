@@ -386,9 +386,11 @@ export const INVOICE_STATUS_TEXT: Record<string, string> = {
 
 export interface CustomerInvoices { state: "overdue" | "open" | "paid" | "none"; daysLate: number; open: number; latestMonth?: string }
 
-/** One customer's invoices on the Customers list: overdue first, then open, then paid. */
-export function customerInvoices(rows: Pick<Invoice, "status" | "daysLate" | "month">[]): CustomerInvoices {
-  const live = rows.filter((r) => r.status !== "void" && r.status !== "draft");
+/** One customer's invoices on the Customers list: overdue first, then open, then paid. One closed by a
+ * credit note with nothing received is none of them (as in Payments). */
+export function customerInvoices(rows: (Pick<Invoice, "status" | "daysLate" | "month"> & Partial<Pick<Invoice, "amountPaidSek" | "creditedSek" | "paidOutOfBand">>)[]): CustomerInvoices {
+  const onlyCredited = (r: (typeof rows)[number]) => r.status === "paid" && Number(r.creditedSek) > 0 && !Number(r.amountPaidSek) && !r.paidOutOfBand;
+  const live = rows.filter((r) => r.status !== "void" && r.status !== "draft" && !onlyCredited(r));
   const open = live.filter((r) => r.status === "open" || r.status === "uncollectible");
   const late = open.reduce((n, r) => Math.max(n, r.daysLate), 0);
   const latestMonth = live.map((r) => r.month ?? "").sort().pop() || undefined;

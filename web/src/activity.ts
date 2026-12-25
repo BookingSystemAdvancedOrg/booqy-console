@@ -37,6 +37,7 @@ const ACTIONS: Record<string, string> = {
   billing_migrated_to_advance: "Billing moved to monthly in advance",
   billing_collection_changed: "Payment method changed",
   billing_rewound: "Invoiced period moved back",
+  billing_start_moved: "Agreement start moved",
   billing_free_days_credited: "Free days credited",
   billing_free_days_credit_failed: "Free days not credited",
   billing_free_days_credit_settled: "Free days credit settled",

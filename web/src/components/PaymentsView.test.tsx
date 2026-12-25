@@ -80,6 +80,16 @@ describe("PaymentsView", () => {
     expect(screen.queryByText(/arrears/)).not.toBeInTheDocument();
   });
 
+  it("names the customers that wait for their setup", async () => {
+    const user = userEvent.setup();
+    mocks.financeInvoicing.mockResolvedValue({ dryRun: true, today: "2026-10-01", invoices: [], skipped: [], errors: [],
+      migrated: [], notSetUp: [{ tenantId: "t1", name: "Pizzeria Roma" }], totalSek: 0 });
+    renderView();
+    await user.click(await screen.findByRole("button", { name: "Run invoicing" }));
+    expect(await screen.findByText(/waiting for setup: Pizzeria Roma/)).toBeInTheDocument();
+    expect(screen.getByText("Nothing to invoice yet.")).toBeInTheDocument();
+  });
+
   it("keeps an org number on one line", async () => {
     mocks.financeInvoices.mockResolvedValue({ ...empty(), invoices: [
       { invoiceId: "in_x", number: "F-0003", status: "open", subtotalSek: 990, taxSek: 247.5, totalSek: 1237.5, amountPaidSek: 0,

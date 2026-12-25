@@ -686,6 +686,8 @@ export interface InvoicingRun {
   skipped: InvoicingLine[];
   errors: { tenantId: string; name: string; error: string }[];
   migrated: { tenantId: string; name: string }[];
+  /** Customers whose setup has not succeeded: invoiced from the day it does. */
+  notSetUp?: { tenantId: string; name: string }[];
   totalSek: number;
 }
 

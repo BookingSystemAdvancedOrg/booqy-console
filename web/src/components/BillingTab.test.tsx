@@ -42,6 +42,14 @@ const running = (extra: Partial<Billing> = {}) => billing({
 beforeEach(() => vi.clearAllMocks());
 
 describe("BillingTab", () => {
+  it("says invoicing waits for a setup that failed", async () => {
+    mocks.billing.mockResolvedValue(running({ nextInvoice: null }));
+    const { rerender } = render(<BillingTab tenant={{ ...tenant, status: "provisioning_failed" }} cardParam={null} onChanged={() => {}} />);
+    expect(await screen.findByText("Nothing is invoiced until setup succeeds.")).toBeInTheDocument();
+    rerender(<BillingTab tenant={tenant} cardParam={null} onChanged={() => {}} />);
+    await waitFor(() => expect(screen.queryByText("Nothing is invoiced until setup succeeds.")).not.toBeInTheDocument());
+  });
+
   it("starts an agreement with terms, own price and the start date", async () => {
     const user = userEvent.setup();
     mocks.billing.mockResolvedValue(billing());
