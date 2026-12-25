@@ -24,7 +24,7 @@ import time
 from botocore.exceptions import BotoCoreError, ClientError
 
 from . import avatar, backdrop, validation as v
-from .core import FORBIDDEN_OPERATOR, ApiError, client, env, groups, log, not_found, write_audit
+from .core import FORBIDDEN_OPERATOR, ApiError, client, audit_rows, env, groups, log, not_found, write_audit
 
 # Platform-wide audit rows (the same partition as features/_forward.py).
 AUDIT_TENANT = "PLATFORM"
@@ -174,7 +174,8 @@ def list_operators(req) -> tuple[int, dict]:
     users = sorted(({**_view(u), "avatarUrl": avatar.url_for(_attrs(u).get("sub")),
                      "role": "owner" if u["Username"] in owners else "operator"} for u in _operators(raw=True)),
                    key=lambda u: (u["email"] or ""))
-    return 200, {"operators": users, "me": req.actor, "canChangeEmail": is_owner(req)}
+    audit, _older = audit_rows(AUDIT_TENANT, 50)
+    return 200, {"operators": users, "me": req.actor, "canChangeEmail": is_owner(req), "audit": audit}
 
 
 def create_operator(req) -> tuple[int, dict]:

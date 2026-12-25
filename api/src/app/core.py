@@ -287,6 +287,18 @@ def add_to_audit(key: dict, **details) -> None:
         ExpressionAttributeValues=to_ddb({f":v{i}": val for i, val in enumerate(details.values())}))
 
 
+def audit_rows(tenant_id: str, limit: int, before: str | None = None) -> tuple[list[dict], str | None]:
+    """The newest rows (older than the cursor `before`), and the cursor for
+    the rows after them; None on the last page."""
+    start = {"ExclusiveStartKey": {"PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": before}}} if before else {}
+    rows = [from_ddb(i) for i in client("dynamodb").query(
+        TableName=tenant_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :a)",
+        ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":a": {"S": "AUDIT#"}},
+        ScanIndexForward=False, Limit=limit + 1, **start).get("Items", [])]
+    return ([{k: r.get(k) for k in ("action", "by", "at", "details")} for r in rows[:limit]],
+            rows[limit - 1]["SK"] if len(rows) > limit else None)
+
+
 def is_safe_sub(sub) -> bool:
     return isinstance(sub, str) and bool(_SAFE_SUB.fullmatch(sub))
 

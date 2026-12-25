@@ -6,7 +6,7 @@ import { morphTo, plainClick } from "../viewTransition";
 import { api, ApiError } from "../api";
 import {
   Card, ChangedNote, ErrorNotice, Field, Modal, Notice, Reason, Status, compact, errorMessage, fmtDate, useAction, useLoad } from "../components/ui";
-import type { Location, LocationInput, SimulateEvent, Tenant, TenantDetail, Zone } from "../types";
+import type { AuditEntry, Location, LocationInput, SimulateEvent, Tenant, TenantDetail, Zone } from "../types";
 import { UsersTab } from "../components/UsersTab";
 import { BooqyAccessCard, SelfGrantNotice, type SelfGrant } from "../components/BooqyAccessCard";
 import { PhoneInput } from "../components/PhoneInput";
@@ -34,6 +34,7 @@ import { planName } from "../components/planName";
 import { PrintersCard } from "../components/PrintersCard";
 import { DevKindBadge, DevTwinCard, devKind, devTwinBusy } from "../components/DevTwinCard";
 import { BackButton } from "../components/ds";
+import { AuditTimeline } from "../components/AuditTimeline";
 import { SetupCard } from "../components/SetupCard";
 
 const PLATFORM_DOMAIN = import.meta.env.VITE_PLATFORM_DOMAIN;
@@ -959,19 +960,25 @@ function RerunSetup({ tenant, running, onDone }: { tenant: Tenant; running: bool
 
 // ------------------------------------------------------------------ activity
 function Activity({ detail }: { detail: TenantDetail }) {
+  const a = useAction();
+  // What "Show more" fetched, below the newest rows, which the page itself keeps fresh.
+  const [older, setOlder] = useState<{ rows: AuditEntry[]; next?: string | null } | null>(null);
+  const newest = older ? detail.audit.filter((e) => e.at > older.rows[0].at) : detail.audit;
+  const rows = [...newest, ...(older?.rows ?? [])];
+  const next = older ? older.next : detail.auditNext;
+  const more = async () => {
+    const page = await a.run(() => api.tenantAudit(detail.tenant.tenantId, next!));
+    if (page) setOlder({ rows: [...rows, ...page.audit], next: page.auditNext });
+  };
   return (
-    <Card title="Activity (latest 25)">
-      <ul className="timeline">
-        {detail.audit.map((e, i) => (
-          <li key={i}>
-            <span className="small muted">{fmtDate(e.at)}</span>
-            <strong>{e.action.replace(/_/g, " ")}</strong>
-            <span className="small muted mono">{e.by}</span>
-            {e.details && Object.keys(e.details).length > 0 && <code className="small">{JSON.stringify(e.details)}</code>}
-          </li>
-        ))}
-        {detail.audit.length === 0 && <li className="muted">Nothing yet.</li>}
-      </ul>
+    <Card title="Activity">
+      <AuditTimeline rows={rows} />
+      <ErrorNotice error={a.error} />
+      {next && (
+        <div className="row timeline__more">
+          <button type="button" className="btn btn--ghost" disabled={a.busy} onClick={() => void more()}>{a.busy ? "Loading…" : "Show more"}</button>
+        </div>
+      )}
     </Card>
   );
 }

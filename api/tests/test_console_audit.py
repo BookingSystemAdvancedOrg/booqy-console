@@ -350,3 +350,44 @@ def test_mrr_counts_only_an_agreement_that_runs_today(aws, start, end, mrr):
     billing = {"status": "active", "startsAt": day(start), "priceSek": 4695,
                **({"endsAt": day(end)} if end is not None else {})}
     assert _mrr({"planId": "starter", "billing": billing}) == mrr
+
+
+# ---------------------------------------------------------------- activity
+def _audits(aws, tenant_id, count):
+    for n in range(count):
+        aws["ddb"].put_item(TableName="dev-tenant", Item={
+            "PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": f"AUDIT#2026-01-01T00:00:00.{n:03d}Z#x"},
+            "action": {"S": f"step_{n}"}, "by": {"S": "op-1"}, "at": {"S": f"2026-01-01T00:00:00.{n:03d}Z"}})
+
+
+def test_the_whole_activity_is_reachable_page_by_page(aws, tenant):
+    route, p = "GET /platform/tenants/{tenantId}", {"tenantId": tenant}
+    first = call(route, p)[1]
+    assert first["auditNext"] is None                                      # everything fits on the first page
+    own = len(first["audit"])
+    _audits(aws, tenant, 125 - own)                                        # older than the customer's own rows
+    first = call(route, p)[1]
+    assert len(first["audit"]) == 25 and first["auditNext"].startswith("AUDIT#")
+    pages, cursor = [first["audit"]], first["auditNext"]
+    while cursor:
+        status, body = call(route, p, query={"auditBefore": cursor})
+        assert status == 200 and set(body) == {"audit", "auditNext"}
+        pages.append(body["audit"])
+        cursor = body["auditNext"]
+    assert [len(page) for page in pages] == [25, 50, 50]                   # exactly full: no empty last page
+    at = [row["at"] for page in pages for row in page]
+    assert at == sorted(at, reverse=True) and len(at) == 125 and pages[-1][-1]["action"] == "step_0"
+
+
+@pytest.mark.parametrize("cursor", ["", "PROFILE", "DOMAIN#roma.se", "AUDIT#" + "x" * 2000])
+def test_a_cursor_outside_the_activity_is_refused(aws, tenant, cursor):
+    status, body = call("GET /platform/tenants/{tenantId}", {"tenantId": tenant}, query={"auditBefore": cursor})
+    assert (status, body["error"]) == (400, "invalid_cursor")
+
+
+def test_the_operators_page_shows_booqys_own_activity(aws):
+    assert call("GET /platform/operators")[1]["audit"] == []
+    _audits(aws, "PLATFORM", 51)
+    assert _write("op-1")[0] == 201
+    audit = call("GET /platform/operators")[1]["audit"]
+    assert len(audit) == 50 and audit[0]["action"] == "operator_created" and audit[1]["action"] == "step_50"
