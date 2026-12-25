@@ -96,9 +96,8 @@ describe("FinancePage", () => {
     expect(within(rows[0]).getByText("1 820 kr")).toBeInTheDocument();               // margin stays SEK
     expect(within(rows[0]).getByText("$0.0045 cost")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /AWS cost \(USD\)/ })).toBeInTheDocument();
-    // the ring shares the revenue at the day rates; each amount in its own currency
-    const ring = screen.getByRole("img", { name: /Where the MRR goes/ }).closest("figure")!;
-    expect(ring).toHaveTextContent("$10.00");
+    // the split of the AWS cost, four bars in USD
+    expect(screen.getByRole("img", { name: "AWS cost by use" })).toBeInTheDocument();
     // the margin names the rate and its date
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "About Gross margin" }));
@@ -145,6 +144,23 @@ describe("FinancePage", () => {
     expect(lead).not.toHaveTextContent(/past due|invoiced|a year at this rate/);
   });
 
+  it("puts what needs action right after the lead tiles, one link per customer to Billing", async () => {
+    renderPage();
+    const lead = await screen.findByRole("region", { name: "MRR, AWS cost and gross margin" });
+    const card = lead.nextElementSibling as HTMLElement;
+    expect(card).toHaveClass("attention");
+    for (const a of card.querySelectorAll("a")) expect(a.getAttribute("href")).toMatch(/\?tab=billing$/);
+    expect(card.querySelector(".attention__row .status")).toBeInTheDocument();
+  });
+
+  it("shows Rebuild on Overview only, so Payments has one filled button", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Rebuild" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Payments" }));
+    expect(screen.queryByRole("button", { name: "Rebuild" })).toBeNull();
+  });
+
   it("shows the key figures, the charts and the customers", async () => {
     // the period before earned less: revenue gets a chip; the unchanged figures get none, only the (i)
     const was = overview();
@@ -153,8 +169,7 @@ describe("FinancePage", () => {
     expect((await screen.findAllByText("2 980 kr")).length).toBeGreaterThan(0);   // MRR
     expect(screen.getAllByText("2 880 kr").length).toBeGreaterThan(0);             // revenue (tile and hero facts)
     expect(screen.getByText(/AWS cost 3,5 % of MRR/)).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Where the MRR goes: Profit 96,5\s%, AWS cost 3,5\s%/ })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /How much is collected: Collected 33,2\s%/ })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /Where the MRR goes|How much is collected/ })).toBeNull();
     expect(document.querySelectorAll(".kpi .delta").length).toBe(1);              // trends are chips, only where something moved
     expect(screen.getAllByText("Unchanged vs previous period")[0]).toHaveClass("sr-only");
     expect(document.querySelector(".delta__label")).toBeNull();                   // with no words
@@ -171,7 +186,7 @@ describe("FinancePage", () => {
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByText("Bistro Linnea")).toHaveAttribute("href", "/tenants/t2?tab=billing");
     expect(within(rows[1]).getByText("Past due")).toBeInTheDocument();
-    expect(screen.getByText(/is past due since/)).toBeInTheDocument();
+    expect(screen.getByText(/^Past due since/)).toBeInTheDocument();
     expect(mocks.financeOverview).toHaveBeenLastCalledWith(expect.objectContaining({ includeInactive: false, tenantId: null }));
   });
 
