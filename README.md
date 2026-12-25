@@ -55,7 +55,7 @@ sends through SES (`cognito_invites_via_ses`, on in dev) the email shows a
 |---|---|
 | `GET /platform/plans` | plan catalog, Free last (Growth's features, price 0) and `freeDefaultUntil` |
 | `GET /platform/tenants` | all customers |
-| `POST /platform/tenants` | create (the form); `billing: {terms, priceSek?, startInvoicing, startDate?}` starts the agreement right away (invoiced in arrears from `startDate`); `planId: "free"` with `free: {preset, thenPlanId}` (as on the plan route; the end counts from `startDate`, else today) |
+| `POST /platform/tenants` | create (the form); `billing: {terms, priceSek?, startInvoicing, startDate?}` starts the agreement right away (invoiced in advance: the rest of the first month on `startDate`, then every 1st); `planId: "free"` with `free: {preset, thenPlanId}` (as on the plan route; the end counts from `startDate`, else today) |
 | `GET/PATCH /platform/tenants/{id}` | detail (profile, domains, locations, user count, setup run, last 25 audit entries with `auditNext`) / edit profile. `?auditBefore=<auditNext>` gives only `{audit, auditNext}`: the 50 entries before it |
 | `PUT /platform/tenants/{id}/plan` | plan + overrides (max locations, features) + the customer's own `priceSek`; `force` to go below the current location count; a running agreement uses the new price from the next invoice. `planId: "free"` takes `free: {preset: "until_changed" \| "3m" \| "6m", thenPlanId}`: no end, or the last free day the day before the same date 3 or 6 calendar months after the day Free began (Stockholm; an unchanged preset keeps its end); 3m and 6m need `thenPlanId` and a `priceSek` above 0. Older callers may still send `free: {until: yyyy-mm-dd \| null, thenPlanId}` (left out: three months, then Starter; a new end at least 14 days ahead): no charge, Growth's features, and onto or off Free applies from the day itself; with Free, `priceSek` is the price after it |
 | `POST .../suspend`, `.../resume` | block / unblock all of the customer's users |
@@ -102,14 +102,19 @@ see `api/src/app/own_domains.py` and `zones.py`. In prod EventBridge
 Scheduler runs `{"domainTask": "health"}` daily: expiry, auto-renew,
 failed Route 53 Domains operations and unconfirmed registrant e-mails as
 `Booqy/Domains` metrics (alarms in the infrastructure repo). EventBridge Scheduler invokes it daily with
-`{"financeTask": "dunning"}`: unpaid invoices get weekly reminders (Stripe
-re-sends the email), the statutory late fee after the grace period and
-interest for the days late when paid, all as Stripe invoice items;
-customers past due longer than `BILLING_SUSPEND_AFTER_DAYS` are suspended
-(as with Suspend) and resumed when they pay. On the 25th it runs with
-`{"financeTask": "invoice"}`: one Stripe invoice per customer for the
-period from the 25th to the 24th that just ended, the monthly price (pro
-rata by days); SMS are included, never invoiced. The operators are emailed
+`{"financeTask": "dunning"}`: unpaid invoices get a reminder by email at
+`BILLING_REMINDER_STEPS` days after the due date (3, 7 and 14) and a final
+notice at `BILLING_FINAL_NOTICE_DAYS` (30). A reminder fee comes with the
+first step, the statutory late fee (less the reminder fee) after
+`BILLING_LATE_FEE_AFTER_DAYS` (7) and interest for the days late once paid,
+all on separate fee invoices. Nothing is suspended automatically
+(`BILLING_SUSPEND_AFTER_DAYS` 0; above 0, customers past due that long are
+suspended, and resumed when they pay). It also runs daily with
+`{"financeTask": "invoice"}`: on the 1st one Stripe invoice per customer for
+the month that starts, in advance; on an agreement's first day the rest of
+that month at once. Both the first month and an end date inside a month are
+pro rata by the days of the month; other days only catch up. SMS are
+included, never invoiced. The operators are emailed
 only when a person must act: something failed, needs attention or was
 suspended, an invoice was not created or not sent, and in prod each
 reminder step and the list of overdue invoices (when one is new or could
@@ -123,9 +128,9 @@ afterwards, at their own price if one is kept, and an agreement that did
 not start is tried again daily - `api/src/app/billing.py`.
 | `POST .../stripe/account-link`, `POST .../stripe/sync` | Stripe onboarding link / pull the account status now |
 | `GET .../billing` | the customer's agreement (status and phase, terms, start and end, monthly price, the free period, collection, last invoiced period, past due), a preview of the next invoice and the invoices with their period and fee |
-| `POST .../billing/subscription` | start the agreement: `{collectionMethod: send_invoice \| charge_automatically, startDate?, terms: trial \| subscription, priceSek?}` (the days from `startDate` are invoiced on the next 25th; priceSek = the customer's own monthly price ex VAT) |
+| `POST .../billing/subscription` | start the agreement: `{collectionMethod: send_invoice \| charge_automatically, startDate?, terms: trial \| subscription, priceSek?}` (the rest of the first month is invoiced on `startDate`, then each month in advance on the 1st; priceSek = the customer's own monthly price ex VAT) |
 | `PATCH .../billing/subscription` | `{action: cancel \| cancel_now \| keep \| convert \| use_card, offboardAtEnd?}`: cancel ends a try-out with the current period and a subscription after the notice period (offboarded automatically once the final invoice exists unless `offboardAtEnd: false`); cancel_now ends it today; keep undoes it; convert makes a try-out a subscription; use_card charges the card on file from the next invoice. While offboarding, offboarded or purged: cancel, keep and convert answer 409 `invalid_status` |
-| `POST .../billing/invoice` | invoice this customer's complete, not yet invoiced periods now |
+| `POST .../billing/invoice` | invoice this customer's months that have started and are not invoiced yet |
 | `POST .../billing/card-link` | Stripe Checkout (setup mode) link where the restaurant adds a card |
 | `POST .../billing/invoices/{invoiceId}/remind` | Stripe re-sends the invoice email now (open invoices) |
 | `GET /platform/finance/invoices?from&to&status` | the Payments view: every invoice of the period with days late, reminders, fees; status all, paid, open, overdue |
@@ -165,7 +170,7 @@ monthly run would create now (period, fee, amount), then the run. The
 customer page's **Plan** tab sets Starter, Growth or Free (until changed, or 3 or 6
 months and then the plan and price after it) and the number of locations. The
 **Billing** tab starts, cancels and converts the agreement, shows the free
-period and the next invoice as it builds up, invoices pending periods,
+period and the next invoice, invoices months not invoiced yet,
 creates card links and lists the invoices.
 
 ## AWS costs

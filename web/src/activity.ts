@@ -23,10 +23,13 @@ export function operatorNames(operators: OperatorAccount[] | null | undefined): 
   };
 }
 
+/** The same name on its own, in a cell: "A former operator". */
+export const sentenceName = (name: string) => name.replace(/^an? /, sentence);
+
 /** Who did it. The setup list is worked through by the restaurant's own people, who are not operators. */
 export function activityBy(e: AuditEntry, nameOf: NameOf): string {
   if (e.action.startsWith("setup_") && !isJob(e.by)) return "The restaurant";
-  return nameOf(e.by).replace(/^an? /, sentence);
+  return sentenceName(nameOf(e.by));
 }
 
 const ACTIONS: Record<string, string> = {

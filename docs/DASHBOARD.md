@@ -4,7 +4,7 @@ The console's Finance page (`web/src/pages/FinancePage.tsx`, Overview tab) is
 Booqy's own dashboard. Its order follows the questions the founder asks, in
 the order they ask them. Put a new figure where its question belongs.
 
-Filters (billing period 25th to 24th, number of periods, inactive customers,
+Filters (billing period: a calendar month, number of periods, inactive customers,
 one customer or location), the CSV exports, Refresh, Import from Stripe and
 Rebuild stay at the top, as they set the scope for everything below.
 

@@ -67,7 +67,7 @@ export default function PaymentsView({ reloadRef }: { reloadRef?: MutableRefObje
             </button>
           ))}
         </div>
-        <input className="input search payments-search" type="search" placeholder="Customer: name, org. number or slug…" value={needle}
+        <input className="input search payments-search" type="search" placeholder="Search customers" value={needle}
                aria-label="Filter invoices by customer" onChange={(e) => setNeedle(e.target.value)} />
       </div>
 
