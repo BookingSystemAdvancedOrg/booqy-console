@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Card, ErrorNotice, Field, Modal, ModalActions, Notice, focusFirstError, fmtDateOnly, useAction, useLoad } from "./ui";
+import { Card, ErrorNotice, Field, Modal, ModalActions, Notice, focusFirstError, fmtDateOnly, useAction, useConfirm, useLoad } from "./ui";
 import type { Location, StaffAccess, Tenant, TenantUser, UserRole } from "../types";
 import { RowActions } from "./RowActions";
 import { SaveBar, useDirty } from "./save";
@@ -74,6 +74,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
   const list = useLoad(() => api.users(tenant.tenantId), [tenant.tenantId], { refreshKey: refreshed });
   const { retrying, retry } = list;
   const row = useAction();
+  const [confirm, confirmDialog] = useConfirm();
   const [editing, setEditing] = useState<TenantUser | null>(null);
   const [removing, setRemoving] = useState<TenantUser | null>(null);
   const [inviting, setInviting] = useState(false);
@@ -88,6 +89,16 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
   const act = async (fn: () => Promise<unknown>, msg: string) => {
     setDone(null);
     if (await row.run(fn) !== undefined) { setDone(msg); reload(); }
+  };
+
+  const resetTwoStep = async (u: TenantUser, who: string) => {
+    const ok = await confirm({
+      title: "Reset two-step login?",
+      body: <><strong>{who}</strong> is signed out everywhere and signs in with only the password. Check that it is really them who asked: call the number you have on file. They and the contact owner get an email about it.</>,
+      action: "Reset two-step login",
+      danger: true,
+    });
+    if (ok) await act(() => api.resetTwoStep(tenant.tenantId, u.cognitoSub), `Two-step login is off for ${who}. They sign in with the password.`);
   };
 
   return (
@@ -115,6 +126,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
                   <div className={`one-line${u.name ? " users-table__name" : ""}`} title={u.name || u.email}>{u.name || u.email}</div>
                   {u.system ? <div className="muted small">No sign-in <InfoTip label="About the phone assistant's account">{SYSTEM_INFO}</InfoTip></div>
                     : u.name && <div className="muted small one-line" title={u.email}>{u.email}</div>}
+                  {u.twoStep && <div className="muted small">Two-step login on</div>}
                 </td>
                 <td className="cell-fact users-table__phone" data-label="Phone">
                   {u.phone ? <a href={`tel:${u.phone.replace(/\s/g, "")}`}>{formatPhone(u.phone)}</a> : <span className="muted">-</span>}
@@ -133,6 +145,12 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
                         <button type="button" className="row-action" disabled={row.busy}
                                 onClick={() => act(() => api.resendUserInvite(tenant.tenantId, u.cognitoSub), `Invite sent again to ${u.email}.`)}>
                           Resend invite
+                        </button>
+                      )}
+                      {u.twoStep && active && (
+                        <button type="button" className="row-action" disabled={row.busy} title="For someone who lost the phone with the authenticator app"
+                                onClick={() => void resetTwoStep(u, who)}>
+                          Reset two-step login
                         </button>
                       )}
                       {active ? (
@@ -164,6 +182,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
         </div>
         )}
       </Card>
+      {confirmDialog}
       {inviting && !locked && (
         <InviteUser tenant={tenant} locations={locations} access={access} onClose={() => setInviting(false)}
                     onInvited={(msg) => { setInviting(false); setDone(msg); reload(); }} />

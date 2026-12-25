@@ -577,3 +577,103 @@ def test_a_dev_twin_never_mails_the_prod_owner(fns, tenant, aws, sent):
     _owner(tenant, "b@roma.se", "B")
     assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"email": "c@roma.se"})[0] == 200
     assert sent == []
+
+
+# ------------------------------------------- two-step login, the phone is lost
+class _Cognito:
+    """The real (moto) client, with two-step login on and the calls noted."""
+
+    def __init__(self, idp, on=True):
+        self.idp, self.on, self.calls = idp, on, []
+
+    def __getattr__(self, name):
+        return getattr(self.idp, name)
+
+    def admin_get_user(self, **kw):
+        return {**self.idp.admin_get_user(**kw), **({"UserMFASettingList": ["SOFTWARE_TOKEN_MFA"]} if self.on else {})}
+
+    def admin_set_user_mfa_preference(self, **kw):
+        self.calls.append(("mfa", kw))
+        self.on = False
+
+    def admin_user_global_sign_out(self, **kw):
+        self.calls.append(("sign_out", kw))
+
+
+@pytest.fixture
+def cognito(aws, monkeypatch):
+    fake = _Cognito(core.client("cognito-idp"))
+    from app import users
+    real = users.client
+    monkeypatch.setattr(users, "client", lambda name: fake if name == "cognito-idp" else real(name))
+    return fake
+
+
+def test_the_list_says_who_has_two_step_login(fns, tenant, cognito):
+    _owner(tenant, "owner@roma.se", "Maria")
+    assert _users(tenant)["users"][0]["twoStep"] is True
+    cognito.on = False
+    assert _users(tenant)["users"][0]["twoStep"] is False
+
+
+def test_reset_two_step_signs_out_logs_and_tells(fns, tenant, cognito, sent):
+    sub = _owner(tenant, "owner@roma.se", "Maria")
+    status, body = call(f"POST {U}/reset-two-step", {"tenantId": tenant, "userId": sub})
+    assert status == 200 and body["user"]["twoStep"] is False
+    pool = core.env("TENANT_USER_POOL_ID")
+    assert cognito.calls == [
+        ("sign_out", {"UserPoolId": pool, "Username": sub}),
+        ("mfa", {"UserPoolId": pool, "Username": sub,
+                 "SoftwareTokenMfaSettings": {"Enabled": False, "PreferredMfa": False}})]
+    entry = _audit(tenant)[0]
+    assert entry["action"] == "user_two_step_reset"
+    assert entry["details"] == {"target": sub, "email": "owner@roma.se", "role": "owner_user", "told": True}
+    ((to, subject, body),) = sent
+    assert to == "owner@roma.se" and subject == "Tvåstegsinloggning avstängd i Booqy Admin"
+    assert "Pizzeria Roma" in body and "svara på det här mejlet" in body
+    # Tokens already handed out are refused by the restaurant's functions.
+    assert sub in core.from_ddb(core.client("dynamodb").get_item(
+        TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}})["Item"])["revokedSubs"]
+
+
+def test_the_contact_owner_hears_about_a_reset_for_someone_else(fns, tenant, cognito, sent):
+    _owner(tenant, "owner@roma.se", "Maria")
+    luca = _owner(tenant, "luca@roma.se", "Luca")
+    sent.clear()
+    assert call(f"POST {U}/reset-two-step", {"tenantId": tenant, "userId": luca})[0] == 200
+    assert sorted(m[0] for m in sent) == ["luca@roma.se", "owner@roma.se"]
+
+
+@pytest.mark.parametrize(("why", "error"), [("disabled", "account_disabled"), ("off", "two_step_off")])
+def test_reset_two_step_is_refused(fns, tenant, cognito, sent, why, error):
+    _owner(tenant, "owner@roma.se", "Maria")
+    luca = _owner(tenant, "luca@roma.se", "Luca")
+    p = {"tenantId": tenant, "userId": luca}
+    if why == "disabled":
+        assert call(f"POST {U}/disable", p)[0] == 200
+    else:
+        cognito.on = False
+    cognito.calls.clear()
+    sent.clear()
+    status, body = call(f"POST {U}/reset-two-step", p)
+    assert (status, body["error"]) == (409, error)
+    assert cognito.calls == [] and sent == [] and _audit(tenant)[0]["action"] != "user_two_step_reset"
+
+
+def test_a_failed_sign_out_leaves_two_step_login_on_to_try_again(fns, tenant, cognito, sent, monkeypatch):
+    sub = _owner(tenant, "owner@roma.se", "Maria")
+    works = cognito.admin_user_global_sign_out
+
+    def throttled(**kw):
+        raise ClientError({"Error": {"Code": "TooManyRequestsException", "Message": "x"}}, "AdminUserGlobalSignOut")
+    monkeypatch.setattr(cognito, "admin_user_global_sign_out", throttled, raising=False)
+    assert call(f"POST {U}/reset-two-step", {"tenantId": tenant, "userId": sub})[0] >= 429
+    assert cognito.on and cognito.calls == [] and sent == []
+    monkeypatch.setattr(cognito, "admin_user_global_sign_out", works, raising=False)
+    assert call(f"POST {U}/reset-two-step", {"tenantId": tenant, "userId": sub})[0] == 200
+    assert not cognito.on
+
+
+def test_reset_two_step_never_reaches_another_customers_account(fns, tenant, cognito):
+    assert call(f"POST {U}/reset-two-step", {"tenantId": tenant, "userId": "someone-else"})[0] == 404
+    assert cognito.calls == []
