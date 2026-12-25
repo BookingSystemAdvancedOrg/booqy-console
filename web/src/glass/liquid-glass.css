@@ -19,7 +19,7 @@
      rim, a visible RGB fringe, the centre still sharp. */
   --lg-bezel: 30px;          /* width of the curved rim that bends the backdrop */
   --lg-refract: 12px;        /* max shift at the rim, px (capped at 0.42 x bezel) */
-  --lg-chroma: 0.12;         /* R/B scale offset: RGB fringes at the rim */
+  --lg-chroma: 0.02;         /* R/B scale offset: hardly any colour fringe, the lit edge carries the rim */
   --lg-sat: 1.3;             /* saturation of what is seen through the glass */
   --lg-veil: #fdfaf6;        /* centre tint colour (behind text) */
   --lg-veil-center: 0.5;     /* centre tint alpha */
@@ -35,8 +35,8 @@
     inset 1.5px 0 0 0 rgb(255 255 255 / 0.3),
     inset -1.5px 0 0 0 rgb(255 255 255 / 0.3);
   --lg-chroma-rim:
-    inset 2px 0 0 -1px rgb(255 70 70 / 0.24),
-    inset -2px 0 0 -1px rgb(70 150 255 / 0.26);
+    inset 2px 0 0 -1px rgb(255 70 70 / 0.04),
+    inset -2px 0 0 -1px rgb(70 150 255 / 0.04);
   --lg-shadow: 0 18px 40px -18px rgb(26 18 14 / 0.45), 0 3px 10px -4px rgb(26 18 14 / 0.22);
   /* Scrims behind dialogs: plain tint, never glass, never blur. */
   --lg-scrim: rgb(26 18 14 / 0.38);
@@ -61,7 +61,7 @@
 /* Variants: how much the glass bends and how much tint sits behind text. */
 :where([data-glass='panel']) { --lg-bezel: 44px; --lg-refract: 18px; --lg-veil-center: 0.58; --lg-veil-rim: 0.2; }
 :where([data-glass='bar']) { --lg-bezel: 28px; --lg-refract: 11px; --lg-veil-center: 0.72; --lg-veil-rim: 0.22; }
-:where([data-glass='pop']) { --lg-bezel: 22px; --lg-refract: 9px; --lg-veil-center: 0.8; --lg-veil-rim: 0.34; --lg-chroma: 0.1; }
+:where([data-glass='pop']) { --lg-bezel: 22px; --lg-refract: 9px; --lg-veil-center: 0.8; --lg-veil-rim: 0.34; }
 /* control carries labels: centre veil .55 keeps 4.5:1 even over a busy or
    dark wallpaper (measured 1.7:1 at .2 over stripes). */
 :where([data-glass='control']) { --lg-bezel: 16px; --lg-refract: 6.5px; --lg-veil-center: 0.58; --lg-veil-rim: 0.14; }

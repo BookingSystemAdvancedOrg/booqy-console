@@ -29,3 +29,41 @@ describe("solid save bars", () => {
     expect(read("components/saveBar.css")).toContain("scroll-margin-bottom: calc(var(--savebar-room) + var(--tabbar-room, 0px));");
   });
 });
+
+describe("solid floating bars", () => {
+  it("paints the menus and the Workspace sheet solid", () => {
+    expect(glass).not.toContain(".menu-pop");
+    expect(glass).not.toContain(".ws-sheet");
+    expect(read("calm.css").slice(read("calm.css").indexOf("\n.menu-pop {"))).toContain("background: var(--bq-surface);");
+    expect(read("components/tabbar.css")).toMatch(/\.ws-sheet \{[^}]*background: var\(--bq-surface\);/);
+  });
+
+  it("paints the search palette solid too, it is read and typed in", () => {
+    expect(rule(read("ds.css"), ".palette")).toContain("background: var(--bq-surface);");
+    expect(CONSOLE_GLASS.pop).not.toContainEqual(expect.objectContaining({ selector: expect.stringContaining(".palette") }));
+  });
+
+  it("leaves only the top bar (the desktop side menu) as glass", () => {
+    for (const sel of [".tabbar", ".flow-progress", ".help-panel"]) expect(glass).not.toContain(sel);
+  });
+
+  it.each([
+    ["components/tabbar.css", "  .tabbar"],
+    ["components/stepFlow.css", ".flow-progress"],
+    ["features/help/helpChat.css", ".help-panel"],
+  ])("paints %s %s solid", (file, sel) => {
+    const body = rule(read(file), sel);
+    expect(body).toContain("background: var(--bq-surface);");
+    expect(body).not.toContain("--lg-");
+  });
+
+  it("paints the top bar solid below the side menu's width, and cards nearly solid", () => {
+    expect(read("styles.css")).toContain("@media (max-width: 1023px) {\n  :root .topbar { background: var(--bq-surface);");
+    expect(read("styles.css")).toContain("color-mix(in srgb, var(--bq-surface) 94%, transparent)");
+  });
+
+  it("has almost no colour fringe on glass", () => {
+    const css = read("glass/liquid-glass.css");
+    expect(css.match(/--lg-chroma: [\d.]+/g)).toEqual(["--lg-chroma: 0.02"]);
+  });
+});

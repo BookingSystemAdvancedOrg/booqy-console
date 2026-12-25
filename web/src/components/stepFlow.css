@@ -3,17 +3,16 @@
 
 :root { --flow-spring: var(--ease-out); }   /* no overshoot (owner plan 2026-12-14) */
 
-/* --- the progress bar: a real glass pill under the top bar (glass/consoleGlass.ts: bar) --- */
+/* --- the progress bar: a solid pill under the top bar (the steps scroll under it) --- */
 .flow-progress {
   position: sticky; top: var(--flow-top, 84px); z-index: 4;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "track pct" "step step";
   align-items: center; gap: 8px 14px; margin: 0 0 22px; padding: 12px 18px;
   border-radius: var(--r-lg);
   color: var(--print);
-  /* dense enough that the steps scrolling under it never read through */
-  --lg-veil-center: 0.9; --lg-veil-rim: 0.5; --lg-flat: rgb(var(--bq-snow-rgb) / 0.94);
+  background: var(--bq-surface);
+  box-shadow: var(--bar-lift);
 }
-:root[data-theme="dark"] .flow-progress { --lg-flat: rgb(36 25 19 / 0.94); }
 @media (min-width: 768px) {
   .flow-progress { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "track pct step"; }
 }
