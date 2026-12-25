@@ -218,6 +218,7 @@ cd api
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m pytest            # moto-backed: DynamoDB, Cognito, Step Functions, Secrets Manager, S3; Stripe is faked
+python -m pytest -n 0 tests/test_users.py -k invite   # one test: no workers to start
 
 # Web - against the dev API
 cd web
