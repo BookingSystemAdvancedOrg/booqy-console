@@ -174,6 +174,23 @@ const value = (v: unknown): string => {
   return day(s) || VALUES[s] || (/^[a-z]+(_[a-z]+)+$/.test(s) ? words(s) : s);
 };
 
+/** The sum of a row's credits ("450 kr"), "" when it stores no amounts. */
+const sum = (v: unknown): string => {
+  const amounts = (Array.isArray(v) ? v : []).map((x) => text((x as Record<string, unknown> | null)?.amountSek)).filter(Boolean).map(Number);
+  return amounts.length ? kr(Math.round(amounts.reduce((a, b) => a + b, 0) * 100) / 100) : "";
+};
+const record = (v: unknown) => (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+
+/** Whether features, limits or the number of locations differ (a feature left out is off). */
+function contentsChanged(from: unknown, to: unknown): boolean {
+  const [a, b] = [record(from), record(to)];
+  const differs = (key: string, read: (v: unknown) => string) => {
+    const [x, y] = [record(a[key]), record(b[key])];
+    return [...new Set([...Object.keys(x), ...Object.keys(y)])].some((k) => read(x[k]) !== read(y[k]));
+  };
+  return text(a.maxLocations) !== text(b.maxLocations) || differs("features", (v) => String(!!v)) || differs("limits", (v) => text(v));
+}
+
 export interface ActivityContext { nameOf: NameOf; locations?: { locationId: string; name?: string }[]; }
 
 /** The facts of a row on one line, "" when there is nothing a person can use. Unknown keys and ids are never shown. */
@@ -185,12 +202,21 @@ export function activityFacts(e: AuditEntry, { nameOf, locations }: ActivityCont
   const known = (username: unknown) => { const n = text(username) && nameOf(text(username)); return /^an? /.test(n) ? "" : n; };
   const prefix = (p: string, s: string) => s && `${p} ${s}`;
 
+  const free = (v: unknown) => {
+    const f = record(v);
+    const until = day(f.until);
+    if (until) add(`free until ${until}, then ${planName(text(f.thenPlanId) || "starter")}`);
+  };
+
   if (e.action === "plan_changed") {
-    const from = (d.from ?? {}) as Record<string, unknown>;
-    const to = (d.to ?? {}) as Record<string, unknown>;
+    const [from, to] = [record(d.from), record(d.to)];
     const [a, b] = [planName(text(from.planId)), planName(text(to.planId))];
     add(a && b && a !== b ? `${a} to ${b}` : b);
-    if (text(from.priceSek) !== text(to.priceSek)) add(text(to.priceSek) ? `own price ${kr(to.priceSek)} per month` : "list price");
+    if (to.free) {                         // an own price here is what the plan after Free costs
+      free(to.free);
+      if (text(to.priceSek)) add(`${kr(to.priceSek)} per month after Free`);
+    } else if (text(from.priceSek) !== text(to.priceSek)) add(text(to.priceSek) ? `own price ${kr(to.priceSek)} per month` : "list price");
+    if (a === b && from.entitlements && to.entitlements && contentsChanged(from.entitlements, to.entitlements)) add("contents changed");
     return facts.join(", ");
   }
 
@@ -209,8 +235,13 @@ export function activityFacts(e: AuditEntry, { nameOf, locations }: ActivityCont
   }
   if (!text(d.to)) add(VALUES[text(d.role)]);
   add(planName(text(d.planId) || text(d.thenPlanId)));
+  free(d.free);
   add(text(d.period));
-  add(kr(d.totalSek) || kr(d.feeSek) || kr(d.interestSek) || (kr(d.priceSek) && `${kr(d.priceSek)} per month`));
+  // a refund can be a part of the credit note: the rest settles the invoice
+  if (e.action === "invoice_refunded" && kr(d.refundedSek)) {
+    add(`${kr(d.refundedSek)} refunded`);
+    if (Number(d.totalSek) > Number(d.refundedSek)) add(`${kr(d.totalSek)} credited in all`);
+  } else add(kr(d.totalSek) || kr(d.feeSek) || kr(d.interestSek) || (kr(d.priceSek) && `${kr(d.priceSek)} per month`));
   add(text(d.price));
   add(count(d.days) > 0 && `${plural(count(d.days), "day")} late`);
   add(prefix("from", day(d.startsAt)));
@@ -228,7 +259,11 @@ export function activityFacts(e: AuditEntry, { nameOf, locations }: ActivityCont
   add(text(d.reason) !== "other" && value(d.reason));
   add(text(d.memo));
   add(value(d.error));
-  add(count(d.failed) > 0 && `${count(d.failed)} failed`);
+  if (e.action.startsWith("billing_free_days_credit")) {
+    if (sum(d.credited)) add(`${sum(d.credited)} ex VAT`);
+    if (sum(d.failed)) add(`${sum(d.failed)} ex VAT to credit by hand`);
+    if (sum(d.settled)) add(`${sum(d.settled)} ex VAT`);
+  } else add(count(d.failed) > 0 && `${count(d.failed)} failed`);
   add(d.told === false && "e-mail not sent");
   return facts.join(", ");
 }
