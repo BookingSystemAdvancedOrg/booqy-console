@@ -476,6 +476,7 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
   .cols { grid-template-columns: minmax(0, 1fr); }
   .main { padding: 34px 16px 72px; }
   .card__head { margin: 0 16px; }
+  .card__head .btn { flex: none; white-space: nowrap; }
   .card__body { padding: 14px 16px 18px; }
   .table-wrap .table th:first-child, .table-wrap .table td:first-child { padding-left: 16px; }
   .loc-row { flex-direction: column; align-items: stretch; }
@@ -554,6 +555,10 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 .outbox .table td { white-space: nowrap; }
 .outbox-tools { margin-top: 0; flex: none; }
 .outbox .table td:last-child { white-space: normal; overflow-wrap: anywhere; max-width: 60ch; min-width: 18ch; }
+/* tablets: a long address wraps, so the subject stays on the card and the rows stay low */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .outbox .table td.cell-stack { white-space: normal; overflow-wrap: anywhere; }
+}
 .outbox .table tr.clickable { cursor: default; }
 .outbox .table tr.clickable:hover td { background: var(--glass-fill); }
 .outbox .table tr.selected td { background: var(--selected-row); }
@@ -803,6 +808,7 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 /* A tile shows only its label and number; a trend is a small chip beside the label. */
 .kpi__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .kpi__head { flex-wrap: wrap; row-gap: 4px; }
+.kpi__head { min-height: 24px; }   /* labels line up with and without an (i) or a trend beside them */
 /* the label keeps its words whole: when it and the chip do not fit, the chip moves under it */
 .kpi__head .kpi__label { min-width: 0; flex: 0 1 auto; max-width: 100%; overflow-wrap: break-word; }
 .kpi__head .delta, .kpi__head .info-tip { flex: none; }
@@ -1080,6 +1086,10 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 .topbar__user { gap: 6px; }
 .topbar__user .btn { white-space: nowrap; }
 .topbar__nav a:hover { background: rgb(58 36 24 / 0.08); color: var(--on-ox); }
+/* tablets in portrait: every page on one row, none alone on a second */
+@media (max-width: 960px) {
+  .topbar__nav a { padding-inline: 9px; font-size: 14px; }
+}
 .topbar__nav a.active, .topbar__nav a.active:hover { background: #1a120e; color: var(--bq-snow); }
 :root[data-theme="dark"] .topbar__nav a.active, :root[data-theme="dark"] .topbar__nav a.active:hover { background: #f6f1ea; color: #1a120e; }
 :root[data-theme="dark"] .topbar__nav a:hover { background: rgb(213 196 174 / 0.12); }
@@ -1317,7 +1327,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   --lacquer: linear-gradient(180deg, #4a3226 0%, #241812 48%, #120c09 100%);
   --lacquer-hi: linear-gradient(180deg, #5c3f30 0%, #2e1f17 48%, #1a120e 100%);
   --lacquer-rim: inset 0 1px 0 transparent;
-  --pearl: linear-gradient(180deg, rgb(var(--bq-snow-rgb) / 0.96), rgb(var(--bq-snow-rgb) / 0.66));
+  --pearl: linear-gradient(180deg, rgb(58 36 24 / 0.05), rgb(58 36 24 / 0.09));
   --pearl-rim: inset 0 1px 0 transparent, inset 0 0 0 1px transparent;
 }
 :root[data-theme="dark"] {
@@ -1390,7 +1400,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   background: var(--glass-fill); color: var(--print-2); border-color: var(--paper-line); box-shadow: none;
 }
 
-/* the other buttons and chips: pearl, a glossy off-white pill */
+/* the other buttons and chips: pearl, a soft pill that shows on the off-white cards */
 .btn:not(.btn--primary):not(.btn--ghost):not(.btn--danger), .chip:not(.chip--on), .setting-toggle:not([aria-pressed="true"]) {
   background: var(--pearl); border-color: transparent; box-shadow: var(--pearl-rim);
 }
@@ -1661,7 +1671,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   height: 22px;
   border-radius: 50%;
   background: var(--bq-snow);
-  box-shadow: inset 0 0 0 1px transparent;
+  box-shadow: 0 1px 4px rgb(26 18 14 / 0.35), inset 0 0 0 1px transparent;
 }
 
 .sound-volume input[type="range"]::-moz-range-thumb {
@@ -1670,7 +1680,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   border: 0;
   border-radius: 50%;
   background: var(--bq-snow);
-  box-shadow: inset 0 0 0 1px transparent;
+  box-shadow: 0 1px 4px rgb(26 18 14 / 0.35), inset 0 0 0 1px transparent;
 }
 
 .sound-volume input[type="range"]:focus-visible {

@@ -118,7 +118,7 @@
   .ws-layer[data-closing] .ws-scrim { animation: none; opacity: 0; transition: opacity 180ms var(--ease-in); }
   .ws-sheet__head { padding: 4px 0 6px; text-align: center; touch-action: none; }
   .ws-sheet__grip { display: block; width: 40px; height: 5px; margin: 4px auto 10px; border-radius: 3px; background: var(--print-2, currentColor); opacity: 0.35; }
-  .ws-sheet__title { margin: 0; font: 400 20px/1.2 var(--serif); }
+  .ws-sheet__title { margin: 0; font: 800 20px/1.2 var(--display); letter-spacing: -0.02em; }
 
   .ws-group { margin-top: 8px; padding: 4px; border-radius: 20px; background: rgb(var(--bq-snow-rgb) / 0.42); box-shadow: inset 0 0 0 1px transparent; }
   :root[data-theme="dark"] .ws-group { background: rgb(213 196 174 / 0.06); box-shadow: inset 0 0 0 1px transparent; }

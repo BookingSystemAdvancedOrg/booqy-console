@@ -75,7 +75,8 @@
   --glass-text-bg: rgb(var(--bq-snow-rgb) / 0.5);
   /* Everything that sits on a panel: cards, tables, fields, wells. */
   --glass-surface: rgb(var(--bq-snow-rgb) / 0.48);
-  --glass-fill: rgb(var(--bq-snow-rgb) / 0.32);
+  /* a faint tone of the ink: a lighter off-white vanished on the off-white cards */
+  --glass-fill: rgb(58 36 24 / 0.07);
   /* Liquid glass: a lit top edge, a soft inner glow, a sheen that fades down
      and depth below. Same values in admin, customer site and booqy.se. */
   --liquid-edge: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, inset 0 -1px 0 transparent, inset 0 12px 28px -18px rgb(var(--bq-snow-rgb) / 0.7);
@@ -763,18 +764,14 @@ input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], 
 
 /* Background: Colour (glassBackdrop.ts). A field in the chosen colour, mixed
    towards the theme (light: paper, dark: espresso) so text on the glass stays
-   AA whatever colour is picked. It sets --wallpaper (styles.css), the one
+   AA whatever colour is picked, as the same faint diagonal as Booqy's own
+   background. It sets --wallpaper (styles.css), the one
    source for the page behind the glass and the lens's own copy of it. */
 html[data-glass-backdrop="colour"] {
   --uc-base: color-mix(in srgb, var(--user-colour) 55%, #f6f1ea);
   --uc-hi: color-mix(in srgb, var(--uc-base) 65%, #fbfaf6);
-  --uc-lo: color-mix(in srgb, var(--uc-base) 78%, #1a120e);
-  --wallpaper:
-    radial-gradient(42% 50% at 8% 12%, var(--uc-hi), transparent 72%),
-    radial-gradient(38% 46% at 92% 88%, var(--uc-lo), transparent 72%),
-    radial-gradient(30% 36% at 82% 8%, color-mix(in srgb, var(--user-colour) 55%, transparent), transparent 70%),
-    radial-gradient(34% 40% at 30% 92%, color-mix(in srgb, var(--uc-base) 55%, var(--user-colour)), transparent 70%),
-    linear-gradient(155deg, var(--uc-hi), var(--uc-base) 50%, var(--uc-lo));
+  --uc-lo: color-mix(in srgb, var(--uc-base) 90%, #1a120e);
+  --wallpaper: linear-gradient(135deg, var(--uc-hi), var(--uc-base) 55%, var(--uc-lo));
 }
 html[data-glass-backdrop="colour"][data-theme="dark"] {
   --uc-base: color-mix(in srgb, var(--user-colour) 50%, #1a120e);
@@ -794,7 +791,8 @@ html[data-glass-backdrop="colour"][data-theme="dark"] {
 .backdrop-swatch[aria-pressed="true"], .backdrop-swatch[data-selected="true"] { scale: 1.18; box-shadow: none; }
 .backdrop-swatch:focus-visible, .backdrop-swatch--custom:has(input:focus-visible) { outline: none; box-shadow: 0 0 0 3px var(--field-ring); }
 /* Booqy's wallpaper in small: the off-white diagonal */
-.backdrop-swatch--brand { background: linear-gradient(135deg, #fbf8f2, #ece4d8); }
+/* off-white on off-white: a soft shade lifts it off the page, chosen or not */
+.backdrop-swatch--brand, .backdrop-swatch--brand[aria-pressed="true"] { background: linear-gradient(135deg, #fbf8f2, #ece4d8); box-shadow: inset -3px -4px 8px -2px rgb(59 36 24 / 0.34), inset 0 0 3px 0 rgb(59 36 24 / 0.24); }
 :root[data-theme="dark"] .backdrop-swatch--brand { background: linear-gradient(135deg, #241a14, #16100c); }
 .backdrop-swatch--custom { background: var(--glass-fill); font: 600 18px/1 var(--sans); }
 .backdrop-swatch--custom input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; opacity: 0; cursor: default; }

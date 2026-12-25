@@ -110,7 +110,7 @@ export function UsersTab({ tenant, locations, refreshed = 0 }: { tenant: Tenant;
         <ErrorNotice error={row.error} />
         {done && <Notice kind="ok">{done}</Notice>}
         {(list.loading || retrying) && !list.data ? <SkelPage label="Loading users"><SkelRows n={3} cols={5} /></SkelPage> : users && (
-        <div className="table-wrap">
+        <div className="table-fold">
         <table className="table table--fold users-table">
           <thead><tr><th>User</th><th>Phone</th><th>Role</th><th>Status</th><th>Since</th><th className="right"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>

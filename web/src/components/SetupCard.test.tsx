@@ -10,7 +10,7 @@ const base = { tenantId: "t1", name: "Bistro", slug: "bistro", status: "active",
 describe("SetupCell", () => {
   it("shows progress, Finished, or a dash before the first check", () => {
     const { rerender } = render(<MemoryRouter><SetupCell tenantId="t1" setup={{ finished: 7, total: 9, complete: false }} /></MemoryRouter>);
-    expect(screen.getByRole("link", { name: "7 of 9 Kom igång steps done or skipped" })).toHaveTextContent("7/9");
+    expect(screen.getByRole("link", { name: "7/9: 7 of 9 Kom igång steps done or skipped" })).toHaveTextContent("7/9");
     rerender(<MemoryRouter><SetupCell tenantId="t1" setup={{ finished: 9, total: 9, complete: true, completedAt: "2026-11-18T10:00:00Z" }} /></MemoryRouter>);
     expect(screen.getByRole("link")).toHaveTextContent("Finished");
     rerender(<MemoryRouter><SetupCell tenantId="t1" setup={null} /></MemoryRouter>);
