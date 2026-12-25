@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { busyEnd, busyStart, resetBusyForTests, withBusy } from "../busy";
@@ -41,5 +42,20 @@ describe("BusyBar", () => {
     expect(bar(container)).toHaveClass("busy-bar--busy");     // one piece still running
     act(() => busyEnd());
     expect(bar(container)).toHaveClass("busy-bar--done");
+  });
+
+  it("runs no animation while it is hidden", () => {
+    const css = readFileSync("src/styles.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const style = document.createElement("style");
+    // the package's own rule, then ours
+    style.textContent = `.bq-bar__wave { animation: 1.1s linear infinite bq-busy-wave }\n${/[^{}]*\.bq-bar__wave[^{}]*\{[^}]*\}/.exec(css)?.[0] ?? ""}`;
+    document.head.append(style);
+    const { container } = render(<BusyBar />);
+    const wave = () => getComputedStyle(container.querySelector(".bq-bar__wave")!).animation;
+    expect(wave()).toBe("none");
+    act(() => busyStart());
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(wave()).toContain("bq-busy-wave");
+    style.remove();
   });
 });
