@@ -723,6 +723,10 @@ def free_fields(free: dict | None, since: str | None = None, overrides: dict | N
 
 
 def set_plan(req) -> tuple[int, dict]:
+    """The plan, its overrides, the own price and Free's period. On the plan
+    the customer already has, a priceSek or free that is not in the body
+    leaves the saved one as it is (raising the location limit is not a new
+    price); priceSek null goes back to the plan's price."""
     tenant_id = req.path["tenantId"]
     f = v.Fields(req.body)
     plan_id = f.text("planId", required=True, max_len=40)
@@ -731,11 +735,19 @@ def set_plan(req) -> tuple[int, dict]:
     price_sek = price_field(f)
     profile = get_profile(tenant_id)
     _not_purged(profile)
-    old = (profile.get("billing") or {}) if profile.get("planId") == FREE_PLAN_ID else {}
-    since = _day(old.get("freeSince"))
-    free = free_input(f, plan_id, current_until=old.get("freeUntil"), start=since,
-                      current_preset=old.get("freePreset"))
-    price_problem = free_price_problem(free, price_sek)
+    billing = profile.get("billing") or {}
+    old = billing if profile.get("planId") == FREE_PLAN_ID else {}
+    same_plan = plan_id is not None and plan_id == profile.get("planId")
+    if same_plan and "priceSek" not in req.body and plan_id != FREE_PLAN_ID and billing.get("priceSek") is not None:
+        price_sek = int(billing["priceSek"])         # on Free, apply_plan keeps it
+    saved_free = same_plan and plan_id == FREE_PLAN_ID and "free" not in req.body
+    if saved_free:
+        free = {"until": old.get("freeUntil"), "thenPlanId": old.get("freeThenPlanId") or "starter",
+                **({"preset": old["freePreset"]} if old.get("freePreset") else {})}
+    else:
+        free = free_input(f, plan_id, current_until=old.get("freeUntil"), start=_day(old.get("freeSince")),
+                          current_preset=old.get("freePreset"))
+    price_problem = None if saved_free and price_sek is None else free_price_problem(free, price_sek)
     if price_problem:
         f.fail("priceSek", price_problem)
     f.done()
@@ -1077,7 +1089,10 @@ def restore_tenant(tenant_id: str, actor: str) -> dict:
     profile = get_profile(tenant_id)
     now = now_iso()
     # A leftover offboardAtEnd (the daily task has not cleared it yet) would offboard the customer again.
-    stale = ", billing.offboardAtEnd" if isinstance(profile.get("billing"), dict) else ""
+    # What was announced or pending about the end of Free before the customer closed: the months it was
+    # closed are never charged, so the owner is told again (billing.free_step then moves the last free day).
+    stale = (", billing.offboardAtEnd, billing.freeNoticeFor, billing.freeNoticeAt, billing.freeSwitchAgreementPending"
+             if isinstance(profile.get("billing"), dict) else "")
     try:
         client("dynamodb").update_item(
             TableName=tenant_table(), Key=tkey(tenant_id),

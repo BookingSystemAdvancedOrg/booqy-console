@@ -499,6 +499,7 @@ def list_invoices(tenant_id: str, limit: int = 60) -> list[dict]:
             "paidOutOfBand": r.get("paidOutOfBand", False),
             # credit notes on it, incl VAT: back to the card, and the rest
             "refundedSek": cn.get("refundedSek", Decimal("0.00")), "creditedSek": cn.get("creditedSek", Decimal("0.00")),
+            "postPaymentSek": cn.get("postPaymentSek", Decimal("0.00")),
             "creditableSek": creditable_sek(r, cn),
             "refundable": r.get("status") == "paid" and not r.get("paidOutOfBand")
             and Decimal(r.get("amountPaidSek") or 0) > 0,
@@ -925,6 +926,55 @@ def paid_through(billing: dict) -> date | None:
     return _date(billing.get("lastInvoicedPeriodEnd"))
 
 
+NOT_SET_UP = ("provisioning", "provisioning_failed")
+
+
+def _set_up_day(profile: dict) -> date | None:
+    """The day (Stockholm) the restaurant could first use Booqy: when setup
+    succeeded (activatedAt, the onboarding workflow), or its restore."""
+    when = _parse(profile.get("activatedAt") or profile.get("restoredAt"))
+    return when.astimezone(STOCKHOLM).date() if when else None
+
+
+def _never_set_up(profile: dict) -> bool:
+    """Setup has not succeeded once: still running or failed, or it was
+    offboarded that way (lastError is the failed setup's, removed when one
+    succeeds)."""
+    status = profile.get("status")
+    return status in NOT_SET_UP or (status in LOCKED_STATUSES and _set_up_day(profile) is None and bool(profile.get("lastError")))
+
+
+def setup_gap_fields(profile: dict, *, closing: bool = False) -> dict:
+    """The billing fields that leave out the days the restaurant was charged
+    for but could not use Booqy, because its setup had failed: from the day
+    the agreement was made (or starts, if later) to the day setup succeeded.
+    {} when there is nothing to change. A start date set earlier than the
+    day the agreement was made is the operator's choice, and those days
+    stay. Never set up and gone (or `closing`): nothing is invoiced."""
+    billing = _billing(profile)
+    starts, ends = _date(billing.get("startsAt")), _date(billing.get("endsAt"))
+    if not starts or billing.get("status") not in ("active", "ended"):
+        return {}
+    ended = {"status": "ended", "endedAt": billing.get("endedAt") or now_iso(), "startsAt": None, "previous": None}
+    if _never_set_up(profile):
+        return ended if closing or profile["status"] not in NOT_SET_UP else {}
+    opened, made_at = _set_up_day(profile), _parse(billing.get("startedAt"))
+    made = made_at.astimezone(STOCKHOLM).date() if made_at else starts
+    gap = max(starts, made)
+    done = paid_through(billing)
+    if opened is None or opened <= gap or (ends and ends < gap) or (done and done >= opened):
+        return {}
+    before = made - timedelta(days=1) if starts < made else None
+    if ends and ends < opened:                      # over before setup succeeded
+        return {"endsAt": before.isoformat()} if before else ended
+    fields: dict = {"startsAt": opened.isoformat()}
+    if before:
+        fields["previous"] = [*(billing.get("previous") or []), {"startsAt": billing["startsAt"], "endsAt": before.isoformat()}]
+    if (billing.get("termsSince") or "")[:10] == starts.isoformat():
+        fields["termsSince"] = f"{opened.isoformat()}T00:00:00Z"
+    return fields
+
+
 def _next_active_day(billing: dict, day: date) -> date | None:
     """The first day on or after `day` that an agreement covers."""
     best = None
@@ -998,9 +1048,10 @@ def month_segments(start: date, end: date) -> list[tuple[date, date]]:
 # ------------------------------------------------------------- the Billing tab
 def _view(profile: dict, today: date | None = None) -> dict:
     today = today or _today()
-    billing = _billing(profile)
+    billing = {**_billing(profile), **setup_gap_fields(profile)}
     plan = plan_of(profile)
     ph = phase(billing, today)
+    waits = profile.get("status") == "provisioning_failed"      # nothing is invoiced until setup succeeds
     since = _parse(billing.get("termsSince"))
     trial_months = int(_env_num("BILLING_TRIAL_MONTHS", "6"))
     view = {
@@ -1031,11 +1082,11 @@ def _view(profile: dict, today: date | None = None) -> dict:
         "plan": {"planId": plan.get("planId"), "name": plan.get("name"), "priceSek": plan.get("priceSek"),
                  "free": bool(plan.get("free"))},
         "legacySubscriptionId": billing.get("legacySubscriptionId"), "pendingSubscriptionId": billing.get("subscriptionId"),
-        "nextInvoice": None, "pendingPeriods": len(pending_periods(billing, today)),
+        "nextInvoice": None, "pendingPeriods": 0 if waits else len(pending_periods(billing, today)),
         "previous": [{"startsAt": s.get("startsAt"), "endsAt": s.get("endsAt")} for s in billing.get("previous") or []],
     }
     upcoming = next_invoice_range(billing, today)
-    if upcoming and ph in ("scheduled", "active", "ending"):
+    if upcoming and not waits and ph in ("scheduled", "active", "ending"):
         start, end, on = upcoming
         if billing.get("cycle") != "advance" and closing_range(billing, today):
             parts = [invoice_plan(profile, a, b, plan) for a, b in month_segments(start, end)]
@@ -1044,7 +1095,7 @@ def _view(profile: dict, today: date | None = None) -> dict:
                        "feeSek": sum((p["feeSek"] for p in parts), Decimal("0.00")),
                        "totalSek": sum((p["totalSek"] for p in parts), Decimal("0.00"))}
         else:
-            current = {**invoice_plan(profile, start, end, plan), "kind": "advance"}
+            current = {**invoice_plan({**profile, "billing": billing}, start, end, plan), "kind": "advance"}
         view["nextInvoice"] = {**current, "date": on.isoformat(),
                                "dueDate": (on + timedelta(days=view["daysUntilDue"])).isoformat()
                                if view["collectionMethod"] == "send_invoice" else on.isoformat()}
@@ -1169,7 +1220,7 @@ def start_for(tenant_id: str, profile: dict, *, actor: str, method: str | None =
     if profile.get("status") not in ("provisioning", "active"):
         raise ApiError(409, "invalid_status", not_while(profile.get('status')),
                        currentStatus=profile.get("status"))
-    billing = _billing(profile)
+    billing = {**_billing(profile), **setup_gap_fields(profile)}
     today = _today()
     first_day = date.fromisoformat(start_day) if start_day else today
     advance = billing.get("cycle") == "advance" or not billing.get("lastInvoicedPeriodEnd")
@@ -1666,7 +1717,8 @@ def _shrink_pending_credit(tenant_id: str, billing: dict, today: date, actor: st
 
 def cancel_for_offboarding(tenant_id: str, profile: dict, actor: str) -> dict | None:
     """Offboarded today: the agreement ends today (the month is already
-    invoiced in advance). A legacy Stripe subscription is cancelled."""
+    invoiced in advance). One whose setup never succeeded owes nothing. A
+    legacy Stripe subscription is cancelled."""
     billing = _billing(profile)
     legacy = None
     if billing.get("subscriptionId"):
@@ -1679,7 +1731,8 @@ def cancel_for_offboarding(tenant_id: str, profile: dict, actor: str) -> dict | 
     if not agreement_running(billing):
         return legacy
     today = _today().isoformat()
-    _write_billing(tenant_id, {"endsAt": today if not billing.get("endsAt") or billing["endsAt"] > today else billing["endsAt"],
+    never = setup_gap_fields(profile, closing=True) if _never_set_up(profile) else {}
+    _write_billing(tenant_id, {**never, "endsAt": today if not billing.get("endsAt") or billing["endsAt"] > today else billing["endsAt"],
                                "offboardAtEnd": None, "cancelRequestedAt": now_iso(), "cancelRequestedBy": actor})
     write_audit(tenant_id, "subscription_cancelled", actor, {"endsAt": today, "reason": "offboarding"})
     return {"endsAt": today, "legacy": legacy}
@@ -1888,15 +1941,30 @@ def run_invoicing(actor: str, *, dry_run: bool = False, only: str | None = None,
     closing_only: the one-shot switch (financeTask migrate_to_advance).
     The operators are emailed only when an invoice failed, was not sent or
     was not reached; by_operator: a run from the console, which shows the
-    errors itself, so only an invoice that was not sent is emailed."""
+    errors itself, so only an invoice that was not sent is emailed.
+    A customer that is not set up yet waits (notSetUp): the agreement then
+    runs from the day setup succeeded (setup_gap_fields)."""
     today = today or _today()
     summary = {"dryRun": dry_run, "today": today.isoformat(), "invoices": [], "skipped": [], "errors": [], "migrated": [],
-               "unfinished": [], "switched": []}
+               "unfinished": [], "switched": [], "notSetUp": []}
     for profile in _all_profiles():
         tenant_id = profile["tenantId"]
         if only and tenant_id != only:
             continue
+        if profile.get("status") in NOT_SET_UP:
+            if pending_periods(_billing(profile), today):
+                summary["notSetUp"].append({"tenantId": tenant_id, "name": profile.get("name")})
+            continue
         try:
+            gap = setup_gap_fields(profile)
+            if gap:
+                if dry_run:
+                    profile = {**profile, "billing": {**_billing(profile), **gap}}
+                else:
+                    _write_billing(tenant_id, gap)
+                    write_audit(tenant_id, "billing_start_moved", actor, {
+                        "from": _billing(profile).get("startsAt"), "to": gap.get("startsAt"), "endsAt": gap.get("endsAt")})
+                    profile = get_profile(tenant_id)
             if _billing(profile).get("subscriptionId") and not dry_run:
                 migrated = migrate_legacy(tenant_id, profile, actor)
                 if migrated:
@@ -1980,7 +2048,9 @@ def invoicing(req) -> tuple[int, dict]:
 def invoice_now(req) -> tuple[int, dict]:
     """POST .../billing/invoice: every pending period of one customer."""
     tenant_id = req.path["tenantId"]
-    get_profile(tenant_id)
+    status = get_profile(tenant_id).get("status")
+    if status in NOT_SET_UP:
+        raise ApiError(409, "invalid_status", not_while(status), currentStatus=status)
     return 200, run_invoicing(req.actor, dry_run=False, only=tenant_id, by_operator=True)
 
 
@@ -2119,6 +2189,9 @@ def free_step(profile: dict, today: date, actor: str) -> dict:
     out = {"notice": None, "switched": None, "failed": None, "attention": []}
     billing = _billing(profile)
     tenant_id, name = profile["tenantId"], profile.get("name") or profile["tenantId"]
+    # Not set up yet: nobody is told or charged before the restaurant can use Booqy. Offboarded: nothing starts.
+    if profile.get("status") not in ("active", "suspended"):
+        return out
     pending = billing.get("freeSwitchAgreementPending")
     if pending and profile.get("planId") != FREE_PLAN_ID:
         why = _start_after_free(tenant_id, profile, actor, pending)
@@ -2129,8 +2202,6 @@ def free_step(profile: dict, today: date, actor: str) -> dict:
         return out
     until = _date(billing.get("freeUntil"))
     if profile.get("planId") != FREE_PLAN_ID or until is None:
-        return out
-    if profile.get("status") not in ("provisioning", "active", "suspended"):
         return out
     switch_on = until + timedelta(days=1)
     then_id = billing.get("freeThenPlanId") or "starter"

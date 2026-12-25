@@ -104,6 +104,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
             {!ended && !locked && <button className="link" disabled={act.busy} onClick={() => doAction("keep")}>Keep the agreement</button>}
           </Notice>
         )}
+        {running && tenant.status === "provisioning_failed" && <Notice kind="info">Invoicing starts the day setup succeeds.</Notice>}
         {b.pendingPeriods > 0 && (
           <Notice kind="warn">
             {b.cycle === "arrears" ? "The switch to billing in advance is due: one closing invoice" : b.pendingPeriods === 1 ? "One month is" : `${b.pendingPeriods} months are`} not invoiced yet (the
