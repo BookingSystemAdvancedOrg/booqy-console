@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   plans: vi.fn(), createTenant: vi.fn(), tenant: vi.fn(), updateTenant: vi.fn(), retryOnboarding: vi.fn(),
-  operators: vi.fn(), booqyAccess: vi.fn(), grantBooqy: vi.fn(),
+  operators: vi.fn(), booqyAccess: vi.fn(), grantBooqy: vi.fn(), tenants: vi.fn(),
 }));
 vi.mock("../api", () => ({ api: mocks, ApiError: class extends Error {} }));
 
@@ -44,12 +44,10 @@ function company(owner = "taken@example.se") {
   done();
 }
 
-/** From step 3 on: contact, a plan, locations, notes. */
+/** From step 3 on: a plan, then locations. */
 async function restAndCreate(pickPlan = true) {
-  done();
   await screen.findByText("Starter");
   if (pickPlan) fireEvent.click(document.getElementById("f-planId")!);
-  done();
   done();
   done();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
@@ -65,6 +63,7 @@ beforeEach(() => {
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.plans.mockResolvedValue([{ planId: "starter", name: "Starter", maxLocations: 1, features: {}, priceSek: 499 }]);
   mocks.createTenant.mockResolvedValue({ tenantId: "t1", status: "provisioning" });
+  mocks.tenants.mockResolvedValue([]);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -119,10 +118,9 @@ describe("NewTenantPage Booqy super user", () => {
   async function toCreate(tick: boolean) {
     renderPage();
     company();
-    done();
     await screen.findByText("Starter");
     fireEvent.click(document.getElementById("f-planId")!);
-    done(); done(); done();
+    done(); done();
     const box = await screen.findByRole("checkbox", { name: "Add me as Booqy super user" });
     expect(box).not.toBeChecked();
     if (tick) fireEvent.click(box);
@@ -156,10 +154,9 @@ describe("NewTenantPage Booqy super user", () => {
     mocks.operators.mockResolvedValue({ operators: [], canChangeEmail: false });
     renderPage();
     company();
-    done();
     await screen.findByText("Starter");
     fireEvent.click(document.getElementById("f-planId")!);
-    done(); done(); done();
+    done(); done();
     await screen.findByRole("button", { name: "Create customer" });
     expect(screen.queryByRole("checkbox", { name: "Add me as Booqy super user" })).toBeNull();
   });
@@ -177,7 +174,6 @@ describe("NewTenantPage Free plan", () => {
     mocks.tenant.mockResolvedValue({ tenant: { status: "active" } });
     renderPage();
     company("lamo@example.se");
-    done();
     await screen.findByText("Free");
     fireEvent.click(screen.getAllByRole("radio", { name: /Free/ })[0]);
   }
@@ -185,8 +181,9 @@ describe("NewTenantPage Free plan", () => {
   it("Free for 3 months by default; Done waits for the plan and price after it, then sends the preset", async () => {
     await pickFree();
     expect(screen.getByText("No charge")).toBeInTheDocument();
-    expect(screen.getByText("Multiple locations")).toBeInTheDocument();
+    expect(screen.getByText(/^4\s995 kr\/month$/)).toBeInTheDocument();
     expect(screen.getByText("1 location")).toBeInTheDocument();
+    expect(screen.getAllByText("3 locations")).toHaveLength(2);
     expect(screen.getByRole("radio", { name: /Free for 3 months/ })).toBeChecked();
     expect(screen.getByTestId("free-until")).toHaveTextContent(/^Free until \d{1,2} \w{3} \d{4}$/);
     // Pro is pre-selected as the plan after Free, with its price.
@@ -197,7 +194,7 @@ describe("NewTenantPage Free plan", () => {
     expect(screen.getByLabelText(/^Monthly price after Free/)).toHaveValue(1995);
     expect(screen.queryByText("Pick the plan after Free")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More locations" }));
-    done(); done(); done();
+    done(); done();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
     const body = mocks.createTenant.mock.calls[0][0];
     expect(body).toMatchObject({ planId: "free", free: { preset: "3m", thenPlanId: "starter" }, overrides: { maxLocations: 2 } });
@@ -234,7 +231,7 @@ describe("NewTenantPage Free plan", () => {
     expect(screen.getByText("Set the monthly price after Free")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/^Monthly price after Free/), { target: { value: "350" } });
     fireEvent.click(screen.getByRole("radio", { name: /Invoice \(pay within 30 days\)/ }));
-    done(); done(); done();
+    done(); done();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
     const body = mocks.createTenant.mock.calls[0][0];
     expect(body.free).toEqual({ preset: "6m", thenPlanId: "growth" });
@@ -254,7 +251,7 @@ describe("NewTenantPage Free plan", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Free until changed/ }));
     expect(screen.queryByLabelText(/^Then switch to/)).toBeNull();
     expect(screen.queryByTestId("free-until")).toBeNull();
-    done(); done(); done();
+    done(); done();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
     expect(mocks.createTenant.mock.calls[0][0]).toMatchObject({ planId: "free", free: { preset: "until_changed" } });
   });
@@ -264,7 +261,6 @@ describe("NewTenantPage plan features", () => {
   it("labels every feature and sends a limit override", async () => {
     renderPage();
     company("lamo@example.se");
-    done();
     await screen.findByText("Starter");
     fireEvent.click(document.getElementById("f-planId")!);
     expect(screen.getByLabelText("Meta ads")).not.toBeChecked();
@@ -272,7 +268,7 @@ describe("NewTenantPage plan features", () => {
     expect(screen.queryByLabelText(/AI site edits per month/)).toBeNull();
     fireEvent.change(screen.getByLabelText(/Phone agent minutes per month/), { target: { value: "10" } });
     fireEvent.click(screen.getByLabelText("Gift cards"));
-    done(); done(); done();
+    done(); done();
     mocks.tenant.mockResolvedValue({ tenant: { status: "active" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
     expect(mocks.createTenant).toHaveBeenCalledWith(expect.objectContaining({
@@ -283,14 +279,13 @@ describe("NewTenantPage plan features", () => {
   it("labels the addendum features and sends a phone minutes override only when typed", async () => {
     renderPage();
     company("lamo@example.se");
-    done();
     await screen.findByText("Starter");
     fireEvent.click(document.getElementById("f-planId")!);
     expect(screen.getByLabelText("Events and tickets")).not.toBeChecked();
     expect(screen.getByLabelText("Phone agent")).not.toBeChecked();
     fireEvent.change(screen.getByLabelText(/Phone agent minutes per month/), { target: { value: "300" } });
     fireEvent.click(screen.getByLabelText("Phone agent"));
-    done(); done(); done();
+    done(); done();
     mocks.tenant.mockResolvedValue({ tenant: { status: "active" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
     expect(mocks.createTenant).toHaveBeenCalledWith(expect.objectContaining({
@@ -308,7 +303,6 @@ describe("NewTenantPage plan features", () => {
     mocks.tenant.mockResolvedValue({ tenant: { status: "active" } });
     renderPage();
     company("lamo@example.se");
-    done();
     await screen.findByText("Starter");
     fireEvent.click(document.getElementById("f-planId")!);
     fireEvent.click(screen.getByRole("button", { name: "Select all" }));
@@ -316,7 +310,7 @@ describe("NewTenantPage plan features", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
     expect(screen.getByLabelText("Gift cards")).not.toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Select all" }));
-    done(); done(); done();
+    done(); done();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
     const features = mocks.createTenant.mock.calls[0][0].overrides.features;
     expect(Object.values(features).every(Boolean)).toBe(true);
@@ -329,11 +323,10 @@ describe("NewTenantPage plan features", () => {
     mocks.tenant.mockResolvedValue({ tenant: { status: "active" } });
     renderPage();
     company("lamo@example.se");
-    done();
     fireEvent.click(await screen.findByText("Growth"));
     expect(screen.getByLabelText(/^Locations/)).toHaveValue(3);
     fireEvent.click(screen.getByRole("button", { name: "Fewer locations" }));
-    done(); done(); done();
+    done(); done();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
     expect(mocks.createTenant.mock.calls[0][0]).toMatchObject({ planId: "growth", overrides: { maxLocations: 2 },
                                                                 billing: { priceSek: 899 } });
@@ -362,25 +355,22 @@ describe("NewTenantPage steps", () => {
     expect(document.activeElement).toBe(document.getElementById("f-ownerName"));
   });
 
-  it("fills the bar 50, 75, 88, 94, 97, 100 and shows Create only after the last step", async () => {
+  it("fills the bar 50, 75, 88, 100 and shows Create after four presses of Done with the required fields only", async () => {
     renderPage();
     company("lamo@example.se");
     expect(progress()).toHaveAttribute("aria-valuenow", "75");
-    done();
-    expect(progress()).toHaveAttribute("aria-valuenow", "88");
     await screen.findByText("Starter");
     done();
     expect(screen.getByText("Pick a plan.")).toBeInTheDocument();
-    expect(progress()).toHaveAttribute("aria-valuenow", "88"); // no plan picked: still step 4
+    expect(progress()).toHaveAttribute("aria-valuenow", "75"); // no plan picked: still step 3
     fireEvent.click(document.getElementById("f-planId")!);
     done();
-    expect(progress()).toHaveAttribute("aria-valuenow", "94");
-    done();
-    expect(progress()).toHaveAttribute("aria-valuenow", "97");
+    expect(progress()).toHaveAttribute("aria-valuenow", "88");
     expect(screen.queryByRole("button", { name: "Create customer" })).toBeNull();
     done();
     expect(progress()).toHaveAttribute("aria-valuenow", "100");
     expect(screen.getByRole("button", { name: "Create customer" })).toBeEnabled();
+    expect(document.querySelector("details.new-more")).not.toHaveAttribute("open");
   });
 
   it("Edit reopens a done step with its values, and Done folds it again", async () => {
@@ -408,19 +398,18 @@ describe("NewTenantPage steps", () => {
     fireEvent.change(document.getElementById("f-ownerName")!, { target: { value: "Lamo" } });
     fireEvent.change(document.getElementById("f-ownerEmail")!, { target: { value: "lamo@example.se" } });
     done();
-    fireEvent.change(document.getElementById("f-senderName")!, { target: { value: "Roma" } });
-    done();
     await screen.findByText("Starter");
     fireEvent.click(document.getElementById("f-planId")!);
     done();
     fireEvent.change(document.getElementById("f-locations.0.name")!, { target: { value: "Roma City" } });
     done();
+    fireEvent.change(document.getElementById("f-senderName")!, { target: { value: "Roma" } });
     fireEvent.change(document.getElementById("f-notes")!, { target: { value: "VIP" } });
-    done();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
     expect(mocks.createTenant).toHaveBeenCalledWith({
       name: "Test Pizza", slug: "test-pizza", planId: "starter", ownerName: "Lamo", ownerEmail: "lamo@example.se",
       orgNumber: "556677-8899", vatNumber: expect.stringMatching(/^SE5566778899/), senderName: "Roma", notes: "VIP",
+      contactEmail: "lamo@example.se", billingEmail: "lamo@example.se",
       address: { street: "", postalCode: "", city: "Malmö" },
       locations: [{ name: "Roma City" }],
       overrides: { maxLocations: 1 },
@@ -475,5 +464,52 @@ describe("NewTenantPage steps", () => {
     } finally {
       window.matchMedia = mm;
     }
+  });
+});
+
+describe("NewTenantPage fewer steps", () => {
+  const field = (id: string) => document.getElementById(id) as HTMLInputElement;
+
+  it("says a taken slug on blur with a free one, and Done waits", async () => {
+    mocks.tenants.mockResolvedValue([{ tenantId: "t9", slug: "roma", status: "active" }]);
+    renderPage();
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.change(field("f-name"), { target: { value: "Roma" } });
+    fireEvent.change(field("f-address.city"), { target: { value: "Södermalm" } });
+    expect(screen.queryByText(/^Taken/)).toBeNull();
+    fireEvent.blur(field("f-slug"));
+    expect(screen.getByText("Taken. Try roma-sodermalm.")).toBeInTheDocument();
+    done();
+    expect(document.getElementById("f-ownerName")).toBeNull();
+  });
+
+  it("prefills the emails from the owner and location 1 from the company, until typed over", async () => {
+    mocks.tenant.mockResolvedValue({ tenant: { status: "active" } });
+    renderPage();
+    fireEvent.change(field("f-name"), { target: { value: "Roma" } });
+    fireEvent.change(field("f-address.street"), { target: { value: "Götgatan 10" } });
+    fireEvent.change(field("f-address.postalCode"), { target: { value: "11846" } });
+    fireEvent.change(field("f-address.city"), { target: { value: "Stockholm" } });
+    done();
+    fireEvent.change(field("f-ownerName"), { target: { value: "Lamo" } });
+    fireEvent.change(field("f-ownerEmail"), { target: { value: "lamo@example.se" } });
+    done();
+    await screen.findByText("Starter");
+    fireEvent.click(field("f-planId"));
+    done();
+    expect(field("f-locations.0.name")).toHaveValue("Roma");
+    expect(field("f-locations.0.address")).toHaveValue("Götgatan 10, 118 46 Stockholm");
+    expect(field("f-contactEmail")).toHaveValue("lamo@example.se");
+    expect(field("f-billingEmail")).toHaveValue("lamo@example.se");
+  });
+
+  it("a refused create takes the step's tick away and says how many fields to fix", async () => {
+    const { ApiError } = await import("../api");
+    mocks.createTenant.mockRejectedValue(Object.assign(new (ApiError as unknown as new () => Error)(), { status: 409, code: "slug_taken", fields: { slug: "Already used." } }));
+    renderPage();
+    await fillAndCreate();
+    expect(await screen.findByText("Fix 1 field")).toBeInTheDocument();
+    expect(document.getElementById("step-company")).not.toHaveClass("step--done");
+    expect(field("f-slug")).toBeVisible();
   });
 });
