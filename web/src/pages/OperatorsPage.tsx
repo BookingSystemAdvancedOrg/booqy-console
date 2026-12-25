@@ -5,13 +5,14 @@ import { AvatarLightbox } from "../components/AvatarLightbox";
 import { rowAction } from "../components/rowLink";
 import { RowButton } from "../components/RowButton";
 import { RowActions } from "../components/RowActions";
-import { FormEvent, useState, useSyncExternalStore } from "react";
+import { FormEvent, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
-import { ErrorNotice, Field, Modal, Notice, fmtDate, useAction, useLoad } from "../components/ui";
+import { Card, ErrorNotice, Field, Modal, ModalActions, Notice, fmtDate, useAction, useLoad, focusFirstError } from "../components/ui";
 import type { OperatorAccount } from "../types";
 import { RefreshButton, SaveBar, useDirty } from "../components/save";
 import { SkelPage, SkelTable } from "../components/Skeleton";
 import { InfoTip } from "../components/StepFlow";
+import { AuditTimeline } from "../components/AuditTimeline";
 import { EmailField } from "../components/EmailField";
 
 function state(o: OperatorAccount): { label: string; cls: string } {
@@ -33,6 +34,10 @@ export default function OperatorsPage({ me }: { me: string }) {
   const list = data?.operators;
   const canChangeEmail = data?.canChangeEmail === true;
   const rows = [...(list ?? [])].sort((a, b) => (a.username === me ? -1 : b.username === me ? 1 : a.email.localeCompare(b.email)));
+  const nameOf = (username: string) => {
+    const o = list?.find((x) => x.username === username);
+    return o ? o.name || o.email : username;
+  };
   const activeCount = (list ?? []).filter((o) => o.enabled).length;
   const avatarFor = (o: OperatorAccount) => (o.username === me ? (myAvatar.url ?? o.avatarUrl) : o.avatarUrl);
 
@@ -63,6 +68,7 @@ export default function OperatorsPage({ me }: { me: string }) {
 
       {/* A failed load is not an empty list: no "No operators" under the error. */}
       {loading && !data ? <SkelPage label="Loading operators"><SkelTable rows={4} cols={4} /></SkelPage> : data && (
+        <div className="stack">
         <div className="table-wrap">
           <table className="table table--fold operators-table">
             <thead>
@@ -74,7 +80,7 @@ export default function OperatorsPage({ me }: { me: string }) {
                 const s = state(o);
                 const self = o.username === me;
                 const lastActive = o.enabled && activeCount <= 1;
-                // Only an owner disables or deletes an owner (the API checks it too).
+                // Only an owner disables, enables or deletes an owner (the API checks it too).
                 const ownerOnly = o.role === "owner" && !canChangeEmail;
                 return (
                   // Every operator may edit every operator: the whole row opens Edit
@@ -118,7 +124,8 @@ export default function OperatorsPage({ me }: { me: string }) {
                             Disable
                           </button>
                         ) : (
-                          <button className="row-action" disabled={row.busy}
+                          <button className="row-action" disabled={row.busy || ownerOnly}
+                                  title={ownerOnly ? "Only an owner can enable an owner" : undefined}
                                   onClick={() => act(() => api.updateOperator(o.username, { enabled: true }),
                                                      `${o.email} can sign in again.`)}>
                             Enable
@@ -136,6 +143,8 @@ export default function OperatorsPage({ me }: { me: string }) {
               })}
             </tbody>
           </table>
+        </div>
+        <Card title="Activity"><AuditTimeline rows={data.audit} nameOf={nameOf} /></Card>
         </div>
       )}
 
@@ -163,14 +172,23 @@ function AddOperator({ onClose, onAdded }: { onClose: () => void; onAdded: (emai
   const [name, setName] = useState("");
   const a = useAction();
   const dirty = useDirty({ email, name }, { email: "", name: "" });
+  const [tried, setTried] = useState(false);
+  const missing = { name: name.trim() ? undefined : "Enter a name", email: email.trim() ? undefined : "Enter an email" };
+  const shown = tried ? missing : {} as Partial<typeof missing>;
+  const form = useRef<HTMLFormElement>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (missing.name || missing.email) {
+      setTried(true);
+      focusFirstError(form.current);
+      return;
+    }
     const r = await a.run(() => api.createOperator(email.trim(), name.trim()));
     if (r) onAdded(r.operator.email);
   };
   return (
     <Modal title="Add operator" onClose={onClose}>
-      <form onSubmit={submit} className="stack">
+      <form ref={form} noValidate onSubmit={submit} className="stack">
         <p className="muted small" style={{ margin: 0 }}>
           Invite by email.{" "}
           <InfoTip label="About the invite">
@@ -180,13 +198,13 @@ function AddOperator({ onClose, onAdded }: { onClose: () => void; onAdded: (emai
           </InfoTip>
         </p>
         <ErrorNotice error={a.error && !Object.keys(a.fields).length ? a.error : null} />
-        <Field label="Name" required error={a.fields.name}>
+        <Field label="Name" required error={shown.name ?? a.fields.name}>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={100} />
         </Field>
-        <Field label="Email" required error={a.fields.email}>
+        <Field label="Email" required error={shown.email ?? a.fields.email}>
           <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
-        <SaveBar label="Send invite" busy={a.busy} busyLabel="Sending invite…" dirty={dirty.dirty} failed={!!a.error}>
+        <SaveBar label="Send invite" busy={a.busy} busyLabel="Sending invite…" dirty={dirty.dirty} allowClean failed={!!a.error}>
           <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
         </SaveBar>
       </form>
@@ -242,12 +260,12 @@ function DeleteOperator({ op, onClose, onDeleted }: { op: OperatorAccount; onClo
         <Field label={`Type ${op.email} to confirm`}>
           <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoFocus />
         </Field>
-        <div className="row">
+        <ModalActions>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn--danger" disabled={a.busy || confirm.trim().toLowerCase() !== op.email}>
             {a.busy ? "Deleting…" : "Delete operator"}
           </button>
-          <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
-        </div>
+        </ModalActions>
       </form>
     </Modal>
   );

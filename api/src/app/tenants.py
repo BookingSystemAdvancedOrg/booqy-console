@@ -13,7 +13,7 @@ from botocore.exceptions import ClientError
 from . import validation as v
 from .core import not_while, status_words
 from .contracts import FEATURE_KEYS, LIMITS
-from .core import (ApiError, audit_put, cancellation_codes, client, env, from_ddb, location_table,
+from .core import (ApiError, audit_put, audit_rows, cancellation_codes, client, env, from_ddb, location_table,
                    new_id, not_found, now_iso, query_all, tenant_table, to_ddb, to_ddb_value,
                    user_table, write_audit)
 
@@ -23,7 +23,8 @@ EDITABLE = ("name", "legalName", "orgNumber", "vatNumber", "contactEmail", "cont
 # The owner is invited by onboarding, so these change only while setup has
 # failed (a wrong or taken address); afterwards the Users tab manages people.
 OWNER_EDITABLE = ("ownerName", "ownerEmail", "ownerPhone")
-HIDDEN = ("PK", "SK", "GSI1PK", "GSI1SK", "ownerPhoneSyncClaim", "ownerPhoneSyncTries", "booqyAccess")   # users._sync_owner_phone
+HIDDEN = ("PK", "SK", "GSI1PK", "GSI1SK", "ownerPhoneSyncClaim", "ownerPhoneSyncTries", "booqyAccess",
+          "revokedSubs")   # users._sync_owner_phone, booqy_access, users._revoke_tokens
 
 
 def tkey(tenant_id: str) -> dict:
@@ -596,15 +597,20 @@ def sms_usage(tenant_id: str, profile: dict) -> dict:
 
 
 def get_tenant(req) -> tuple[int, dict]:
+    """The customer page. `?auditBefore=<cursor>` gives only the next, older
+    part of the activity: {audit, auditNext}."""
     tenant_id = req.path["tenantId"]
+    before = req.query.get("auditBefore")
+    if before is not None and not (before.startswith("AUDIT#") and len(before) <= 100):
+        raise ApiError(400, "invalid_cursor", "Booqy couldn't load more of the activity. Reload the page.")
     profile = get_profile(tenant_id)
+    if before:
+        rows, older = audit_rows(tenant_id, 50, before)
+        return 200, {"audit": rows, "auditNext": older}
     ddb = client("dynamodb")
     domains = query_all(TableName=tenant_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :d)",
                         ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":d": {"S": "DOMAIN#"}})
-    audit = [from_ddb(i) for i in ddb.query(
-        TableName=tenant_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :a)",
-        ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":a": {"S": "AUDIT#"}},
-        ScanIndexForward=False, Limit=25).get("Items", [])]
+    audit, audit_next = audit_rows(tenant_id, 25)
     locations = query_all(TableName=location_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :l)",
                           ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":l": {"S": "LOCATION#"}})
     users = ddb.query(TableName=user_table(), IndexName=env("USER_TENANT_INDEX_NAME"),
@@ -629,7 +635,8 @@ def get_tenant(req) -> tuple[int, dict]:
         "locations": [{k: val for k, val in loc.items() if k not in HIDDEN} for loc in locations],
         "userCount": users,
         "onboarding": onboarding,
-        "audit": [{k: a.get(k) for k in ("action", "by", "at", "details")} for a in audit],
+        "audit": audit,
+        "auditNext": audit_next,
     }
 
 
@@ -1008,6 +1015,13 @@ def resume(req) -> tuple[int, dict]:
     return 200, resume_tenant(req.path["tenantId"], req.actor)
 
 
+def _keep_for_booqy(action: str, tenant_id: str, profile: dict, actor: str, **details) -> None:
+    """The purge deletes the customer's own audit rows; who ended it stays
+    under Booqy's (no contact person, e-mail or free text)."""
+    write_audit("PLATFORM", action, actor, {"tenantId": tenant_id, "slug": profile.get("slug"),
+                                            "name": profile.get("name"), **details})
+
+
 def purge_now(req) -> tuple[int, dict]:
     """'Delete customer' on an offboarded tenant (e.g. the customer asked for
     erasure, or won't come back): moves purgeAt to now, so Restore is no
@@ -1033,6 +1047,7 @@ def purge_now(req) -> tuple[int, dict]:
         raise ApiError(409, "invalid_status", f"Only an offboarded customer's data can be deleted. This customer is {status_words(current)}.",
                        currentStatus=current) from e
     write_audit(tenant_id, "purge_requested", req.actor, {"previousPurgeAt": profile.get("purgeAt")})
+    _keep_for_booqy("tenant_purge_requested", tenant_id, profile, req.actor, previousPurgeAt=profile.get("purgeAt"))
     out = {"status": "offboarded", "purgeAt": now}
     from . import site                              # site imports this module
     if site.enabled():
@@ -1118,9 +1133,11 @@ def offboard_tenant(tenant_id: str, profile: dict, actor: str, reason: str | Non
     """Offboarding proper: used by the route above and by the daily billing
     task when a cancelled subscription has ended."""
     _set_status(tenant_id, "offboarding", ("active", "suspended", "provisioning_failed", "offboarding"), actor)
+    if profile.get("status") != "offboarding":                    # once, also when a later step fails
+        _keep_for_booqy("tenant_offboarding_requested", tenant_id, profile, actor)
     # A running subscription ends now with a final prorated invoice; a Stripe
     # failure is reported and does not stop the offboarding (the Billing tab
-    # keeps its Cancel button until the webhook or a retry says canceled).
+    # then has End agreement today).
     from .billing import cancel_for_offboarding       # billing imports this module
     subscription = cancel_for_offboarding(tenant_id, profile, actor)
     # Own domains: the 301s, dev.<domain> and the primary domain go first

@@ -181,8 +181,8 @@ export function RefreshButton({ reload }: { reload: () => Promise<boolean> }) {
  * the admin app's SaveBar):
  *
  * - Clean: rests in place at the end of the form, Save disabled.
- * - Dirty: follows the screen at the bottom of its form or card (sticky glass
- *   pill, above the phone's bottom bar; Ask Booqy lifts itself above it,
+ * - Dirty: follows the screen at the bottom of its form or card (sticky, solid,
+ *   above the phone's bottom bar; Ask Booqy lifts itself above it,
  *   features/help/dodge.ts) with "Unsaved changes" and "Discard changes".
  *   Changing everything back makes it clean again.
  * - Failed (`failed`): the changes stay, the page goes to the field marked
@@ -224,14 +224,37 @@ export function SaveBar(props: {
     if (field) field.focus({ preventScroll: true });
   }, [failed, props.form]);
 
+  // The field being typed in is never under the bar: when the bar comes out and at every focus.
+  // The scroll-padding in saveBar.css does it in Chromium; Safari ignores that on focus.
+  useEffect(() => {
+    const bar = ref.current;
+    if (!dirty || !bar) return;
+    const scope = bar.closest<HTMLElement>(".modal__panel, form, .card") ?? document.body;
+    let raf = 0, late = 0;
+    const clear = () => {
+      const field = document.activeElement;
+      if (!field || !scope.contains(field) || bar.contains(field) || !field.matches("input, textarea, select, [role=combobox]")) return;
+      const f = field.getBoundingClientRect(), b = bar.getBoundingClientRect();
+      if (f.bottom > b.top && f.top < b.bottom) (bar.closest(".modal__panel") ?? window).scrollBy(0, f.bottom - b.top + 12);
+    };
+    // Twice: Safari's own scroll to the field can land after the first frame.
+    const soon = () => {
+      cancelAnimationFrame(raf); window.clearTimeout(late);
+      raf = requestAnimationFrame(clear); late = window.setTimeout(clear, 150);
+    };
+    soon();
+    scope.addEventListener("focusin", soon);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(late); scope.removeEventListener("focusin", soon); };
+  }, [dirty]);
+
   return (
     <div ref={ref} className={`save-bar${dirty ? " save-bar--dirty" : ""}`} data-testid="save-bar">
       <span className="save-bar__status" role="status" aria-live="polite">
-        {dirty && !busy && <><i className="save-bar__dot" aria-hidden="true" />Unsaved changes</>}
+        {dirty && !busy && <><i className="save-bar__dot" aria-hidden="true" /><span>Unsaved <span className="save-bar__more">changes</span></span></>}
       </span>
       {props.children}
       {dirty && props.onDiscard && (
-        <button type="button" className="btn btn--ghost" disabled={busy} onClick={props.onDiscard}>Discard changes</button>
+        <button type="button" className="btn btn--ghost" disabled={busy} onClick={props.onDiscard}><span>Discard <span className="save-bar__more">changes</span></span></button>
       )}
       {!dirty && props.onCancel && (
         <button type="button" className="btn btn--ghost" disabled={busy} onClick={props.onCancel}>Cancel</button>

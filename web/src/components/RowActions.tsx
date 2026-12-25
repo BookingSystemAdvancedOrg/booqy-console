@@ -10,28 +10,20 @@ import { originIn, useClosing, useOriginFrom } from "./motion";
  */
 export function RowActions({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
-  }, [open]);
+  const toggle = useRef<HTMLButtonElement>(null);
   return (
-    <span className="row-actions-box" ref={box}>
+    <span className="row-actions-box">
       <span className="row-actions row-actions--inline">{children}</span>
       <span className="row-menu">
-        <button type="button" className="row-action row-menu__toggle" aria-label={label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <button ref={toggle} type="button" className="row-action row-menu__toggle" aria-label={label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <span aria-hidden="true">…</span>
         </button>
-        {open && (
-          <span className="row-menu__list" onClick={() => setOpen(false)}>
-            {children}
-          </span>
-        )}
       </span>
+      {open && (
+        <Popover label={label} trigger={toggle} className="row-menu__list" onClose={() => setOpen(false)}>
+          {() => children}
+        </Popover>
+      )}
     </span>
   );
 }
@@ -92,6 +84,24 @@ export function nextTabbable(from: HTMLElement | null, skip?: HTMLElement | null
 function MenuList({ items, label, trigger, align, onClose }: {
   items: MenuItem[]; label: string; trigger: RefObject<HTMLButtonElement>; align: "start" | "end"; onClose: () => void;
 }) {
+  return (
+    <Popover label={label} trigger={trigger} align={align} role="menu" onClose={onClose}>
+      {(done) => items.map((it) => (
+        <button key={it.key} type="button" role="menuitem" className={`row-action${it.danger ? " row-action--danger" : ""}`}
+                disabled={it.disabled} title={it.title}
+                onClick={() => { done(); it.onSelect(); }}>
+          {it.label}
+        </button>
+      ))}
+    </Popover>
+  );
+}
+
+/** The floating list both menus use: on <body>, beside its trigger (above it near the bottom). */
+function Popover({ label, trigger, align = "end", role, className = "", onClose, children }: {
+  label: string; trigger: RefObject<HTMLButtonElement>; align?: "start" | "end"; role?: "menu"; className?: string;
+  onClose: () => void; children: (done: () => void) => ReactNode;
+}) {
   const [closing, close] = useClosing(onClose, 110);
   const box = useOriginFrom<HTMLDivElement>(trigger.current);
   // Fixed under (or, without room, over) the trigger, inside the window; follows a scroll.
@@ -113,7 +123,7 @@ function MenuList({ items, label, trigger, align, onClose }: {
     window.addEventListener("resize", place);
     return () => { window.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); };
   }, [trigger, box, align]);
-  const buttons = () => [...(box.current?.querySelectorAll<HTMLButtonElement>("[role='menuitem']:not(:disabled)") ?? [])];
+  const buttons = () => [...(box.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
   useEffect(() => { buttons()[0]?.focus({ preventScroll: true }); }, []);
   const done = (back = true) => { close(); if (back) trigger.current?.focus({ preventScroll: true }); };
   useEffect(() => {
@@ -142,14 +152,15 @@ function MenuList({ items, label, trigger, align, onClose }: {
     } else if (e.key === "Home" || e.key === "End") { e.preventDefault(); list[e.key === "Home" ? 0 : list.length - 1]?.focus(); }
   };
   return createPortal(
-    <div ref={box} role="menu" aria-label={label} className="menu-pop" data-closing={closing || undefined} onKeyDown={onKeyDown}>
-      {items.map((it) => (
-        <button key={it.key} type="button" role="menuitem" className={`row-action${it.danger ? " row-action--danger" : ""}`}
-                disabled={it.disabled} title={it.title}
-                onClick={() => { done(); it.onSelect(); }}>
-          {it.label}
-        </button>
-      ))}
+    <div ref={box} role={role} aria-label={role ? label : undefined} className={`menu-pop ${className}`.trim()}
+         data-closing={closing || undefined} onKeyDown={onKeyDown}
+         onClick={(e) => {
+           // Portalled, but React still bubbles to the table row that would open.
+           e.stopPropagation();
+           // A row's own button: it has run, close the list (menu items close themselves).
+           if (!role && (e.target as Element).closest("button")) done();
+         }}>
+      {children(done)}
     </div>,
     document.body,
   );

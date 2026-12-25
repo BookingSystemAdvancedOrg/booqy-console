@@ -1,4 +1,4 @@
-/* Ask Booqy (HelpChat.tsx): real glass on the popover layer (glass/consoleGlass.ts: control and pop), tokens for everything, so light and dark follow data-theme. */
+/* Ask Booqy (HelpChat.tsx): a glass button (glass/consoleGlass.ts: control) and a solid panel, tokens for everything, so light and dark follow data-theme. */
 
 .help-launcher {
   position: fixed;
@@ -58,14 +58,14 @@
   height: min(680px, calc(100dvh - 2 * var(--shell-gap)));
   border-radius: var(--radius-panel);
   color: var(--ink);
-  /* real glass (glass/consoleGlass.ts: pop), dense: on phones it covers the page */
-  --lg-veil-center: 0.92; --lg-veil-rim: 0.5; --lg-flat: rgb(var(--bq-snow-rgb) / 0.95);
+  /* solid: it covers what the operator was reading */
+  background: var(--bq-surface);
+  box-shadow: var(--bar-lift);
   overflow: hidden;
   /* grows out of the launcher in the bottom right corner (ux-motion #11) */
   transform-origin: 100% 100%;
   animation: help-in 240ms var(--ease-out);
 }
-:root[data-theme="dark"] .help-panel { --lg-flat: rgb(36 25 19 / 0.95); }
 .help-panel[data-closing] {
   animation: none;
   opacity: 0;
@@ -315,10 +315,7 @@
     height: 100dvh;
     border-radius: 0;
     padding-bottom: env(safe-area-inset-bottom, 0px);
-    /* full screen over the page: nearly solid glass, the page must not read through */
-    --lg-veil-center: 0.97; --lg-veil-rim: 0.8; --lg-flat: rgb(var(--bq-snow-rgb) / 0.97);
   }
-  :root[data-theme="dark"] .help-panel { --lg-flat: rgb(36 25 19 / 0.97); }
 }
 
 @media (prefers-reduced-motion: reduce) {

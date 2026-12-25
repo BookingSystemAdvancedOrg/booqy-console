@@ -1289,6 +1289,8 @@
       "keywords": [
         "desktop app",
         "download app",
+        "phone app",
+        "home screen",
         "download",
         "install",
         "mac app",
@@ -1299,7 +1301,7 @@
         "appimage",
         "app"
       ],
-      "answer": "Booqy Console is also an app in its own window, with the same sign-in and features. Settings, You, App (Download app in the menu) suggests the file for your computer and lists the rest for Mac, Windows and Linux. It isn't signed yet, so the computer warns once: Opening it the first time explains what to press.",
+      "answer": "Booqy Console is also an app in its own window, with the same sign-in and features. Settings, You, App (Download app in the menu) suggests the file for your computer and lists the rest for Mac, Windows and Linux. It isn't signed yet, so the computer warns once: Opening it the first time explains what to press. On a phone or tablet, Install app in the menu shows how to add it to your home screen, step by step.",
       "steps": [
         "Press Download app in the menu, or open Settings and press App under You.",
         "Press the recommended download, or pick the file for your computer from the list.",
@@ -1332,7 +1334,7 @@
         "jump to page",
         "go to page"
       ],
-      "answer": "Cmd K (Ctrl K on Windows and Linux) or the Search field opens the command palette: actions, every page and your recent pages. Arrows choose, Enter opens, Esc closes.",
+      "answer": "Cmd K (Ctrl K on Windows and Linux) or the Search field finds customers (by name, address, email or organisation number), actions, pages and settings. On a phone it is the magnifier at the top. Arrows choose, Enter opens, Esc closes.",
       "steps": []
     }
   ]

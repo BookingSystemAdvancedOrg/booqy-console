@@ -37,7 +37,8 @@ beforeEach(() => {
   mocks.printerSummary.mockResolvedValue({ t1: { status: "offline", printers: 2, offline: 1, locations: 1 } });
 });
 
-const cardOf = async (name: string) => (await screen.findByText(name)).closest("tr") as HTMLTableRowElement;
+// by link: the name also stands in "Needs attention", with the problem after it
+const cardOf = async (name: string) => (await screen.findByRole("link", { name })).closest("tr") as HTMLTableRowElement;
 
 describe("Customers when the list fails", () => {
   it("shows the error with Try again, not an empty list", async () => {
@@ -47,7 +48,7 @@ describe("Customers when the list fails", () => {
     expect(screen.queryByText(/No customers match/)).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Pizzeria Roma")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Pizzeria Roma" })).toBeInTheDocument();
   });
 });
 
@@ -87,15 +88,18 @@ describe("Customers list as phone cards", () => {
 
   it("keeps a short, centred empty state when the search finds nothing", async () => {
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     await userEvent.type(screen.getByLabelText("Search customers"), "zzz");
     const empty = document.querySelector("td.empty");
-    expect(empty).toHaveTextContent("No customers match. Add one");
+    expect(empty).toHaveTextContent('No customer matches "zzz" Clear search');
+    expect(empty?.querySelector("a")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(await screen.findByRole("link", { name: "Pizzeria Roma" })).toBeInTheDocument();
   });
 
   it("shows every status filter with its count", async () => {
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     const chips = [...document.querySelectorAll(".chips .chip")];
     expect(chips).toHaveLength(7);
     expect(chips.find((c) => c.textContent?.includes("Setup failed"))).toHaveTextContent("1");
@@ -105,7 +109,7 @@ describe("Customers list as phone cards", () => {
 describe("Status filter (one pill beside the search where the chips do not fit)", () => {
   it("shows the chosen status with its count and lists every status with its count", async () => {
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     const pill = screen.getByRole("combobox", { name: "Status filter" });
     expect(pill).toHaveTextContent("Active1");
     await userEvent.click(pill);
@@ -115,7 +119,7 @@ describe("Status filter (one pill beside the search where the chips do not fit)"
 
   it("filters the list by the chosen status", async () => {
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     await userEvent.click(screen.getByRole("combobox", { name: "Status filter" }));
     await userEvent.click(screen.getByRole("option", { name: /^Setup failed/ }));
     expect(screen.getByRole("combobox", { name: "Status filter" })).toHaveTextContent("Setup failed1");
@@ -151,7 +155,7 @@ describe("Search", () => {
   });
   it("finds a customer by org. number in the list", async () => {
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     await userEvent.type(screen.getByLabelText("Search customers"), "5591234567");
     expect(screen.getByRole("link", { name: "Pizzeria Roma" })).toBeInTheDocument();
     await userEvent.clear(screen.getByLabelText("Search customers"));
@@ -198,7 +202,7 @@ describe("Customers when the invoices fail (finding 191)", () => {
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(card.querySelector('td[data-label="Invoices"]')).toHaveTextContent("?");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Pizzeria Roma")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Pizzeria Roma" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect((await cardOf("Pizzeria Roma")).querySelector('td[data-label="Invoices"]')).toHaveTextContent("-");
   });
@@ -240,3 +244,59 @@ describe("Customers Printers column", () => {
   });
 });
 
+
+describe("Needs attention", () => {
+  const overdue = { tenantId: "t1", status: "open", daysLate: 13, month: "2026-11" };
+  const card = () => document.querySelector<HTMLElement>(".attention");
+
+  it("lists each customer once with its worst problem, failed setup first, and links to where it is fixed", async () => {
+    mocks.financeInvoices.mockResolvedValue({ invoices: [overdue] });
+    mocks.tenants.mockResolvedValue([...tenants,
+      { ...tenants[0], tenantId: "t3", name: "Bar Syd", status: "active" },
+      { ...tenants[0], tenantId: "t4", name: "Kafe Öst", status: "suspended" }]);
+    mocks.printerSummary.mockResolvedValue({ t1: { status: "offline", printers: 1, offline: 1, locations: 1 }, t3: { status: "offline", printers: 1, offline: 1, locations: 1 } });
+    renderPage();
+    await vi.waitFor(() => expect(card()).not.toBeNull());
+    const links = [...card()!.querySelectorAll("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Krogen NorrSetup failed", "/tenants/t2"],
+      ["Pizzeria RomaOverdue 13 days", "/tenants/t1?tab=billing"],
+      ["Bar SydPrinter offline", "/tenants/t3?tab=locations"],
+      ["Kafe ÖstSuspended", "/tenants/t4"],
+    ]);
+  });
+
+  it("shows five and then all, and nothing when there is nothing to do", async () => {
+    mocks.tenants.mockResolvedValue(Array.from({ length: 7 }, (_, i) => ({ ...tenants[0], tenantId: `s${i}`, name: `S${i}`, status: "suspended" })));
+    mocks.printerSummary.mockResolvedValue({});
+    const { unmount } = renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Show all 7" }));
+    expect(card()!.querySelectorAll("a")).toHaveLength(7);
+    unmount();
+    mocks.tenants.mockResolvedValue([tenants[0]]);
+    renderPage();
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
+    expect(card()).toBeNull();
+  });
+
+  it("finds a suspended customer by search while Active is chosen, and dims the chips", async () => {
+    mocks.tenants.mockResolvedValue([tenants[0], { ...tenants[0], tenantId: "t4", name: "Kafe Ost", status: "suspended" }]);
+    renderPage();
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
+    const table = document.querySelector("table")!;
+    expect(table).toHaveClass("customers-table--one-status");
+    await userEvent.type(screen.getByLabelText("Search customers"), "kafe");
+    expect(table).not.toHaveClass("customers-table--one-status");
+    expect(table).toHaveTextContent("Kafe Ost");
+    expect(document.querySelector(".tenants-toolbar")).toHaveClass("tenants-toolbar--searching");
+  });
+});
+
+describe("Customers cells", () => {
+  it("puts the paid month beside the pill", async () => {
+    mocks.financeInvoices.mockResolvedValue({ invoices: [{ tenantId: "t1", status: "paid", daysLate: 0, month: "2026-12" }] });
+    renderPage();
+    const card = await cardOf("Pizzeria Roma");
+    await vi.waitFor(() => expect(card.querySelector('td[data-label="Invoices"]')).toHaveTextContent("Paid Dec"));
+  });
+});

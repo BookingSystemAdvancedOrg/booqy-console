@@ -47,9 +47,9 @@ describe("app on the phone (PWA)", () => {
     expect(screen.queryByText("Mac with Apple silicon")).toBeNull();
   });
 
-  it("already installed: says so", () => {
+  it("in the installed app: nothing about installing", () => {
     as(IPHONE, "iPhone", 5, true);
-    render(<MemoryRouter><DesktopAppCard /></MemoryRouter>);
-    expect(screen.getByText(/The app is installed/)).toBeInTheDocument();
+    const { container } = render(<MemoryRouter><DesktopAppCard /></MemoryRouter>);
+    expect(container).toBeEmptyDOMElement();
   });
 });

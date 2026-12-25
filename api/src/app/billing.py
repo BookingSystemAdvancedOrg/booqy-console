@@ -41,6 +41,7 @@ get neither (test invoices). Nothing is suspended automatically (BILLING_SUSPEND
 """
 
 import json
+import random
 import time
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
@@ -48,8 +49,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from botocore.exceptions import BotoCoreError, ClientError
 
 from . import validation as v
-from .core import (CENTS, SAFE_MESSAGES, STOCKHOLM, ApiError, client, env, error_body, from_ddb, log, now_iso, not_while, query_all,
-                   tenant_table, to_ddb, to_ddb_value, write_audit)
+from .core import (CENTS, LOCKED_STATUSES, SAFE_MESSAGES, STOCKHOLM, ApiError, client, env, error_body, from_ddb, log, now_iso, not_while, query_all,
+                   cancellation_codes, tenant_table, to_ddb, to_ddb_value, write_audit)
 from .stripe_connect import stripe_request
 from .tenants import (FREE_NOTICE_DAYS, FREE_PLAN_ID, add_months, apply_plan, ensure_billing_map, get_plan, get_profile, offboard_tenant, reapply_catalogue,
                       resume_tenant, suspend_tenant, tkey)
@@ -350,26 +351,44 @@ def _invoice_row(tenant_id: str, invoice: dict) -> dict:
     }
 
 
+BOOK_ATTEMPTS = 5
+
+
+def _books_busy() -> ApiError:
+    return ApiError(503, "booking_conflict", "Booqy's books were busy, so an amount wasn't booked. Try again in a minute.")
+
+
 def _book(key: dict, flag: str, tenant_id: str, day: str, field: str, amount: Decimal) -> bool:
+    """One ADD on the day row, fenced by a flag on the ledger row: the same
+    amount is never booked twice. False = booked already. Another booking on
+    the same rows in the same instant (the webhook's) is tried again; still
+    in conflict is an error the caller can retry, never a silent loss."""
     if not amount:
         return False
-    try:
-        client("dynamodb").transact_write_items(TransactItems=[
-            {"Update": {"TableName": finance_table(), "Key": {"PK": {"S": key["PK"]}, "SK": {"S": key["SK"]}},
-                        "UpdateExpression": "SET #f = :d",
-                        "ConditionExpression": "attribute_exists(PK) AND attribute_not_exists(#f)",
-                        "ExpressionAttributeNames": {"#f": flag}, "ExpressionAttributeValues": {":d": {"S": day}}}},
-            {"Update": {"TableName": finance_table(),
-                        "Key": {"PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": f"DAY#{day}"}},
-                        "UpdateExpression": "ADD #a :a SET bookedAt = :now",
-                        "ExpressionAttributeNames": {"#a": field},
-                        "ExpressionAttributeValues": {":a": {"N": str(amount)}, ":now": {"S": now_iso()}}}},
-        ])
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "TransactionCanceledException":
-            return False
-        raise
-    return True
+    items = [
+        {"Update": {"TableName": finance_table(), "Key": {"PK": {"S": key["PK"]}, "SK": {"S": key["SK"]}},
+                    "UpdateExpression": "SET #f = :d",
+                    "ConditionExpression": "attribute_exists(PK) AND attribute_not_exists(#f)",
+                    "ExpressionAttributeNames": {"#f": flag}, "ExpressionAttributeValues": {":d": {"S": day}}}},
+        {"Update": {"TableName": finance_table(),
+                    "Key": {"PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": f"DAY#{day}"}},
+                    "UpdateExpression": "ADD #a :a SET bookedAt = :now",
+                    "ExpressionAttributeNames": {"#a": field},
+                    "ExpressionAttributeValues": {":a": {"N": str(amount)}, ":now": {"S": now_iso()}}}},
+    ]
+    for attempt in range(1, BOOK_ATTEMPTS + 1):
+        try:
+            client("dynamodb").transact_write_items(TransactItems=items)
+            return True
+        except ClientError as e:
+            codes = cancellation_codes(e)
+            if codes and codes[0] == "ConditionalCheckFailed":
+                return False
+            if "TransactionConflict" not in codes or not set(codes) <= {"TransactionConflict", "None"}:
+                raise
+            if attempt == BOOK_ATTEMPTS:
+                raise _books_busy() from e
+        time.sleep(random.uniform(0, 0.05 * 2 ** attempt))
 
 
 TERMINAL = ("paid", "void", "uncollectible")
@@ -421,6 +440,36 @@ def record_invoice(tenant_id: str, invoice: dict) -> list[str]:
         if _book(key, "bookedVoided", tenant_id, (row["voidedAt"] or now_iso())[:10], "invoicedSek", -row["subtotalSek"]):
             booked.append("voided")
     return booked
+
+
+def _recorded(tenant_id: str, invoice: dict) -> bool:
+    """record_invoice for a step Stripe has done already and that must be
+    finished (an invoice sent twice is worse than an amount booked late).
+    False = the row is written, but the books were busy: the caller tries
+    again later, or Import from Stripe does."""
+    try:
+        record_invoice(tenant_id, invoice)
+        return True
+    except ApiError as e:
+        if e.code != "booking_conflict":
+            raise
+        log.error(json.dumps({"bookingConflict": invoice["id"], "tenantId": tenant_id}))
+        return False
+
+
+def _book_missed(tenant_id: str, kind: str, start: date) -> None:
+    """The stretch is invoiced, but a run before this one could not book it."""
+    for r in _ledger(tenant_id):
+        booked = r.get("bookedInvoiced") and (r.get("bookedPaid") or r.get("status") != "paid" or not r.get("amountPaidSek"))
+        if r.get("kind") != kind or (r.get("periodStart") or "")[:10] != start.isoformat() \
+                or r.get("status") in ("void", "draft") or booked:
+            continue
+        try:
+            invoice = stripe_request("GET", f"/invoices/{r['invoiceId']}")
+        except ApiError as e:
+            log.warning("invoice %s not read, so not booked: %s", r["invoiceId"], e.message)
+            continue
+        record_invoice(tenant_id, invoice)
 
 
 def list_invoices(tenant_id: str, limit: int = 60) -> list[dict]:
@@ -1199,7 +1248,8 @@ def update_subscription(req) -> tuple[int, dict]:
     so the days left are not refunded), keep (undo a cancellation), convert
     (try-out -> subscription), use_card (charge the card the restaurant
     added), collection (`collectionPreference` card or invoice; also
-    without a running agreement)."""
+    without a running agreement). A customer that is offboarding or gone can
+    only end the agreement now: never move or remove its end date."""
     tenant_id = req.path["tenantId"]
     f = v.Fields(req.body)
     action = f.text("action", required=True, max_len=20)
@@ -1209,6 +1259,9 @@ def update_subscription(req) -> tuple[int, dict]:
         f.fail("collectionPreference", "Pick card or invoice.")
     f.done()
     profile = get_profile(tenant_id)
+    status = profile.get("status")
+    if status in LOCKED_STATUSES and action in ("keep", "convert", "cancel"):
+        raise ApiError(409, "invalid_status", not_while(status), currentStatus=status)
     billing = _billing(profile)
     customer_id = billing.get("customerId")
     today = _today()
@@ -1227,9 +1280,10 @@ def update_subscription(req) -> tuple[int, dict]:
         details = {"endsAt": ends.isoformat(), "terms": billing.get("terms") or "subscription",
                    "offboardAtEnd": offboard_at_end is not False}
     elif action == "cancel_now":
-        _write_billing(tenant_id, {"endsAt": today.isoformat(), "offboardAtEnd": offboard_at_end is True,
+        ends = min(today, _date(billing.get("endsAt")) or today)      # an end that has passed never moves forward
+        _write_billing(tenant_id, {"endsAt": ends.isoformat(), "offboardAtEnd": offboard_at_end is True,
                                    "cancelRequestedAt": now_iso(), "cancelRequestedBy": req.actor})
-        details = {"endsAt": today.isoformat(), "offboardAtEnd": offboard_at_end is True}
+        details = {"endsAt": ends.isoformat(), "offboardAtEnd": offboard_at_end is True}
     elif action == "keep":
         _write_billing(tenant_id, {"endsAt": None, "offboardAtEnd": None, "cancelRequestedAt": None, "cancelRequestedBy": None})
     elif action == "convert":
@@ -1727,6 +1781,7 @@ def build_invoice(tenant_id: str, profile: dict, start: date, end: date, plan: d
     customer_id = billing.get("customerId") or ensure_customer(tenant_id, profile, actor)
     invoiced, credited = _invoices_for(tenant_id, kind, start)
     if invoiced:
+        _book_missed(tenant_id, kind, start)
         _write_billing(tenant_id, _invoiced_through(billing, end, priced=True, start=start))
         result["invoiceId"] = "exists"
         return result
@@ -1788,7 +1843,7 @@ def build_invoice(tenant_id: str, profile: dict, start: date, end: date, plan: d
                 invoice = stripe_request("GET", f"/invoices/{invoice['id']}") or invoice
             except ApiError as e2:
                 log.warning("invoice %s not read again after a failed delivery: %s", invoice["id"], e2.message)
-    record_invoice(tenant_id, invoice)
+    booked = _recorded(tenant_id, invoice)
     row = _invoice_row(tenant_id, invoice)
     marks = {"periodStart": start.isoformat(), "periodEnd": end.isoformat(), "feeSek": plan_["feeSek"], "kind": kind,
              "billedDays": plan_["billedDays"], "collectionMethod": method}
@@ -1798,11 +1853,14 @@ def build_invoice(tenant_id: str, profile: dict, start: date, end: date, plan: d
         # takes back what it charged, whatever priceHistory says by then.
         marks["prices"] = prices
     _mark(row, **marks)
-    _write_billing(tenant_id, _invoiced_through(billing, end, priced=True, start=start))
+    if booked:                            # else the next run finds the invoice, and books it (_book_missed)
+        _write_billing(tenant_id, _invoiced_through(billing, end, priced=True, start=start))
     write_audit(tenant_id, "invoice_created", actor, {"invoiceId": invoice["id"], "number": invoice.get("number"),
                                                       "kind": kind, "period": plan_["period"], "feeSek": plan_["feeSek"],
                                                       "totalSek": plan_["totalSek"], "delivery": delivery,
                                                       "collectionMethod": method})
+    if not booked:
+        raise _books_busy()
     result.update({"invoiceId": invoice["id"], "number": invoice.get("number"), "delivery": delivery,
                    "collectionMethod": method, "hostedInvoiceUrl": invoice.get("hosted_invoice_url")})
     return result
@@ -2350,7 +2408,7 @@ def _fee_invoice(customer_id: str, tenant_id: str, row: dict, step: str, lines: 
             stripe_request("POST", f"/invoices/{invoice['id']}/send", {}, idempotency_key=f"send-{invoice['id']}")
         except ApiError as e:
             log.warning("fee invoice %s not sent: %s", invoice["id"], e.message)
-    record_invoice(tenant_id, invoice)
+    _recorded(tenant_id, invoice)         # sent: an error here would send the same fee again tomorrow
     _mark(_invoice_row(tenant_id, invoice), kind="fees", feesFor=row["invoiceId"])
     write_audit(tenant_id, "late_fees_invoiced", actor, {"invoiceId": invoice["id"], "for": row["invoiceId"], "step": step,
                                                          "totalSek": sum((a for a, _t, _k in lines), Decimal(0))})
@@ -2447,7 +2505,8 @@ def work_invoices(profile: dict, now: datetime, actor: str) -> dict:
                 log.warning("invoice %s not read from Stripe: %s", row["invoiceId"], e.message)
                 fresh, unverified = None, True
             if fresh and fresh.get("status") and _stale(row, fresh):
-                record_invoice(tenant_id, fresh)
+                if not _recorded(tenant_id, fresh):
+                    out["failed"].append(f"{name} {number}: not booked, run Import from Stripe on the Finance page")
                 row = {**row, **{k: val for k, val in _invoice_row(tenant_id, fresh).items()
                                  if val is not None and k not in ("PK", "SK")}}
                 late = days_late(row, now)

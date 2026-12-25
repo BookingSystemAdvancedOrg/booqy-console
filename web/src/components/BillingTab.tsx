@@ -1,9 +1,9 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import { INVOICE_STATUS_TEXT, addDays, canCredit, endDateFor, firstInvoiceText, fmtDay, fmtInt, fmtSek, invoiceStatus, isOverdue, isoDay } from "../finance";
+import { INVOICE_STATUS_TEXT, addDays, canCredit, endDateFor, firstInvoiceText, fmtDay, fmtInt, fmtSek, invoiceStatus, isOverdue, isoDay, noticeText, periodText } from "../finance";
 import type { Billing, Invoice, InvoicingRun, Tenant } from "../types";
-import { Card, ErrorNotice, Modal, Notice, Reason, fmtDate, useAction, useLoad } from "./ui";
+import { Card, ErrorNotice, Modal, ModalActions, Notice, Reason, fmtDate, useAction, useLoad } from "./ui";
 import { SaveButton, useFlash } from "./save";
 import { SkelCard, SkelPage } from "./Skeleton";
 import { fmtFreeDay } from "../free";
@@ -28,6 +28,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [offboardAtEnd, setOffboardAtEnd] = useState(true);
   const [confirmConvert, setConfirmConvert] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [run, setRun] = useState<InvoicingRun | null>(null);
   const [started, flashStarted] = useFlash();
@@ -49,6 +50,8 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
   // Ended (its last day has passed) but still waiting for its last invoice: a new agreement can start.
   const ended = running && !!b.endsAt && b.endsAt < isoDay(new Date());
   const isTrial = b.terms === "trial";
+  // Offboarding or gone: the agreement can only end today, never go on (the API refuses it too).
+  const locked = ["offboarding", "offboarded", "purged"].includes(tenant.status);
   const overdue = data.invoices.filter(isOverdue);
   const stamp = (b.pastDueSince || overdue.length) && running ? "past_due" : ended ? "ended" : b.status;
   const pref = b.collectionPreference ?? (b.collectionMethod === "charge_automatically" ? "card" : "invoice");
@@ -58,6 +61,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
     if (await act.run(() => api.updateSubscription(tenant.tenantId, action, options))) {
       setConfirmCancel(false);
       setConfirmConvert(false);
+      setConfirmEnd(false);
       void reload();
       onChanged();
     }
@@ -93,8 +97,8 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
             {ended
               ? <>The agreement ended on {fmtDay(b.endsAt)}. If the customer comes back, start a new agreement from {fmtDay(addDays(b.endsAt, 1))} or later; days already paid are not charged again.</>
               : <>Cancelled: the agreement ends on {fmtDay(b.endsAt)}; its last month is invoiced pro rata up to that day.</>}
-            {b.offboardAtEnd ? " The customer is offboarded automatically after the end date." : " The customer keeps their access until you offboard them."}
-            {!ended && <button className="link" disabled={act.busy} onClick={() => doAction("keep")}>Keep the agreement</button>}
+            {locked ? "" : b.offboardAtEnd ? " The customer is offboarded automatically after the end date." : " The customer keeps their access until you offboard them."}
+            {!ended && !locked && <button className="link" disabled={act.busy} onClick={() => doAction("keep")}>Keep the agreement</button>}
           </Notice>
         )}
         {b.pendingPeriods > 0 && (
@@ -130,7 +134,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
           <Row label="SMS" value="Included in the price" />
           <Row label="Terms" value={!running && b.status !== "ended" ? undefined : isTrial
             ? `Try-out period${b.termsSince ? ` since ${fmtDay(b.termsSince)}` : ""}: can leave at the end of any month${b.trialEndsAt ? `; becomes a subscription on ${fmtDay(b.trialEndsAt)}` : ""}`
-            : `Subscription, ${b.noticeMonths} months' notice${b.termsSince ? ` (since ${fmtDay(b.termsSince)})` : ""}`} />
+            : `Subscription, ${noticeText(b.noticeMonths)}${b.termsSince ? ` (since ${fmtDay(b.termsSince)})` : ""}`} />
           <Row label="Runs from" value={b.startsAt ? fmtDay(b.startsAt) : undefined} />
           <Row label="Ends" value={b.endsAt ? fmtDay(b.endsAt) : undefined} />
           {b.previous && b.previous.length > 0 && (
@@ -159,7 +163,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
           <div className="next-invoice">
             <div className="next-invoice__head">
               <strong>{nxt.kind === "closing" ? "Closing invoice (switch to advance)" : "Next invoice"}: {fmtDay(nxt.date)}</strong>
-              <span className="muted small">{nxt.period}{nxt.kind !== "closing" && (nxt.billedDays ?? nxt.days) < nxt.days ? ` (${nxt.billedDays ?? 0} of ${nxt.days} days)` : ""} · in advance · {b.collectionMethod === "charge_automatically" ? "charged to the card" : `due ${fmtDay(nxt.dueDate)}`}</span>
+              <span className="muted small">{nxt.periodStart && nxt.periodEnd ? periodText(nxt.periodStart, nxt.periodEnd) : nxt.period}{nxt.kind !== "closing" && (nxt.billedDays ?? nxt.days) < nxt.days ? ` (${nxt.billedDays ?? 0} of ${nxt.days} days)` : ""} · in advance · {b.collectionMethod === "charge_automatically" ? "charged to the card" : `due ${fmtDay(nxt.dueDate)}`}</span>
             </div>
             <table className="next-invoice__lines">
               <tbody>
@@ -188,10 +192,13 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
           {running && b.hasCard && pref !== "card" && (
             <button className="btn btn--ghost" disabled={act.busy} onClick={() => doAction("use_card")}>Charge the card</button>
           )}
-          {running && isTrial && <button className="btn btn--ghost" disabled={act.busy} onClick={() => setConfirmConvert(true)}>Convert to subscription</button>}
+          {running && !locked && isTrial && <button className="btn btn--ghost" disabled={act.busy} onClick={() => setConfirmConvert(true)}>Convert to subscription</button>}
           <SaveButton kind="ghost" type="button" label="Create card link" busy={link.busy} busyLabel="Creating…" done={link.done} doneLabel="Link ready"
                       onClick={async () => { const r = await link.run(() => api.cardLink(tenant.tenantId)); if (r) setUrl(r.url); }} />
-          {running && !b.endsAt && <button className="btn btn--ghost danger" disabled={act.busy} onClick={() => setConfirmCancel(true)}>Cancel agreement</button>}
+          {running && !locked && !b.endsAt && <button className="btn btn--ghost danger" disabled={act.busy} onClick={() => setConfirmCancel(true)}>Cancel agreement</button>}
+          {running && locked && (!b.endsAt || b.endsAt > isoDay(new Date())) && (
+            <button className="btn btn--ghost danger" disabled={act.busy} onClick={() => setConfirmEnd(true)}>End agreement today</button>
+          )}
         </div>
         {!running && !["active", "provisioning"].includes(tenant.status) && <p className="muted small">An agreement can be started for an active customer.</p>}
       </Card>
@@ -206,16 +213,32 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
         <Modal title="Convert to subscription?" onClose={() => setConfirmConvert(false)}>
           <div className="stack">
             <p>
-              <strong>{tenant.name}</strong> moves to {b.noticeMonths} months' notice. The earliest the agreement can then end is{" "}
+              <strong>{tenant.name}</strong> moves to {noticeText(b.noticeMonths)}. The earliest the agreement can then end is{" "}
               <strong>{fmtDay(endDateFor("subscription", b.noticeMonths))}</strong>. It can't be changed back to a try-out period.
             </p>
             <ErrorNotice error={act.error} />
-            <div className="row">
+            <ModalActions>
+              <button className="btn btn--ghost" onClick={() => setConfirmConvert(false)}>Keep the try-out</button>
               <button className="btn btn--primary" disabled={act.busy} onClick={() => doAction("convert")}>
                 {act.busy ? "Converting…" : "Convert"}
               </button>
-              <button className="btn btn--ghost" onClick={() => setConfirmConvert(false)}>Keep the try-out</button>
-            </div>
+            </ModalActions>
+          </div>
+        </Modal>
+      )}
+      {confirmEnd && (
+        <Modal title="End the agreement today?" onClose={() => setConfirmEnd(false)}>
+          <div className="stack">
+            <p>
+              <strong>{tenant.name}</strong> gets no more monthly invoices. The rest of this month is not refunded. This can't be undone.
+            </p>
+            <ErrorNotice error={act.error} />
+            <ModalActions>
+              <button className="btn btn--ghost" onClick={() => setConfirmEnd(false)}>Keep it for now</button>
+              <button className="btn btn--danger" disabled={act.busy} onClick={() => doAction("cancel_now", { offboardAtEnd: false })}>
+                {act.busy ? "Ending…" : "End today"}
+              </button>
+            </ModalActions>
           </div>
         </Modal>
       )}
@@ -225,7 +248,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
             <p>
               {isTrial
                 ? <>The customer is in a try-out period: the agreement ends at the end of this month, on <strong>{fmtDay(wouldEnd)}</strong>, which is already invoiced.</>
-                : <>Subscription terms: {b.noticeMonths} months' notice. The agreement ends on <strong>{fmtDay(wouldEnd)}</strong>; the customer is invoiced on the 1st of each month until then.</>}
+                : <>Subscription terms: {noticeText(b.noticeMonths)}. The agreement ends on <strong>{fmtDay(wouldEnd)}</strong>; the customer is invoiced on the 1st of each month until then.</>}
               {" "}The invoices and the Stripe customer stay.
             </p>
             <label className="check">
@@ -233,13 +256,13 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
               Offboard the customer automatically after the end date (users signed out, data deleted after the retention period)
             </label>
             <ErrorNotice error={act.error} />
-            <div className="row">
+            <button className="link danger" disabled={act.busy} onClick={() => doAction("cancel_now", { offboardAtEnd })}>End today instead (the rest of this month is not refunded)</button>
+            <ModalActions>
+              <button className="btn btn--ghost" onClick={() => setConfirmCancel(false)}>Keep it</button>
               <button className="btn btn--danger" disabled={act.busy} onClick={() => doAction("cancel", { offboardAtEnd })}>
                 {act.busy ? "Cancelling…" : `End on ${fmtDay(wouldEnd)}`}
               </button>
-              <button className="btn btn--ghost" onClick={() => setConfirmCancel(false)}>Keep it</button>
-              <button className="link danger" disabled={act.busy} onClick={() => doAction("cancel_now", { offboardAtEnd })}>End today instead (the rest of this month is not refunded)</button>
-            </div>
+            </ModalActions>
           </div>
         </Modal>
       )}
@@ -300,7 +323,7 @@ function StartModal({ tenant, billing, onClose, onDone }: { tenant: Tenant; bill
           <label className={`choice${terms === "subscription" ? " choice--on" : ""}`}>
             <input type="radio" name="terms" checked={terms === "subscription"} onChange={() => setTerms("subscription")} />
             <strong>Subscription</strong>
-            <span className="muted small">{billing.noticeMonths} months' notice.</span>
+            <span className="muted small">{noticeText(billing.noticeMonths)}.</span>
           </label>
         </div>
         <div className="choices">
@@ -316,10 +339,10 @@ function StartModal({ tenant, billing, onClose, onDone }: { tenant: Tenant; bill
           </label>
         </div>
         <ErrorNotice error={a.error} />
-        <div className="row">
-          <button className="btn btn--primary" type="submit" disabled={a.busy}>{a.busy ? "Starting…" : "Start agreement"}</button>
+        <ModalActions>
           <button className="btn btn--ghost" type="button" onClick={onClose}>Cancel</button>
-        </div>
+          <button className="btn btn--primary" type="submit" disabled={a.busy}>{a.busy ? "Starting…" : "Start agreement"}</button>
+        </ModalActions>
       </form>
     </Modal>
   );

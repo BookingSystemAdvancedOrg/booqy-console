@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), users: vi.fn(), plans: vi.fn(), billing: vi.fn(), stripeLink: vi.fn(),
   updateUser: vi.fn(), deleteUser: vi.fn(), resendUserInvite: vi.fn(), createUser: vi.fn(), disableUser: vi.fn(), enableUser: vi.fn(),
-  booqyAccess: vi.fn(), operators: vi.fn() }));
+  booqyAccess: vi.fn(), operators: vi.fn(), tenantAudit: vi.fn() }));
 vi.mock("../api", () => ({ api: mocks, ApiError: class extends Error {} }));
 
 import TenantPage from "./TenantPage";
@@ -84,6 +84,7 @@ describe("Customer page Refresh and tabs that loaded fine (finding 180)", () => 
     await userEvent.click(await screen.findByRole("tab", { name: "Users" }));
     expect(await screen.findByText("Anna")).toBeInTheDocument();
     expect(mocks.users).toHaveBeenCalledTimes(1);
+    mocks.billing.mockClear();   // Overview's "At a glance" reads it too
     await userEvent.click(screen.getByRole("tab", { name: "Billing" }));
     expect(await screen.findByLabelText("Loading billing")).toBeInTheDocument();
     expect(mocks.billing).toHaveBeenCalledTimes(1);
@@ -170,7 +171,7 @@ describe("Customer page Users tab: every account", () => {
     await userEvent.click(inline("Resend invite")[0]);
     expect(mocks.resendUserInvite).toHaveBeenCalledWith("t1", "u2");
     await userEvent.click(inline("Remove")[2]);
-    const go = within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" });
+    const go = within(screen.getByRole("dialog")).getByRole("button", { name: "Remove staff" });
     expect(go).toBeDisabled();
     await userEvent.type(screen.getByRole("textbox", { name: /Type kim@roma.se/ }), "kim@roma.se");
     await userEvent.click(go);
@@ -210,5 +211,34 @@ describe("Customer page SMS this month", () => {
     const row = await screen.findByTestId("sms-usage");
     await waitFor(() => expect(row).toHaveTextContent("142 / 600"));
     expect(row).toHaveTextContent("3 by e-mail");
+  });
+});
+
+describe("Customer page Activity", () => {
+  const row = (n: number) => ({ action: `step_${n}`, by: "op", at: `2026-12-01T10:00:${String(n).padStart(2, "0")}Z` });
+
+  it("shows older entries on request, page by page, and says when one doesn't load", async () => {
+    mocks.tenant.mockReset().mockResolvedValue({ ...detail, audit: [row(9), row(8)], auditNext: "AUDIT#8" });
+    mocks.tenantAudit.mockReset()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce({ audit: [row(7), row(6)], auditNext: "AUDIT#6" })
+      .mockResolvedValueOnce({ audit: [row(5)], auditNext: null });
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Activity" }));
+    expect(screen.getByRole("heading", { name: "Activity" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Show more" }));
+    expect(await screen.findByText("step 6")).toBeInTheDocument();
+    expect(mocks.tenantAudit).toHaveBeenLastCalledWith("t1", "AUDIT#8");
+    // a refresh adds what is new above, without a gap or a double
+    mocks.tenant.mockResolvedValue({ ...detail, audit: [row(10), row(9)], auditNext: "AUDIT#9" });
+    await userEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    expect(await screen.findByText("step 10")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(await screen.findByText("step 5")).toBeInTheDocument();
+    expect(mocks.tenantAudit).toHaveBeenLastCalledWith("t1", "AUDIT#6");
+    expect(screen.getAllByText(/^step /).map((el) => el.textContent)).toEqual([10, 9, 8, 7, 6, 5].map((n) => `step ${n}`));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Show more" })).toBeNull());
   });
 });

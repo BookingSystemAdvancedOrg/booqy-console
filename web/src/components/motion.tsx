@@ -169,7 +169,7 @@ export function useDrawIn(ms = 600, delay = 0): number {
   return p;
 }
 
-const COUNT_MS = 1100;
+const COUNT_MS = 450;
 
 /** Rushes off and slows exponentially towards the end (the same curve as admin's count-up). */
 export function easeOutExpo(t: number): number {
@@ -270,7 +270,7 @@ export function CountUp({ value, format }: { value: number | null | undefined; f
 /** A green figure lights up once as it lands, after the count-up, as a small
  * reward. Never with "reduce motion"; red gets no motion at all. Put the ref
  * on the element with the figure. */
-export function useTrendPop<T extends HTMLElement>(tone: TrendTone, delayMs = 700) {
+export function useTrendPop<T extends HTMLElement>(tone: TrendTone, delayMs = 300) {
   const ref = useRef<T>(null);
   const done = useRef(false);
   useEffect(() => {

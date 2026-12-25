@@ -163,23 +163,27 @@ def get_access(req) -> tuple[int, dict]:
     return 200, {**_view(get_profile(tenant_id), req), "log": _log_rows(tenant_id)}
 
 
-def _tell_restaurant(profile: dict, name: str) -> bool:
-    to = domain_mail.recipient(profile)
+def tell(tenant_id: str, to: str | None, subject: str, body: str) -> bool:
+    """One Swedish e-mail about who gets into the restaurant's admin. False
+    when there is no address or it failed: the change it is about stands."""
     if not to:
         return False
     from . import mail
-    restaurant = profile.get("name") or "er restaurang"
-    subject = "Booqy-personal har fått supportåtkomst"
-    body = (f"Hej!\n\n{name} på Booqy kan nu öppna {restaurant} i Booqy Admin för support och inställningar.\n\n"
-            "Åtkomsten är personlig, tidsbegränsad varje gång och loggas. Betalningar, ekonomi och presentkort "
-            "går inte att se eller ändra.\n\nNi ser vem som har åtkomst och vad som gjorts under Inställningar, "
-            "Booqy-åtkomst.")
     try:
         mail._send_one(to, subject, body, mail._load_template())
-    except Exception as e:  # noqa: BLE001 - the grant stands; the admin shows it too
-        log.warning("support access mail to tenant %s failed: %s", profile.get("tenantId"), type(e).__name__)
+    except Exception as e:  # noqa: BLE001 - the change stands; the admin shows it too
+        log.warning("access mail to tenant %s failed: %s", tenant_id, type(e).__name__)
         return False
     return True
+
+
+def _tell_restaurant(tenant_id: str, profile: dict, name: str) -> bool:
+    restaurant = profile.get("name") or "er restaurang"
+    return tell(tenant_id, domain_mail.recipient(profile), "Booqy-personal har fått supportåtkomst", (
+        f"Hej!\n\n{name} på Booqy kan nu öppna {restaurant} i Booqy Admin för support och inställningar.\n\n"
+        "Åtkomsten är personlig, tidsbegränsad varje gång och loggas. Betalningar, ekonomi och presentkort "
+        "går inte att se eller ändra.\n\nNi ser vem som har åtkomst och vad som gjorts under Inställningar, "
+        "Booqy-åtkomst."))
 
 
 def add_grant(req) -> tuple[int, dict]:
@@ -202,7 +206,7 @@ def add_grant(req) -> tuple[int, dict]:
 
     _apply(tenant_id, profile, change)
     write_audit(tenant_id, "booqy_access_granted", req.actor, {"operator": username, "name": name})
-    told = _tell_restaurant(profile, name)
+    told = _tell_restaurant(tenant_id, profile, name)
     return 201, {**_view(get_profile(tenant_id), req), "restaurantTold": told}
 
 

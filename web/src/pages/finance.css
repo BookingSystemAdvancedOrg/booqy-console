@@ -16,3 +16,28 @@
   .page > .finance-toolbar { display: none; }
   .finance-toolbar .chips { display: grid; grid-template-columns: repeat(3, 1fr); flex-wrap: nowrap; }
 }
+
+/* the margin's percent on its own line under the amount */
+.kpi .kpi__pct { display: block; margin: 2px 0 0; font-size: 13px; line-height: 1.4; }
+
+/* Payments: numbers and dates on one line, amounts to the right, rows of 56 to 72 px. */
+@media (min-width: 641px) {
+  .payments-table > tbody > tr { height: 56px; }
+  .payments-table td { padding-block: 9px; }
+  .payments-table :is(td[data-label="Invoice"], td[data-label="Due"], td[data-label="Paid"]) { white-space: nowrap; }
+  .payments-table :is(th.num, td.num) { text-align: right; }
+  .table-wrap .payments-table :is(th, td) { padding-inline: 9px; }
+  .table-wrap .payments-table :is(th, td):first-child { padding-left: 18px; }
+  .payments-table .payments-late, .payments-table td[data-label="Late"] .muted { white-space: nowrap; }
+}
+/* too narrow for both amounts side by side (a 1280 laptop): ex VAT goes under the total */
+.payments-exvat { display: none; }
+@media (min-width: 641px) {
+  .table-wrap:has(> .payments-table) { container-type: inline-size; }
+  @container (max-width: 1099px) {
+    .payments-table [data-col="exvat"] { display: none; }
+    .payments-exvat { display: block; white-space: nowrap; }
+    .table-wrap .payments-table :is(th, td) { padding-inline: 6px; }
+    .table-wrap .payments-table :is(th, td):first-child { padding-left: 14px; }
+  }
+}

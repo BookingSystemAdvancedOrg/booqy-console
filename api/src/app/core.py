@@ -270,9 +270,33 @@ def audit_put(tenant_id: str, action: str, actor: str, details: dict | None = No
     }
 
 
-def write_audit(tenant_id: str, action: str, actor: str, details: dict | None = None) -> None:
+def write_audit(tenant_id: str, action: str, actor: str, details: dict | None = None) -> dict:
+    """Appends the row; the answer is its key, for add_to_audit."""
     put = audit_put(tenant_id, action, actor, details)["Put"]
     client("dynamodb").put_item(TableName=put["TableName"], Item=put["Item"])
+    return {k: put["Item"][k] for k in ("PK", "SK")}
+
+
+def add_to_audit(key: dict, **details) -> None:
+    """What a later step of the same request adds to its own row. The row is
+    written right after the change itself, so a step that fails never hides it."""
+    client("dynamodb").update_item(
+        TableName=tenant_table(), Key=key,
+        UpdateExpression="SET " + ", ".join(f"details.#k{i} = :v{i}" for i in range(len(details))),
+        ExpressionAttributeNames={f"#k{i}": k for i, k in enumerate(details)},
+        ExpressionAttributeValues=to_ddb({f":v{i}": val for i, val in enumerate(details.values())}))
+
+
+def audit_rows(tenant_id: str, limit: int, before: str | None = None) -> tuple[list[dict], str | None]:
+    """The newest rows (older than the cursor `before`), and the cursor for
+    the rows after them; None on the last page."""
+    start = {"ExclusiveStartKey": {"PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": before}}} if before else {}
+    rows = [from_ddb(i) for i in client("dynamodb").query(
+        TableName=tenant_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :a)",
+        ExpressionAttributeValues={":pk": {"S": f"TENANT#{tenant_id}"}, ":a": {"S": "AUDIT#"}},
+        ScanIndexForward=False, Limit=limit + 1, **start).get("Items", [])]
+    return ([{k: r.get(k) for k in ("action", "by", "at", "details")} for r in rows[:limit]],
+            rows[limit - 1]["SK"] if len(rows) > limit else None)
 
 
 def is_safe_sub(sub) -> bool:

@@ -108,9 +108,11 @@ export function Disclosure({ title, meta, defaultOpen = false, className = "", c
    Cmd+K (Ctrl+K on Windows and Linux) or the search widget opens a centred
    glass dialog over a dimmed page: a focused input, grouped results
    (Actions, Go to, Settings when typing, Recent), arrows to move, Enter to run, Esc to close. */
-/** `searchOnly`: shown only once something is typed (single settings). */
-export type PaletteItem = { id: string; group: "Actions" | "Go to" | "Settings" | "Recent"; label: string; hint?: string; icon: IconName; keywords?: string; searchOnly?: boolean; run: () => void };
-const GROUPS: PaletteItem["group"][] = ["Actions", "Go to", "Settings", "Recent"];
+/** `searchOnly`: shown only once something is typed (single settings, customers).
+ * `emptyOnly`: shown only before that (recent customers), and then its group comes first. */
+export type PaletteItem = { id: string; group: "Customers" | "Actions" | "Go to" | "Settings" | "Recent"; label: string; hint?: string; icon: IconName; keywords?: string; searchOnly?: boolean; emptyOnly?: boolean; run: () => void };
+const GROUPS: PaletteItem["group"][] = ["Customers", "Actions", "Go to", "Settings", "Recent"];
+const MAX_CUSTOMERS = 8;
 const OPEN_EVENT = "booqy:palette";
 
 export function openPalette() { window.dispatchEvent(new Event(OPEN_EVENT)); }
@@ -119,19 +121,25 @@ export function paletteShortcut(): string {
 }
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
-export function CommandPalette({ items }: { items: () => PaletteItem[] }) {
+/** `onOpen`, `loading` and `failure`: items that are fetched when the dialog opens. */
+export function CommandPalette({ items, onOpen, loading = false, failure }: {
+  items: () => PaletteItem[]; onOpen?: () => void; loading?: boolean; failure?: { text: string; retry: () => void };
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The option moved to, by id: it stays put when more results arrive. null = the first.
+  const [active, setActive] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
   const baseId = useId();
+  const retryRef = useRef<HTMLButtonElement>(null);
 
   const show = useCallback(() => {
     returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setQuery(""); setActive(0); setOpen(true);
-  }, []);
+    setQuery(""); setActive(null); setOpen(true);
+    onOpen?.();
+  }, [onOpen]);
   const close = useCallback(() => { setOpen(false); requestAnimationFrame(() => returnTo.current?.focus?.()); }, []);
 
   useEffect(() => {
@@ -150,14 +158,20 @@ export function CommandPalette({ items }: { items: () => PaletteItem[] }) {
     return () => { html.style.overflow = prev; };
   }, [open]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const all = useMemo(() => (open ? items() : []), [open]);
-  const results = useMemo(() => {
-    const q = fold(query.trim());
-    const hit = q ? all.filter((i) => fold(`${i.label} ${i.hint ?? ""} ${i.keywords ?? ""}`).includes(q)) : all.filter((i) => !i.searchOnly);
-    return GROUPS.flatMap((g) => hit.filter((i) => i.group === g));
-  }, [all, query]);
-  const current = Math.min(active, Math.max(results.length - 1, 0));
+  const all = useMemo(() => (open ? items() : []), [open, items]);
+  const q = fold(query.trim());
+  const [results, order] = useMemo(() => {
+    const hit = q ? all.filter((i) => !i.emptyOnly && fold(`${i.label} ${i.hint ?? ""} ${i.keywords ?? ""}`).includes(q)) : all.filter((i) => !i.searchOnly);
+    const first = hit.find((i) => i.emptyOnly)?.group;
+    const groups = first ? [first, ...GROUPS.filter((g) => g !== first)] : GROUPS;
+    const named = (i: PaletteItem) => (fold(i.label).includes(q) ? 0 : 1);
+    return [groups.flatMap((g) => {
+      const inGroup = hit.filter((i) => i.group === g);
+      // A customer found by its name comes before one found by its e-mail or number.
+      return g === "Customers" ? inGroup.sort((a, b) => named(a) - named(b)).slice(0, MAX_CUSTOMERS) : inGroup;
+    }), groups] as const;
+  }, [all, q]);
+  const current = Math.max(results.findIndex((i) => i.id === active), 0);
   useEffect(() => { listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [current, results]);
 
   if (!open) return null;
@@ -165,13 +179,18 @@ export function CommandPalette({ items }: { items: () => PaletteItem[] }) {
   const run = (item: PaletteItem | undefined) => { if (!item) return; setOpen(false); returnTo.current = null; item.run(); };
   const onKeyDown = (e: ReactKeyboardEvent) => {
     const n = results.length;
-    if (e.key === "ArrowDown") { e.preventDefault(); setActive(n ? (current + 1) % n : 0); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setActive(n ? (current - 1 + n) % n : 0); }
-    else if (e.key === "Home") { e.preventDefault(); setActive(0); }
-    else if (e.key === "End") { e.preventDefault(); setActive(Math.max(n - 1, 0)); }
+    const goTo = (i: number) => setActive(results[i]?.id ?? null);
+    if (e.key === "Enter" && e.target === retryRef.current) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); goTo((current + 1) % n); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); goTo((current - 1 + n) % n); }
+    else if (e.key === "Home") { e.preventDefault(); goTo(0); }
+    else if (e.key === "End") { e.preventDefault(); goTo(n - 1); }
     else if (e.key === "Enter") { e.preventDefault(); run(results[current]); }
     else if (e.key === "Escape") { e.preventDefault(); close(); }
-    else if (e.key === "Tab") e.preventDefault();
+    else if (e.key === "Tab") {
+      e.preventDefault();
+      (document.activeElement === inputRef.current ? retryRef.current : inputRef.current)?.focus();
+    }
   };
 
   let index = -1;
@@ -182,16 +201,22 @@ export function CommandPalette({ items }: { items: () => PaletteItem[] }) {
           <Icon name="search" size={18} />
           <input ref={inputRef} className="palette-input" type="text" role="combobox" aria-expanded="true"
                  aria-controls={`${baseId}-list`} aria-activedescendant={results.length ? optionId(current) : undefined}
-                 aria-autocomplete="list" autoComplete="off" spellCheck={false} placeholder="Search pages and actions"
-                 value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} />
+                 aria-autocomplete="list" autoComplete="off" spellCheck={false} placeholder="Search customers, pages, settings"
+                 value={query} onChange={(e) => { setQuery(e.target.value); setActive(null); }} />
           <kbd className="palette-kbd">Esc</kbd>
         </div>
+        {failure && (
+          <p className="palette-fail" role="alert">
+            <span>{failure.text}</span>
+            <button ref={retryRef} type="button" className="btn btn--ghost btn--small" onClick={() => { inputRef.current?.focus(); failure.retry(); }}>Try again</button>
+          </p>
+        )}
         <div className="palette-list" id={`${baseId}-list`} role="listbox" aria-label="Results" ref={listRef}>
-          {results.length === 0 && <p className="palette-empty">Nothing matches “{query.trim()}”.</p>}
-          {GROUPS.map((group, g) => {
+          {results.length === 0 && !loading && <p className="palette-empty">Nothing matches “{query.trim()}”.</p>}
+          {order.map((group) => {
             const inGroup = results.filter((r) => r.group === group);
             if (!inGroup.length) return null;
-            const headId = `${baseId}-g${g}`;
+            const headId = `${baseId}-g${GROUPS.indexOf(group)}`;
             return (
               <div key={group} role="group" aria-labelledby={headId} className="palette-group">
                 <p className="palette-group-label" id={headId}>{group}</p>
@@ -199,7 +224,7 @@ export function CommandPalette({ items }: { items: () => PaletteItem[] }) {
                   index += 1; const i = index;
                   return (
                     <div key={item.id} id={optionId(i)} role="option" aria-selected={i === current} className="palette-option"
-                         onMouseMove={() => i !== current && setActive(i)} onClick={() => run(item)}>
+                         onMouseMove={() => i !== current && setActive(item.id)} onClick={() => run(item)}>
                       <span className="palette-option-icon" aria-hidden="true"><Icon name={item.icon} size={18} /></span>
                       <span className="palette-option-label">{item.label}</span>
                       {item.hint && <span className="palette-option-hint">{item.hint}</span>}

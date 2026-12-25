@@ -116,6 +116,18 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 104, text: "Resume stuck newsletters" },
   { n: 105, text: "Deleted customers locked" },
   { n: 106, text: "Finance and billing" },
+  { n: 107, text: "Customers needing attention" },
+  { n: 108, text: "Search finds customers" },
+  { n: 109, text: "Open admin button" },
+  { n: 110, text: "Customer overview" },
+  { n: 111, text: "New customer steps" },
+  { n: 112, text: "Finance overview" },
+  { n: 113, text: "Payments table" },
+  { n: 114, text: "Customer activity history" },
+  { n: 115, text: "Operators activity" },
+  { n: 116, text: "Billing after offboarding" },
+  { n: 117, text: "Phone top bar" },
+  { n: 118, text: "Add to phone" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;

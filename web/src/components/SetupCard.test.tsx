@@ -35,11 +35,22 @@ describe("SetupCard", () => {
     };
     render(<MemoryRouter><SetupCard tenant={tenant} /></MemoryRouter>);
     const steps = within(screen.getByRole("list", { name: "Setup steps" })).getAllByRole("listitem");
-    expect(steps[0]).toHaveTextContent("Done");
-    expect(steps[1]).toHaveTextContent("Skipped");
-    expect(steps[2]).toHaveTextContent("Open");
-    expect(steps[2]).toHaveTextContent("Södermalm: done, Vasastan: open");
+    // open first, then the rest in their own order
+    expect(steps[0]).toHaveTextContent("Open");
+    expect(steps[0]).toHaveTextContent("Södermalm: done, Vasastan: open");
+    expect(steps[1]).toHaveTextContent("Done");
+    expect(steps[2]).toHaveTextContent("Skipped");
+    expect(screen.getByRole("heading", { name: "Setup 2 of 3" })).toBeInTheDocument();
+    expect(document.querySelector("details")).toBeNull();
     expect(screen.getByText(/18 Nov 2026/)).toBeInTheDocument();
+  });
+
+  it("folds the steps when finished", () => {
+    const tenant: Tenant = { ...base, setupState: { complete: true, total: 1, done: 1, skipped: 0, open: 0,
+      steps: [{ id: "dpa", labelEn: "DPA", scope: "tenant", state: "done" }] } };
+    render(<MemoryRouter><SetupCard tenant={tenant} /></MemoryRouter>);
+    expect(screen.getByRole("heading", { name: "Setup 1 of 1" })).toBeInTheDocument();
+    expect(document.querySelector("details")).not.toHaveAttribute("open");
   });
 
   it("says when it has not been checked yet", () => {

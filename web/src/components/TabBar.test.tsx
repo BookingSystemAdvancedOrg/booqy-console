@@ -83,7 +83,7 @@ describe("TabBar (phones)", () => {
     expect(you).toHaveAttribute("aria-expanded", "true");
     const sheet = screen.getByRole("dialog", { name: "Workspace" });
     const names = [...sheet.querySelectorAll<HTMLElement>("a, button")].map((e) => e.textContent?.trim());
-    expect(names).toEqual(["annaMy profile", "AWS costs", "Operators", "Website", "Settings", "Search", "Install app", "Sign out"]);
+    expect(names).toEqual(["annaMy profile", "AWS costs", "Operators", "Website", "Settings", "Install app", "Sign out"]);
     expect(document.querySelector(".main, .tabbar")?.hasAttribute("inert")).toBe(true);
     fireEvent.click(within(sheet).getByRole("button", { name: "Sign out" }));
     expect(onSignOut).toHaveBeenCalledOnce();

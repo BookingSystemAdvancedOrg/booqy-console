@@ -171,7 +171,7 @@ describe('installLiquidGlass', () => {
     vi.stubGlobal('IntersectionObserver', Obs);
     vi.stubGlobal('requestAnimationFrame', () => 1);
     document.documentElement.setAttribute('data-lg-force', 'mirror');
-    document.body.innerHTML = '<main class="main"><div class="submit-bar"></div></main><div class="palette"></div><div class="select-list"></div><div class="tabs" data-glide="track"></div>';
+    document.body.innerHTML = '<main class="main"><div class="feat-pop"></div></main><div class="lightbox"></div><div class="select-list"></div><div class="tabs" data-glide="track"></div>';
     const glass = installLiquidGlass({ registry: CONSOLE_GLASS });
     expect(glass.mode).toBe('mirror');
     expect(document.documentElement.getAttribute('data-lg')).toBe('mirror');
@@ -179,8 +179,8 @@ describe('installLiquidGlass', () => {
     expect(main.getAttribute('data-glass')).toBe('panel');
     expect(main.getAttribute('data-lg-el')).toBe('mirror');
     // nested glass sits over content: flat in WebKit
-    expect(document.querySelector('.submit-bar')!.getAttribute('data-lg-el')).toBe('flat');
-    expect(document.querySelector('.palette')!.getAttribute('data-glass-on')).toBe('scrim');
+    expect(document.querySelector('.feat-pop')!.getAttribute('data-lg-el')).toBe('flat');
+    expect(document.querySelector('.lightbox')!.getAttribute('data-glass-on')).toBe('scrim');
     expect(document.querySelector('.select-list')!.getAttribute('data-glass-over')).toBe('content');
     expect(document.querySelector('[data-glide]')!.getAttribute('data-glass')).toBe('control');
   });

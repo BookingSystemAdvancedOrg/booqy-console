@@ -56,7 +56,7 @@ sends through SES (`cognito_invites_via_ses`, on in dev) the email shows a
 | `GET /platform/plans` | plan catalog, Free last (Growth's features, price 0) and `freeDefaultUntil` |
 | `GET /platform/tenants` | all customers |
 | `POST /platform/tenants` | create (the form); `billing: {terms, priceSek?, startInvoicing, startDate?}` starts the agreement right away (invoiced in arrears from `startDate`); `planId: "free"` with `free: {preset, thenPlanId}` (as on the plan route; the end counts from `startDate`, else today) |
-| `GET/PATCH /platform/tenants/{id}` | detail (profile, domains, locations, user count, setup run, last 25 audit entries) / edit profile |
+| `GET/PATCH /platform/tenants/{id}` | detail (profile, domains, locations, user count, setup run, last 25 audit entries with `auditNext`) / edit profile. `?auditBefore=<auditNext>` gives only `{audit, auditNext}`: the 50 entries before it |
 | `PUT /platform/tenants/{id}/plan` | plan + overrides (max locations, features) + the customer's own `priceSek`; `force` to go below the current location count; a running agreement uses the new price from the next invoice. `planId: "free"` takes `free: {preset: "until_changed" \| "3m" \| "6m", thenPlanId}`: no end, or the last free day the day before the same date 3 or 6 calendar months after the day Free began (Stockholm; an unchanged preset keeps its end); 3m and 6m need `thenPlanId` and a `priceSek` above 0. Older callers may still send `free: {until: yyyy-mm-dd \| null, thenPlanId}` (left out: three months, then Starter; a new end at least 14 days ahead): no charge, Growth's features, and onto or off Free applies from the day itself; with Free, `priceSek` is the price after it |
 | `POST .../suspend`, `.../resume` | block / unblock all of the customer's users |
 | `POST .../offboard` | `{confirmSlug}`; users disabled, domains detached, website repo archived, data kept until `purgeAt` |
@@ -65,8 +65,8 @@ sends through SES (`cognito_invites_via_ses`, on in dev) the email shows a
 | `POST .../onboarding/retry` | re-run setup (failed → retry; active → fill in what was added since, e.g. VAT rates) |
 | `POST .../dev-twin` | dev only (prod 404): create or refresh the customer's dev twin, test data in every Kom igång step; 202, progress in the tenant's `devTwin` ([docs/DEV-TWINS.md](docs/DEV-TWINS.md)) |
 | `GET .../users` | every sign-in account (owners, staff, and system accounts such as the phone assistant with `system: true`, which have no sign-in and can't be changed here); `invited` = never signed in; `access` = the staff permissions as the owner sees them on Behörigheter (`null` when the customer isn't active) |
-| `POST .../users` | `{role: owner_user, name, email}` invites an owner (also while suspended, then disabled); `{role: staff_user, name, email, phone, locationId, access?: {add, remove, version}}` invites staff through manage-user, the admin's own rules; audited `user_invited` (owners `owner_invited`) |
-| `PATCH .../users/{userId}` | any of `name`, `email`, `phone`, `role`, `locationId` (staff), `access` (staff's own permissions, with the `version` from the list): manage-user and tenant-account do the change as an owner would (application `shared/console_invoke.py`); a new email is verified at once (sign-in and Glömt lösenord move, no code, sessions stay) and an invited user gets the invite again there (`inviteResent`); the contact owner (`ownerEmail`) follows; audited `user_updated` |
+| `POST .../users` | `{role: owner_user, name, email}` invites an owner (also while suspended, then disabled); `{role: staff_user, name, email, phone, locationId, access?: {add, remove, version}}` invites staff through manage-user, the admin's own rules; audited `user_invited` (owners `owner_invited`). A new owner, by invite or by role, is e-mailed to the contact owner and a changed owner address to the old one, in Swedish (`told` in the audit; nothing for the first owner) |
+| `PATCH .../users/{userId}` | any of `name`, `email`, `phone`, `role`, `locationId` (staff), `access` (staff's own permissions, with the `version` from the list): manage-user and tenant-account do the change as an owner would (application `shared/console_invoke.py`); a new email is verified at once (sign-in and Glömt lösenord move, no code, sessions stay) and an invited user gets the invite again there (`inviteResent`); the contact owner (`ownerEmail`) follows; audited `user_role_changed` and `user_updated`, each as soon as its change is made |
 | `POST .../users/{userId}/disable`, `.../enable` | disable signs the account out everywhere; audited `user_disabled`, `user_enabled` |
 | `DELETE .../users/{userId}` | signed out, sign-in, profile and pictures deleted (manage-user), staff permissions cleared, the contact owner moves to the oldest other active owner; audited `user_removed` |
 | `POST .../users/{userId}/resend-invite` | a new temporary password, only before the first sign-in (`409 already_signed_in_user`: Glömt lösenord instead); audited `user_invite_resent` |
@@ -93,7 +93,7 @@ sends through SES (`cognito_invites_via_ses`, on in dev) the email shows a
 | `POST .../zones/{domain}/simulate` | dev console only, a test customer's simulated order: `{event: approve \| reject \| expire \| records_added \| ns_switched}` |
 | `GET /platform/me/backdrops`, `POST .../upload`, `POST .../{id}/complete`, `PUT .../selected`, `DELETE .../{id}` | the signed-in operator's background image library (max 20): list `{items: [{id, url, thumbUrl, uploadedAt, width, height}], selectedId, max}` (one-hour presigned links, newest first) / presigned POST `{id, url, fields}` for `{contentType: image/jpeg\|png\|webp, size <= 10 MB, width, height}` (409 `limit_reached`) / check the upload and write a 400 px WebP thumbnail / choose one (`{id\|null}`) / delete (204). Objects under `console/<sub>/backdrops/` in the user-backdrops bucket, items `OPERATOR#<sub>` in the user-backdrops table; all deleted with the operator |
 | `GET/DELETE /platform/me/avatar`, `POST .../upload`, `POST .../complete` | the signed-in operator's profile picture: `{url\|null}` (one-hour presigned GET) / presigned POST `{url, fields}` to `console/<sub>/avatar.upload` for `{contentType: image/jpeg\|png\|webp, size <= 5 MB}` / decode, centre square, 256x256 WebP at `console/<sub>/avatar.webp`, staging deleted, `{url}` (400 `upload_missing`, `not_an_image`) / delete (204). Each operator changes only their own; `GET /platform/operators` gives every operator's `avatarUrl` (HeadObject per operator, no pointer row); deleted with the operator |
-| `GET /platform/operators`, `PATCH /platform/operators/{username}` | operators with `role` (`owner` = in `platform_owner`, else `operator`) and `canChangeEmail` (the caller's token has `platform_owner`). PATCH `{name?, email?, enabled?}`: `email` only for an owner, any operator's including their own (403 `owner_only`), set with `email_verified=true` in the same call so sign-in and password reset move to the new address at once (409 `user_exists` with `fields.email`); logged as `{"audit": "operator_email_changed"}`. Only an owner disables or deletes an owner (403 `owner_only`) |
+| `GET /platform/operators`, `PATCH /platform/operators/{username}` | operators with `role` (`owner` = in `platform_owner`, else `operator`) and `canChangeEmail` (the caller's token has `platform_owner`), and `audit`: the newest 50 entries of Booqy's own log (operators, customers offboarded or deleted). PATCH `{name?, email?, enabled?}`: `email` only for an owner, any operator's including their own (403 `owner_only`), set with `email_verified=true` in the same call so sign-in and password reset move to the new address at once (409 `user_exists` with `fields.email`); logged as `{"audit": "operator_email_changed"}`. Only an owner disables, enables or deletes an owner (403 `owner_only`) |
 
 The domain-provision workflow also invokes this Lambda directly
 (`{"workflowTask": ...}`, no `routeKey`) for its waiting and DNS steps -
@@ -123,7 +123,7 @@ not start is tried again daily - `api/src/app/billing.py`.
 | `POST .../stripe/account-link`, `POST .../stripe/sync` | Stripe onboarding link / pull the account status now |
 | `GET .../billing` | the customer's agreement (status and phase, terms, start and end, monthly price, the free period, collection, last invoiced period, past due), a preview of the next invoice and the invoices with their period and fee |
 | `POST .../billing/subscription` | start the agreement: `{collectionMethod: send_invoice \| charge_automatically, startDate?, terms: trial \| subscription, priceSek?}` (the days from `startDate` are invoiced on the next 25th; priceSek = the customer's own monthly price ex VAT) |
-| `PATCH .../billing/subscription` | `{action: cancel \| cancel_now \| keep \| convert \| use_card, offboardAtEnd?}`: cancel ends a try-out with the current period and a subscription after the notice period (offboarded automatically once the final invoice exists unless `offboardAtEnd: false`); cancel_now ends it today; keep undoes it; convert makes a try-out a subscription; use_card charges the card on file from the next invoice |
+| `PATCH .../billing/subscription` | `{action: cancel \| cancel_now \| keep \| convert \| use_card, offboardAtEnd?}`: cancel ends a try-out with the current period and a subscription after the notice period (offboarded automatically once the final invoice exists unless `offboardAtEnd: false`); cancel_now ends it today; keep undoes it; convert makes a try-out a subscription; use_card charges the card on file from the next invoice. While offboarding, offboarded or purged: cancel, keep and convert answer 409 `invalid_status` |
 | `POST .../billing/invoice` | invoice this customer's complete, not yet invoiced periods now |
 | `POST .../billing/card-link` | Stripe Checkout (setup mode) link where the restaurant adds a card |
 | `POST .../billing/invoices/{invoiceId}/remind` | Stripe re-sends the invoice email now (open invoices) |
@@ -218,10 +218,11 @@ cd api
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m pytest            # moto-backed: DynamoDB, Cognito, Step Functions, Secrets Manager, S3; Stripe is faked
+python -m pytest -n 0 tests/test_users.py -k invite   # one test: no workers to start
 
 # Web - against the dev API
 cd web
-cp .env.example .env.local  # fill in from `tofu output` (dev)
+cp .env.example .env.local  # fill in from `terraform output` (dev)
 npm install
 npm run dev                 # http://localhost:5173 (an allowed sign-in callback outside production)
 npm test                    # vitest: the Finance page, the Billing tab and the date/number helpers
@@ -238,10 +239,18 @@ new version is available" notice lists what is newer than the running build
 
 ## Deploy
 
-`.github/workflows/deploy.yml`: PRs run the tests; a push to `dev` deploys
-to dev, a push to `main` to production. The pipeline assumes
-`[dev-]platform-admin-front-end-deploy-role` via GitHub OIDC (no AWS keys),
-which can only update this repo's bucket, distribution, ECR repo and Lambda.
+| Workflow (`.github/workflows/`) | Runs on | What |
+|---|---|---|
+| `dev.yml` | push or PR to `dev` | `reusable_deploy.yml` for dev |
+| `prod.yml` | push or PR to `main` | `reusable_deploy.yml` for production |
+| `reusable_deploy.yml` | called by the two above and by `redeploy.yml` | a PR: API tests, web tests and build, no AWS access. A push: the same, then the web app (S3, CloudFront), the API image (ECR) and its blue/green release, and the smoke test (`scripts/smoke-test.sh`) |
+| `redeploy.yml` | by hand: environment, full commit SHA | rebuilds and deploys an older commit, web and API; the commit must be on the environment's branch |
+| `rollback.yml` | by hand: environment, Lambda version (empty: the one live before) | points the API's `live` alias back without a rebuild; the web app is not touched |
+| `desktop-installers.yml` | push to `dev` or `main` that changes `desktop/`, or by hand: environment | builds the desktop installers on macOS, Windows and Linux and publishes them to `/downloads/` on booqy.se (dev: dev.booqy.se) through `desktop-release-role` ([desktop/README.md](desktop/README.md)) |
+
+The deploy assumes `[dev-]platform-admin-front-end-deploy-role` via GitHub
+OIDC (no AWS keys), which can only update this repo's bucket, distribution,
+ECR repo and Lambda.
 
 One-time: the repo must be named **`booqy-console`** in the org the
 infrastructure trusts, and it needs two GitHub **environments** named exactly
@@ -249,24 +258,28 @@ infrastructure trusts, and it needs two GitHub **environments** named exactly
 environment with its own name, so PR runs and other branches can never
 deploy, and dev can never touch production.
 
-Each environment gets these **variables** (none are secrets). The
-infrastructure repo prints all of them for its account:
+The values are in `.github/config/project.env` (none are secrets), one per
+environment with the suffix `_DEV` or `_PROD`; a deploy stops before touching
+AWS when a required one is empty. The infrastructure repo prints most of them
+for its account:
 
 ```bash
-tofu output -json booqy_console_deploy      # run once with the dev state, once with production
+terraform output -json booqy_console_deploy      # run once with the dev state, once with production
 ```
 
-| Variable | What it is |
+| Value | What it is |
 |---|---|
-| `AWS_REGION` | `eu-north-1` |
-| `AWS_ROLE_ARN` | `[dev-]platform-admin-front-end-deploy-role` |
+| `AWS_REGION` | `eu-north-1` (one for both) |
+| `OIDC_ROLE_ARN` | `[dev-]platform-admin-front-end-deploy-role` (`AWS_ROLE_ARN` in the output) |
+| `CODEDEPLOY_APP`, `ALERT_TOPIC_ARN` | the blue/green release, and where its result is e-mailed |
 | `WEB_BUCKET` | the operator app's S3 bucket |
 | `CLOUDFRONT_DISTRIBUTION_ID` | its CloudFront distribution |
 | `ECR_REPOSITORY` | `[dev-]platform-tenants` |
 | `LAMBDA_FUNCTION_NAME` | `[dev-]platform-tenants` |
 | `VITE_API_URL` | the HTTP API |
 | `VITE_COGNITO_AUTHORITY` / `VITE_COGNITO_CLIENT_ID` / `VITE_COGNITO_DOMAIN` | operator pool sign-in |
-| `VITE_PLATFORM_DOMAIN` | `var.platform_domain` (empty until decided) |
+| `VITE_PLATFORM_DOMAIN` | `var.platform_domain` (optional) |
+| `SMOKE_HOST`, `SMOKE_SITES` | what the smoke test opens (optional) |
 
 What the deploy role may do - and nothing else:
 
@@ -275,7 +288,8 @@ What the deploy role may do - and nothing else:
 | web app | `s3:ListBucket`, `s3:PutObject`, `s3:DeleteObject` | the operator app bucket only |
 | cache refresh | `cloudfront:CreateInvalidation` | the operator app distribution only |
 | API image | ECR login + push (`BatchCheckLayerAvailability`, `BatchGetImage`, layer upload, `PutImage`) | the `platform-tenants` repo only (keeps the last 30 images) |
-| API release | `lambda:UpdateFunctionCode`, `GetFunction`, `GetFunctionConfiguration` | the `platform-tenants` function only - its config, env vars, IAM and routes stay in Terraform |
+| API release | `lambda:UpdateFunctionCode`, `PublishVersion`, `GetFunction`, `GetFunctionConfiguration`, `GetAlias`, `ListVersionsByFunction`, and `UpdateAlias` on `live` (rollback) | the `platform-tenants` function only - its config, env vars, IAM and routes stay in Terraform |
+| blue/green | CodeDeploy create, read and stop deployments; `sns:Publish` of the result | its own deployment group; the alert topic |
 
 Give the `prod` environment a required reviewer if production deploys should need
 an approval.

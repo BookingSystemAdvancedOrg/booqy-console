@@ -145,13 +145,15 @@ describe("billing periods are calendar months", () => {
     expect(periodOf("2026-09-25")).toEqual({ start: "2026-09-01", end: "2026-09-30" });
     expect(periodOf("2026-01-03")).toEqual({ start: "2026-01-01", end: "2026-01-31" });
     expect(nextPeriod("2026-09-30")).toEqual({ start: "2026-10-01", end: "2026-10-31" });
-    expect(periodText("2026-08-25", "2026-09-24")).toBe("25 aug till 24 sep 2026");
+    expect(periodText("2026-08-25", "2026-09-24")).toBe("25 Aug to 24 Sept 2026");
+    expect(periodText("2026-12-24", "2026-12-31")).toBe("24 to 31 Dec 2026");
+    expect(periodText("2026-12-24", "2027-01-31")).toBe("24 Dec 2026 to 31 Jan 2027");
     expect(endDateFor("trial", 3, "2026-10-21")).toBe("2026-10-31");
     expect(endDateFor("subscription", 3, "2026-10-21")).toBe("2027-01-31");
     const { monthOf, firstInvoiceText } = await import("./finance");
     expect(monthOf("2026-02-10")).toEqual({ start: "2026-02-01", end: "2026-02-28" });
     expect(firstInvoiceText("2026-11-25", "25 Nov 2026")).toBe(
-      "First invoice on 25 Nov 2026, for 25 nov till 30 nov 2026 (pro rata); then on the 1st of every month, in advance.");
+      "First invoice on 25 Nov 2026, for 25 to 30 Nov 2026 (pro rata); then on the 1st of every month, in advance.");
   });
 });
 

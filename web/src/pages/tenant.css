@@ -1,0 +1,6 @@
+/* Customer page: "Open admin" in the head, and the health rows of "At a glance". */
+.open-admin { min-height: 44px; min-width: 124px; justify-content: center; }
+span.open-admin { display: inline-block; }
+.health { display: inline-flex; align-items: center; min-height: 44px; margin-block: -8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.health .status { animation: none; transform: none; }
+.health:hover .status { text-decoration: underline; }

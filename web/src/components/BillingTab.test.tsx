@@ -117,6 +117,27 @@ describe("BillingTab", () => {
     await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledWith("t1", "keep", {}));
   });
 
+  it.each(["offboarding", "offboarded", "purged"] as const)("only ends the agreement of a customer that is %s", async (status) => {
+    const user = userEvent.setup();
+    mocks.updateSubscription.mockResolvedValue({ billing: running().billing });
+    mocks.billing.mockResolvedValue(running());
+    const { unmount } = render(<BillingTab tenant={{ ...tenant, status: status as typeof tenant.status }} cardParam={null} onChanged={() => {}} />);
+    await user.click(await screen.findByRole("button", { name: "End agreement today" }));
+    expect(mocks.updateSubscription).not.toHaveBeenCalled();               // asked first: it can't be undone
+    // the shared dialog order: the way back first, the act that can't be undone last
+    expect([...document.querySelectorAll(".modal-actions button")].map((b) => b.textContent)).toEqual(["Keep it for now", "End today"]);
+    await user.click(await screen.findByRole("button", { name: "End today" }));
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledWith("t1", "cancel_now", { offboardAtEnd: false }));
+    expect(screen.queryByRole("button", { name: "Convert to subscription" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel agreement" })).toBeNull();
+    unmount();
+    mocks.billing.mockResolvedValue(running({ endsAt: today, status: "ending" }));
+    render(<BillingTab tenant={{ ...tenant, status: status as typeof tenant.status }} cardParam={null} onChanged={() => {}} />);
+    expect(await screen.findByText(/the agreement ends on/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Keep the agreement" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "End agreement today" })).toBeNull();
+  });
+
   it("starts a new agreement after one has ended, from the day after it ended", async () => {
     const user = userEvent.setup();
     const endedOn = addDays(today, -5);

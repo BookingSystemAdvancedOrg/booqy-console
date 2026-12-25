@@ -1,7 +1,8 @@
 /* The save row (save.tsx SaveBar). Clean: rests at the end of the form, Save
-   disabled. Dirty: glass pill that follows the screen at the bottom of its
+   disabled. Dirty: a solid bar that follows the screen at the bottom of its
    form or card, above the phone's bottom bar (--tabbar-room). Ask Booqy lifts
-   itself above it (features/help/dodge.ts). Same as the admin app's. */
+   itself above it (features/help/dodge.ts). In a dialog it is the panel's
+   bottom edge. */
 
 .save-bar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
@@ -19,27 +20,43 @@
 .save-bar--dirty {
   position: sticky; bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 20;
   padding: 8px 8px 8px 18px; border-radius: var(--r-pill, 9999px);
-  /* real glass over the form (glass/consoleGlass.ts: bar) */
+  background: var(--bq-surface);
+  box-shadow: 0 10px 28px -12px rgb(26 18 14 / 0.4);
   animation: save-bar-in 220ms var(--ease) both;
 }
+:root[data-theme="dark"] .save-bar--dirty { box-shadow: 0 10px 28px -12px rgb(0 0 0 / 0.75); }
 /* a card clips (rounded corners) and its body scrolls sideways: both would
    hold the bar in place, so while it is out they clip without scrolling */
 .card:has(.save-bar--dirty), .card__body:has(.save-bar--dirty) { overflow: clip; }
 @keyframes save-bar-in { from { opacity: 0; transform: translateY(8px); } }
 
+/* a focused field scrolls clear of the bar (and the phone's bottom bar) */
+:root { --savebar-room: 88px; }
+html:has(.save-bar--dirty, .submit-bar), .modal__panel:has(.save-bar--dirty) {
+  scroll-padding-bottom: calc(var(--savebar-room) + var(--tabbar-room, 0px));
+}
+html:has(.save-bar--dirty, .submit-bar) :is(input, textarea, select, button[role="combobox"]) {
+  scroll-margin-bottom: calc(var(--savebar-room) + var(--tabbar-room, 0px));
+}
+.modal__panel:has(.save-bar--dirty) { --tabbar-room: 0px; }
+
 @media (prefers-reduced-motion: reduce) {
   .save-bar--dirty { animation: none; }
 }
 
-/* phones: the status on its own line, the buttons share the row */
+/* phones: one row, the red dot with "Unsaved", Discard and Save; a long label
+   ("Save and retry setup") takes a row of its own */
 @media (max-width: 600px) {
-  .save-bar--dirty { border-radius: var(--r-lg, 22px); padding: 10px; }
-  .save-bar--dirty .save-bar__status { flex-basis: 100%; padding-left: 6px; }
-  .save-bar--dirty > .btn, .save-bar--dirty > .save { flex: 1 1 0; min-width: 0; }
-  .save-bar--dirty > .save > .btn { width: 100%; justify-content: center; }
-  /* long labels ("Save and retry setup") wrap inside the button, never past it */
-  .save-bar--dirty .btn { padding-inline: 12px; white-space: normal; line-height: 1.2; min-height: 44px; text-align: center; }
+  :root { --savebar-room: 100px; }
+  html:has(.submit-bar) { --savebar-room: 170px; }
+  .save-bar--dirty { gap: 6px; padding: 8px 8px 8px 12px; border-radius: var(--r-lg, 22px); }
+  /* compact, so "Unsaved", Discard and "Save plan" share one row in a card at 390 */
+  .save-bar--dirty .save-bar__status { font: 600 13px/1.2 var(--sans); letter-spacing: 0; text-transform: none; gap: 6px; }
+  .card .save-bar--dirty { margin-inline: -10px; }   /* into the card's padding: Safari's text is a little wider */
+  .save-bar__more { display: none; }
+  .save-bar--dirty .btn { min-height: 44px; padding-inline: 13px; }
   .save-bar--dirty .save-btn__dot { display: none; }
+  .save-bar--dirty > .save:last-child { margin-left: auto; }
 }
 /* above the phone's bottom bar; with the keyboard open the bar is hidden */
 @media (max-width: 760px) {
@@ -47,7 +64,10 @@
   html.has-tabbar .save-bar--dirty { bottom: calc(var(--tabbar-room) + 24px); }
   html.has-tabbar.kb-open .save-bar--dirty { bottom: 8px; }
 }
-/* in a dialog the panel scrolls: the bar stays at its bottom */
-.modal__panel .save-bar--dirty { bottom: 0; }
+/* in a dialog the panel scrolls: the bar sits at its bottom edge, full width
+   (the panel's padding is 22px 24px 24px, styles.css) */
+.modal__panel .save-bar--dirty, html.has-tabbar .modal__panel .save-bar--dirty {
+  bottom: -24px; margin: 14px -24px -24px; padding: 12px 24px; border-radius: 0;
+}
 /* a quiet line at the start of a resting bar ("Last saved ...") */
 .save-bar__meta { margin-right: auto; min-width: 0; }

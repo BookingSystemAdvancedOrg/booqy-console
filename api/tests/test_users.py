@@ -146,7 +146,9 @@ def test_promote_staff_to_owner_and_back_keeps_one_owner(fns, tenant):
     assert status == 409 and body["error"] == "last_owner"
     _owner(tenant, "anna@roma.se", "Anna")
     assert call(f"PATCH {U}", p, {"role": "staff_user", "locationId": LOC})[0] == 200
-    assert _audit(tenant)[0]["details"]["roleTo"] == "staff_user"
+    entry = _audit(tenant)[0]
+    assert entry["action"] == "user_role_changed"
+    assert entry["details"] == {"target": sub, "email": "kim@roma.se", "from": "owner_user", "to": "staff_user"}
 
 
 def test_disable_enable_and_the_last_owner(fns, tenant):
@@ -412,3 +414,166 @@ def test_contact_owners_number_follows_onto_the_overview(fns, tenant, aws):
     assert status == 200, body
     row = _tenant_row(aws, tenant)
     assert row["ownerEmail"] == {"S": "anna@roma.se"} and row["ownerPhone"] == {"S": "+46701740610"}
+
+
+# --------------------------------------------- tokens a person already holds
+def _revoked(aws, tenant):
+    from app.core import from_ddb
+    return (from_ddb(_tenant_row(aws, tenant)).get("revokedSubs") or {})
+
+
+@pytest.mark.parametrize("route,body", [(f"POST {U}/disable", None), (f"DELETE {U}", None),
+                                        (f"PATCH {U}", {"role": "owner_user"})])
+def test_tokens_are_refused_before_the_account_changes(fns, tenant, aws, route, body):
+    import time
+    sub, seen = _staff(tenant), []
+    real = fns.answer
+
+    def answer(fn, c):
+        if fn == "manage-user":
+            seen.append(_revoked(aws, tenant).get(sub))
+        return real(fn, c)
+
+    fns.answer = answer
+    before = int(time.time())
+    assert call(route, {"tenantId": tenant, "userId": sub}, body)[0] == 200
+    assert len(seen) == 1 and before <= seen[0] <= time.time()
+    assert "revokedSubs" not in call("GET /platform/tenants/{tenantId}", {"tenantId": tenant})[1]["tenant"]
+
+
+def test_a_failed_change_leaves_access_closed_and_old_entries_go(fns, tenant, aws):
+    import time
+    now = int(time.time())
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET revokedSubs = :r", ExpressionAttributeValues={
+                               ":r": {"M": {"old": {"N": str(now - 3 * 3600)}, "recent": {"N": str(now - 3600)}}}})
+    sub = _staff(tenant)
+    fns.fail = (500, {"error": "boom"})
+    assert call(f"POST {U}/disable", {"tenantId": tenant, "userId": sub})[0] == 502
+    assert set(_revoked(aws, tenant)) == {"recent", sub}
+
+
+def test_a_name_change_keeps_the_sessions(fns, tenant, aws):
+    sub = _staff(tenant)
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"name": "Kim Berg"})[0] == 200
+    assert _revoked(aws, tenant) == {}
+
+
+# ------------------------------------------------- a change that stops halfway
+def _fail_on(fns, function, method, path, answer):
+    real = fns.answer
+    fns.answer = lambda fn, c: answer if (fn, c["method"], c["path"]) == (function, method, path) else real(fn, c)
+
+
+def _actions(tenant):
+    return [a["action"] for a in _audit(tenant)]
+
+
+def test_a_role_change_is_logged_when_the_email_after_it_is_taken(fns, tenant):
+    sub = _staff(tenant)
+    _fail_on(fns, "manage-user", "PUT", f"/users/{sub}", (409, {"error": "user already exists"}))
+    status, body = call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"role": "owner_user", "email": "anna@roma.se"})
+    assert status == 409 and body["error"] == "user_exists"
+    entry = _audit(tenant)[0]
+    assert entry["action"] == "user_role_changed" and "user_updated" not in _actions(tenant)
+    assert entry["details"] == {"target": sub, "email": "kim@roma.se", "from": "staff_user", "to": "owner_user"}
+
+
+def test_a_change_is_logged_when_the_permissions_fail(fns, tenant):
+    _fail_on(fns, "tenant-account", "PATCH", "/tenant", (500, {"error": "boom"}))
+    access = {"add": ["personal"], "remove": [], "version": 3}
+    status, _ = call("POST /platform/tenants/{tenantId}/users", {"tenantId": tenant},
+                     {"role": "staff_user", "email": "kim@roma.se", "name": "Kim", "phone": "070-123 45 67",
+                      "locationId": LOC, "access": access})
+    assert status == 502 and _audit(tenant)[0]["action"] == "user_invited"
+    sub = _audit(tenant)[0]["details"]["target"]
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"name": "Kim Berg", "access": access})[0] == 502
+    entry = _audit(tenant)[0]
+    assert entry["action"] == "user_updated" and entry["details"]["fields"] == ["name"]
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"access": access})[0] == 502
+    assert _audit(tenant)[0] == entry                                   # nothing changed, nothing logged
+
+
+def test_every_change_is_logged_once(fns, tenant):
+    sub = _staff(tenant)
+    p = {"tenantId": tenant, "userId": sub}
+    assert call(f"PATCH {U}", p, {"role": "owner_user"})[0] == 200
+    assert _actions(tenant)[:2] == ["user_role_changed", "user_invited"]          # the role only: no user_updated
+    _owner(tenant, "anna@roma.se", "Anna")
+    assert call(f"PATCH {U}", p, {"role": "staff_user", "locationId": LOC, "name": "Kim Berg",
+                                  "access": {"add": ["personal"], "remove": [], "version": 3}})[0] == 200
+    assert _actions(tenant)[:3] == ["user_updated", "user_role_changed", "owner_invited"]
+    details = _audit(tenant)[0]["details"]
+    assert details["fields"] == ["name", "access"] and not {"roleFrom", "roleTo"} & set(details)
+
+
+# ------------------------------------------------- who is told about an owner
+@pytest.fixture
+def sent(monkeypatch):
+    from app import mail
+    out = []
+    monkeypatch.setattr(mail, "_send_one", lambda to, subject, body, template: out.append((to, subject, body)))
+    return out
+
+
+def _told(tenant, action):
+    return next(a["details"] for a in _audit(tenant) if a["action"] == action).get("told")
+
+
+def test_the_contact_owner_hears_about_a_new_owner_but_not_the_first(fns, tenant, sent):
+    _owner(tenant, "owner@roma.se", "Maria")                          # the first one
+    assert sent == [] and _told(tenant, "owner_invited") is None
+    _owner(tenant, "luca@roma.se", "Luca")
+    ((to, subject, body),) = sent
+    assert to == "owner@roma.se" and subject == "Ny ägare i Booqy Admin"
+    assert "Luca (luca@roma.se) är nu ägare av Pizzeria Roma" in body
+    assert _told(tenant, "owner_invited") is True
+
+
+def test_the_contact_owner_hears_about_staff_made_owner(fns, tenant, sent):
+    sub = _staff(tenant)
+    p = {"tenantId": tenant, "userId": sub}
+    _owner(tenant, "owner@roma.se", "Maria")
+    assert call(f"PATCH {U}", p, {"role": "owner_user"})[0] == 200
+    assert [m[0] for m in sent] == ["owner@roma.se"] and "Kim (kim@roma.se)" in sent[0][2]
+    assert _told(tenant, "user_role_changed") is True
+    assert call(f"PATCH {U}", p, {"role": "staff_user", "locationId": LOC})[0] == 200
+    assert len(sent) == 1 and _told(tenant, "user_role_changed") is None       # back to staff: nobody is mailed
+
+
+def test_staff_made_the_first_owner_is_silent(fns, tenant, sent):
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": _staff(tenant)}, {"role": "owner_user"})[0] == 200
+    assert sent == []
+
+
+def test_an_owners_old_address_hears_about_the_new_one(fns, tenant, sent):
+    sub, staff = _owner(tenant, "owner@roma.se", "Maria"), _staff(tenant)
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"email": "maria@roma.se"})[0] == 200
+    ((to, _subject, body),) = sent
+    assert to == "owner@roma.se" and "maria@roma.se" not in body
+    assert _told(tenant, "user_updated") is True
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": staff}, {"email": "kim2@roma.se"})[0] == 200
+    assert len(sent) == 1 and _told(tenant, "user_updated") is None            # staff: nobody is mailed
+
+
+def test_a_mail_that_fails_never_stops_the_change(fns, tenant, monkeypatch):
+    from app import mail
+
+    def broken(*_a):
+        raise RuntimeError("ses down")
+
+    monkeypatch.setattr(mail, "_send_one", broken)
+    first = _owner(tenant, "owner@roma.se", "Maria")
+    _owner(tenant, "luca@roma.se", "Luca")
+    assert _told(tenant, "owner_invited") is False
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": first}, {"email": "maria@roma.se"})[0] == 200
+    assert _told(tenant, "user_updated") is False
+
+
+def test_a_dev_twin_never_mails_the_prod_owner(fns, tenant, aws, sent):
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET twinOf = :t", ExpressionAttributeValues={":t": {"S": "prod-1"}})
+    sub = _owner(tenant, "a@roma.se", "A")
+    _owner(tenant, "b@roma.se", "B")
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"email": "c@roma.se"})[0] == 200
+    assert sent == []

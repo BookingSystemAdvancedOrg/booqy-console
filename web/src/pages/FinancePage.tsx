@@ -6,7 +6,7 @@ import { CtaButton, Disclosure } from "../components/ds";
 import { BarLineChart, HBarChart, LineChart, usdTick } from "../components/charts";
 import { CountUp, Delta, deltaPct, useTrendPop } from "../components/motion";
 import PaymentsView from "../components/PaymentsView";
-import { Ring } from "../components/Ring";
+import { AttentionList, type AttentionRow } from "../components/AttentionList";
 import { Card, ErrorNotice, Modal, Notice, Status, fmtDate, useAction, useLoad } from "../components/ui";
 import { SPANS, Span, SortKey, addDays, bucketSeries, costSplitTotals, daysBetween, fmtDay, fmtInt, fmtPct, fmtRate, fmtSek, fmtUsd, grainFor, insightTitle, isoDay, matchesCustomer, periodChoices, periodLabel, previousSpanRange, sortRows, spanRange, topAndBottom, customersCsv, dailyCsv, csvName } from "../finance";
 import { NO_TREND, toneClass, trendOf } from "../trend";
@@ -191,7 +191,8 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
                 if (r) { setSyncErrors(r.sync.errors); void reload(); void paymentsReload.current?.(); }
               } },
           ]} />
-          <CtaButton label="Rebuild" onClick={() => setRebuild(true)} />
+          {/* Payments has its own filled button, "Run invoicing". */}
+          {view === "Overview" && <CtaButton label="Rebuild" onClick={() => setRebuild(true)} />}
         </div>
       </div>
 
@@ -263,39 +264,31 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
                    : wholeBill ? <>The account's whole bill in USD, as AWS Billing and Cost Explorer show it
                      {(k.unallocatedUsd ?? 0) > 0 ? <>; {fmtUsd(k.unallocatedUsd)} of it is not on the customers shown</> : null}.</> : undefined} />
             <Kpi label="Gross margin" trend={costMissing ? undefined : trends.margin} tone={marginTone === "bad" ? "bad" : undefined}
-                 value={costMissing ? <span className="kpi__pending">AWS cost not loaded yet</span> : <CountUp value={k.marginSek} format={fmtSek} />}
+                 value={costMissing ? <span className="kpi__pending">AWS cost not loaded yet</span>
+                   : k.marginSek === null ? <span className="kpi__pending">No USD/SEK rate yet</span> : <CountUp value={k.marginSek} format={fmtSek} />}
                  sub={!costMissing && k.marginPct !== null ? fmtPct(k.marginPct) : undefined}
                  info={<MarginNote fx={data.fx ?? null} recurring={recurring} months={recurringMonths(data.period)} />} />
             <Kpi label="Paying customers" value={<CountUp value={k.payingCustomers} format={(n) => fmtInt(Math.round(n))} />}
                  trend={trends.customers} />
           </section>
 
-          {/* 2. Where the money goes. */}
-          <section className="hero" aria-label="The period at a glance">
-            <div className="kpi kpi--rings">
-              {/* Shares of the MRR at the day rates; each amount in its own currency. */}
-              <Ring title="Where the MRR goes" total={costAtRate === null ? 0 : Math.max(recurring, costAtRate, 0)} centerLabel="profit"
-                    empty={costMissing ? "AWS cost not loaded yet" : recurring > 0 ? "No USD/SEK rate yet" : "No MRR yet"}
-                    segments={[
-                      { key: "margin", label: "Profit", value: Math.max(0, k.marginSek ?? 0), tone: "ink", display: fmtSek(k.marginSek) },
-                      { key: "cost", label: "AWS cost", value: costAtRate ?? 0, tone: "wine", display: fmtUsd(k.costUsd) },
-                    ]} />
-              {!data.period.locationId && (
-                <Ring delay={80} title="What the AWS cost is for" total={k.costUsd ?? 0} centerLabel="requests" empty={costMissing ? "Not loaded yet" : "No cost yet"} format={(n) => fmtUsd(n)}
-                      segments={[
-                        { key: "requests", label: "Requests", value: split.requests, tone: "ink" },
-                        { key: "baseline", label: "Baseline", value: split.baseline, tone: "wine" },
-                        { key: "email", label: "Emails", value: split.email, tone: "tan" },
-                        { key: "sms", label: "SMS", value: split.sms, tone: "sand" },
-                      ]} />
-              )}
-              <Ring delay={160} title="How much is collected" total={k.collectedSek + k.outstandingSek} centerLabel="collected" empty="Nothing invoiced"
-                    segments={[
-                      { key: "collected", label: "Collected", value: k.collectedSek, tone: "ok" },
-                      { key: "outstanding", label: "Outstanding", value: k.outstandingSek, tone: "warn" },
-                    ]} />
-            </div>
-          </section>
+          {/* 2. What needs action: unpaid customers, customers without a subscription, the nightly job. */}
+          <AttentionList rows={[
+            ...data.attention.pastDue.map((p): AttentionRow => ({
+              key: p.tenantId, name: p.name, to: `/tenants/${p.tenantId}?tab=billing`, tone: "invoice-overdue",
+              text: `Past due since ${fmtDay(p.since)}${p.status === "suspended" ? ", suspended" : ""}`,
+            })),
+            ...data.attention.noSubscription.map((p): AttentionRow => ({
+              key: p.tenantId, name: p.name, to: `/tenants/${p.tenantId}?tab=billing`, tone: "billing-trialing", text: "No subscription",
+            })),
+          ]}>
+            {data.job?.warnings?.length ? (
+              <Notice kind="warn">
+                <strong>The nightly job reported problems:</strong>
+                <ul className="plain-list">{data.job.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+              </Notice>
+            ) : null}
+          </AttentionList>
 
           {/* Cash: invoiced, collected and still owed. */}
           <section className="kpis kpis--units kpis--quiet" aria-label="Cash">
@@ -306,34 +299,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
                  tone={k.outstandingSek > 0 || pastDue > 0 ? "warn" : undefined} />
           </section>
 
-          {/* 3. What needs action: unpaid customers, customers without a subscription, the nightly job. */}
-          {(data.attention.pastDue.length > 0 || data.attention.noSubscription.length > 0) && (
-            <Notice kind="info">
-              <strong>Needs attention.</strong>
-              <ul className="plain-list">
-                {data.attention.pastDue.map((p) => (
-                  <li key={p.tenantId}>
-                    <Link to={`/tenants/${p.tenantId}?tab=billing`}>{p.name}</Link> is past due since {fmtDay(p.since)}
-                    {p.status === "suspended" ? " (suspended)" : ""}.
-                  </li>
-                ))}
-                {data.attention.noSubscription.map((p) => (
-                  <li key={p.tenantId}>
-                    <Link to={`/tenants/${p.tenantId}?tab=billing`}>{p.name}</Link> is active without a subscription
-                    {p.createdAt ? ` (customer since ${fmtDay(p.createdAt)})` : ""}.
-                  </li>
-                ))}
-              </ul>
-            </Notice>
-          )}
-          {data.job?.warnings?.length ? (
-            <Notice kind="warn">
-              <strong>The nightly job reported problems:</strong>
-              <ul className="plain-list">{data.job.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
-            </Notice>
-          ) : null}
-
-          {/* 4. Revenue and unit economics, then the charts and the per-customer detail. */}
+          {/* 3. Revenue and unit economics, then the charts and the per-customer detail. */}
           <Disclosure title="Unit economics" meta="ARPU, cost per booking and order, SMS">
             <section className="kpis kpis--quiet" aria-label="Unit economics">
               <Kpi label="ARPU" value={<CountUp value={k.arpuSek} format={fmtSek} />} trend={trends.arpu} />
@@ -360,6 +326,18 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
               <LineChart points={buckets.map((b) => ({ key: b.key, value: b.cost }))} label="AWS cost (USD)" tone="red"
                          format={(n) => fmtUsd(n)} tick={usdTick} ariaLabel={`AWS cost in USD per ${grain}`} />
             </Card>
+            {!data.period.locationId && (
+              <Card title="What the AWS cost is for">
+                {costMissing || !k.costUsd ? <p className="muted">{costMissing ? "Not loaded yet" : "No cost yet"}</p> : (
+                  <HBarChart format={(n) => fmtUsd(n)} valueLabel="Cost" ariaLabel="AWS cost by use" rows={[
+                    { key: "requests", label: "Requests", value: split.requests },
+                    { key: "baseline", label: "Baseline", value: split.baseline },
+                    { key: "email", label: "Emails", value: split.email },
+                    { key: "sms", label: "SMS", value: split.sms },
+                  ]} />
+                )}
+              </Card>
+            )}
           </div>
 
           {data.tenants.length > 1 && top.length > 0 && (

@@ -1,4 +1,5 @@
 import { isDesktopShell, showDownloadNav } from "../../desktopDownloads";
+import { showPhoneInstallNav } from "../../pwa";
 import data from "./helpKb.json";
 
 /**
@@ -103,7 +104,7 @@ export function actionAllowed(action: HelpAction): boolean {
   if (!(ROUTE_PATTERNS as readonly string[]).includes(action.to) || action.to.includes(":")) return false;
   if (action.to === "/download") return false;
   if (action.to === "/outbox" && !IS_DEV) return false;
-  if (action.hash === "desktop-app" && (isDesktopShell() || !showDownloadNav())) return false;
+  if (action.hash === "desktop-app" && (isDesktopShell() || (!showDownloadNav() && !showPhoneInstallNav()))) return false;
   if (action.hash !== undefined && !SAFE.test(action.hash)) return false;
   if (action.query !== undefined) {
     if (typeof action.query !== "object" || action.query === null) return false;
