@@ -104,6 +104,7 @@
 
   /* the last card scrolls clear of the floating Ask Booqy button */
   .table-wrap:not(.table-wrap--inner):not(.card .table-wrap):not(.modal .table-wrap) { margin-bottom: 72px; }
+  .stack > .table-wrap:not(.table-wrap--inner):not(.card .table-wrap):not(.modal .table-wrap):has(+ .card) { margin-bottom: 8px; }
 
   /* rows that open something: the whole card is the button */
   .table.table > tbody > tr.row-link { -webkit-tap-highlight-color: transparent; }

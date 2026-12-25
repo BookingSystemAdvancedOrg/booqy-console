@@ -3,8 +3,8 @@ of the operator console (Booqy Console).
 
 API Gateway has already verified the caller: an access token from the
 OPERATOR user pool, issued to the Booqy Console app client. This handler is the
-authorization check (cognito:groups must contain platform_admin; a change also
-needs the account still enabled and in the group), records who did what (audit
+authorization check (cognito:groups must contain platform_admin; the account must
+still be enabled and in the group, for reading asked at most once a minute), records who did what (audit
 rows) and dispatches on routeKey."""
 
 import json
@@ -46,6 +46,7 @@ ROUTES = {
     "POST /platform/tenants/{tenantId}/users/{userId}/disable": users.disable_user,
     "POST /platform/tenants/{tenantId}/users/{userId}/enable": users.enable_user,
     "POST /platform/tenants/{tenantId}/users/{userId}/resend-invite": users.resend_invite,
+    "POST /platform/tenants/{tenantId}/users/{userId}/reset-two-step": users.reset_two_step,
     "GET /platform/tenants/{tenantId}/locations": locations.list_locations,
     "POST /platform/tenants/{tenantId}/locations": locations.create_location,
     "PATCH /platform/tenants/{tenantId}/locations/{locationId}": locations.update_location,
@@ -213,7 +214,9 @@ def handler(event, context):
         return respond(403, {"error": "forbidden", "message": FORBIDDEN_OPERATOR})
     actor = claims.get("username") or claims.get("sub") or "unknown"
     try:
-        if not route.startswith("GET "):
+        if route.startswith("GET "):
+            operators.require_recently_active(actor)
+        else:
             operators.require_active(actor)
         req = Request(path=event.get("pathParameters") or {}, query=event.get("queryStringParameters") or {},
                       body=parse_body(event), actor=actor, claims=claims,

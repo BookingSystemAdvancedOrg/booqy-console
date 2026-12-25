@@ -1,10 +1,28 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ChangeEvent } from "react";
+import { fmtSek } from "../finance";
+import type { Plan } from "../types";
 import "./planFields.css";
 
-/** A plan card's one line: Free has no charge, else the plan's locations. */
-export function planLine(p: { free?: boolean; maxLocations: number }): string {
+/** A plan's monthly price on its card, from the plan itself. */
+export function planPrice(p: { free?: boolean; priceSek?: number | null }): string {
   if (p.free) return "No charge";
-  return p.maxLocations > 1 ? "Multiple locations" : "1 location";
+  return p.priceSek == null ? "" : `${fmtSek(p.priceSek)}/month`;
+}
+
+export const planLocations = (n: number) => `${n} location${n === 1 ? "" : "s"}`;
+
+/** One plan to pick (New customer and the Plan tab): its name, price and locations. */
+export function PlanCard({ plan, name, id, on, changed = false, onChange }: {
+  plan: Plan; name: string; id?: string; on: boolean; changed?: boolean; onChange: (e: ChangeEvent<HTMLInputElement>) => void;
+}) {
+  return (
+    <label className={`plan${on ? " plan--on" : ""}${changed ? " plan--changed" : ""}`}>
+      <input id={id} type="radio" name={name} value={plan.planId} checked={on} onChange={onChange} />
+      <strong className="plan__name">{plan.name}</strong>
+      <span>{planPrice(plan)}</span>
+      <span className="small muted">{planLocations(plan.maxLocations)}</span>
+    </label>
+  );
 }
 
 /** Where the locations stepper starts on a plan: Free 1, else the plan's number. */

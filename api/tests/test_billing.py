@@ -446,6 +446,37 @@ def test_offboarding_ends_the_agreement_today(finance, stripe, aws, tenant):
     assert status == 202 and body["subscription"]["endsAt"] == _today().isoformat()
 
 
+@pytest.mark.parametrize("locked", ["offboarding", "offboarded", "purged"])
+def test_an_offboarded_customers_agreement_never_starts_again(finance, stripe, aws, tenant, locked):
+    from app.billing import _today, next_period, period_of, run_invoicing
+    _activate(aws, tenant)
+    _start(tenant, terms="trial")
+    run_invoicing("invoicing")
+    call("POST /platform/tenants/{tenantId}/offboard", {"tenantId": tenant}, body={"confirmSlug": "pizzeria-roma"})
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET #s = :s", ExpressionAttributeNames={"#s": "status"},
+                           ExpressionAttributeValues={":s": {"S": locked}})
+    today = _today().isoformat()
+    patch = "PATCH /platform/tenants/{tenantId}/billing/subscription"
+    for action in ("keep", "cancel", "convert"):
+        status, body = call(patch, {"tenantId": tenant}, body={"action": action})
+        assert (status, body["error"], body["currentStatus"]) == (409, "invalid_status", locked)
+        assert _profile(aws, tenant)["billing"]["endsAt"] == today
+    # what ends or settles the agreement still works
+    assert call(patch, {"tenantId": tenant}, body={"action": "collection", "collectionPreference": "invoice"})[0] == 200
+    stripe["card"] = "pm_card1"
+    assert call(patch, {"tenantId": tenant}, body={"action": "use_card"})[0] == 200
+    assert call(patch, {"tenantId": tenant}, body={"action": "cancel_now"})[0] == 200
+    assert _profile(aws, tenant)["billing"]["endsAt"] == today
+    _set_billing(aws, tenant, endsAt="2026-01-31")          # an end that has passed never moves forward
+    assert call(patch, {"tenantId": tenant}, body={"action": "cancel_now"})[0] == 200
+    assert _profile(aws, tenant)["billing"]["endsAt"] == "2026-01-31"
+    _set_billing(aws, tenant, endsAt=today)
+    made = len(stripe["oneoff"])
+    next_month, _end = next_period(period_of(_today())[1])
+    assert run_invoicing("invoicing", today=next_month)["invoices"] == [] and len(stripe["oneoff"]) == made
+
+
 # ------------------------------------------------------------ invoicing in advance
 def test_first_month_pro_rata_on_the_start_day_then_every_first(finance, stripe, aws, tenant):
     """test-pizza's case: an agreement from 25 Nov, no card: 25 to 30 Nov

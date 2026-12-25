@@ -18,8 +18,10 @@ from dataclasses import replace
 from botocore.exceptions import ClientError
 
 from . import validation as v
-from .core import (LOCKED_STATUSES, ApiError, client, env, from_ddb, log, not_found, not_while, now_iso, tenant_table, to_ddb,
+from .booqy_access import tell
+from .core import (LOCKED_STATUSES, ApiError, add_to_audit, client, env, from_ddb, log, not_found, not_while, now_iso, tenant_table, to_ddb,
                    user_table, write_audit)
+from .devtwin import is_twin
 from .tenants import get_profile, tenant_users, tkey
 
 OWNER = "owner_user"
@@ -28,16 +30,22 @@ SYSTEM_PREFIX = "agent:"            # the phone assistant's account (application
 PHONE_HELP = v.PHONE_HELP
 
 
+def _sign_in(sub: str | None) -> dict:
+    """invited: never signed in yet (temporary password unused). twoStep: the
+    person turned on two-step login. A failed lookup only hides Resend invite
+    and the reset, it never fails the list."""
+    user = {}
+    if sub:
+        try:
+            user = client("cognito-idp").admin_get_user(UserPoolId=env("TENANT_USER_POOL_ID"), Username=sub)
+        except ClientError:
+            pass
+    return {"invited": user.get("UserStatus") == "FORCE_CHANGE_PASSWORD",
+            "twoStep": "SOFTWARE_TOKEN_MFA" in (user.get("UserMFASettingList") or [])}
+
+
 def _invited(sub: str | None) -> bool:
-    """Never signed in yet (temporary password unused). A failed lookup
-    only hides Resend invite, it never fails the list."""
-    if not sub:
-        return False
-    idp = client("cognito-idp")
-    try:
-        return idp.admin_get_user(UserPoolId=env("TENANT_USER_POOL_ID"), Username=sub)["UserStatus"] == "FORCE_CHANGE_PASSWORD"
-    except ClientError:
-        return False
+    return _sign_in(sub)["invited"]
 
 
 def _system(u: dict) -> bool:
@@ -68,7 +76,7 @@ def _sync_owner_phone(tenant_id: str, profile: dict, users: list[dict], actor: s
     that isn't marked yet can't leak one either."""
     if profile.get("ownerPhoneSynced") or not profile.get("ownerPhone") or profile.get("status") != "active":
         return
-    from .devtwin import fiction_phone, is_dev, is_twin     # devtwin imports this module
+    from .devtwin import fiction_phone, is_dev
     if is_twin(profile) or is_dev() and profile.get("siteKind") != "test" and not fiction_phone(profile["ownerPhone"]):
         return
     email = (profile.get("ownerEmail") or "").lower()
@@ -150,7 +158,7 @@ def list_users(req) -> tuple[int, dict]:
         if _system(u):
             row["system"] = True
         else:                                   # a few dozen at most: one AdminGetUser each
-            row["invited"] = _invited(u.get("cognitoSub"))
+            row.update(_sign_in(u.get("cognitoSub")))
         rows.append(row)
     access = None
     if profile.get("status") == "active":
@@ -161,6 +169,44 @@ def list_users(req) -> tuple[int, dict]:
     return 200, {"users": sorted(rows, key=lambda u: (bool(u.get("system")), u["role"] != OWNER,
                                                       (u.get("name") or u.get("email") or "").lower())),
                  "access": access}
+
+
+def _contact_owner(tenant_id: str, profile: dict, sub: str | None, email: str) -> str | None:
+    """Who hears that `email` becomes an owner: the contact owner as they are
+    before the change. None for a restaurant's first owner, for the contact
+    owner's own account and on a dev twin (a prod owner's address may be left
+    on it)."""
+    contact = (profile.get("ownerEmail") or "").lower()
+    if is_twin(profile) or contact == email.lower() or not _other_active_owners(tenant_id, sub):
+        return None
+    return contact
+
+
+NOT_YOU = ("Stämmer det behöver ni inte göra något. Känner ni inte igen det: svara på det här mejlet så hjälper vi "
+           "er direkt.")
+
+
+def _tell_new_owner(tenant_id: str, profile: dict, to: str, name: str, email: str) -> bool:
+    restaurant = profile.get("name") or "er restaurang"
+    return tell(tenant_id, to, "Ny ägare i Booqy Admin", (
+        f"Hej!\n\n{name or email} ({email}) är nu ägare av {restaurant} i Booqy Admin.\n\n"
+        "En ägare kan se och ändra allt, även betalningar och personal. Ni ser alla ägare under Personal i Booqy "
+        f"Admin.\n\n{NOT_YOU}"))
+
+
+def _tell_old_address(tenant_id: str, profile: dict, to: str) -> bool:
+    restaurant = profile.get("name") or "er restaurang"
+    return tell(tenant_id, to, "Er e-postadress i Booqy Admin är bytt", (
+        f"Hej!\n\nÄgarkontot för {restaurant} i Booqy Admin har fått en ny e-postadress. Den här adressen går inte "
+        f"längre att logga in med.\n\n{NOT_YOU}"))
+
+
+def _tell_two_step_reset(tenant_id: str, profile: dict, to: str, email: str) -> bool:
+    restaurant = profile.get("name") or "er restaurang"
+    return tell(tenant_id, to, "Tvåstegsinloggning avstängd i Booqy Admin", (
+        f"Hej!\n\nBooqy har stängt av tvåstegsinloggningen för {email} hos {restaurant} och loggat ut kontot överallt. "
+        "Nästa inloggning görs med bara lösenordet. Slå gärna på tvåstegsinloggning igen under Mitt konto i Booqy "
+        f"Admin.\n\n{NOT_YOU}"))
 
 
 def invite_owner(req) -> tuple[int, dict]:
@@ -177,6 +223,7 @@ def invite_owner(req) -> tuple[int, dict]:
     profile = get_profile(tenant_id)
     if profile.get("status") in LOCKED_STATUSES:
         raise ApiError(409, "invalid_status", not_while(profile['status']), currentStatus=profile["status"])
+    contact = _contact_owner(tenant_id, profile, None, email)
 
     idp, pool = client("cognito-idp"), env("TENANT_USER_POOL_ID")
     try:
@@ -211,7 +258,9 @@ def invite_owner(req) -> tuple[int, dict]:
     except ClientError as e:
         if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
-    write_audit(tenant_id, "owner_invited", req.actor, {"email": email, **({"phone": True} if phone else {})})
+    audit = write_audit(tenant_id, "owner_invited", req.actor, {"email": email, **({"phone": True} if phone else {})})
+    if contact:
+        add_to_audit(audit, told=_tell_new_owner(tenant_id, profile, contact, name, email))
     return 201, {"user": {"cognitoSub": sub, "email": email, "name": name, "role": "owner_user", "status": "active",
                           **({"phone": phone} if phone else {})}}
 
@@ -298,7 +347,7 @@ def _unlocked(profile: dict) -> None:
         raise ApiError(409, "invalid_status", not_while(profile["status"]), currentStatus=profile["status"])
 
 
-def _other_active_owners(tenant_id: str, sub: str) -> list[dict]:
+def _other_active_owners(tenant_id: str, sub: str | None) -> list[dict]:
     return sorted((u for u in tenant_users(tenant_id)
                    if u.get("role") == OWNER and u.get("cognitoSub") != sub and (u.get("status") or "active") == "active"),
                   key=lambda u: u.get("createdAt") or "")
@@ -381,7 +430,7 @@ def _set_access(tenant_id: str, actor: str, sub: str, access: dict | None) -> No
 def _row(sub: str, tenant_id: str) -> dict:
     u = _account(tenant_id, sub)
     return {**{k: u.get(k) for k in ("cognitoSub", "email", "name", "phone", "status", "locationId", "createdAt")},
-            "role": _role(u), "invited": _invited(sub)}
+            "role": _role(u), **_sign_in(sub)}
 
 
 # ------------------------------------------------------------------- routes
@@ -407,10 +456,10 @@ def create_user(req) -> tuple[int, dict]:
     user = _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "POST", "/users/invite",
                  {"name": name, "email": email, "phone": phone, "group": STAFF, "locationId": location_id})
     sub = user["cognitoSub"]
-    if access and (access["add"] or access["remove"]):
-        _set_access(tenant_id, req.actor, sub, access)
     write_audit(tenant_id, "user_invited", req.actor, {"target": sub, "email": email, "role": STAFF,
                                                         "locationId": location_id})
+    if access and (access["add"] or access["remove"]):
+        _set_access(tenant_id, req.actor, sub, access)
     return 201, {"user": _row(sub, tenant_id)}
 
 
@@ -432,16 +481,20 @@ def update_user(req) -> tuple[int, dict]:
     account = _account(tenant_id, sub)
     old_role, old_email, old_name = _role(account), (account.get("email") or "").lower(), account.get("name") or ""
     new_role = role if role and role != old_role else None
-    changed: list[str] = []
 
     if new_role:
         others = _guard_last_owner(tenant_id, account, "make staff of") if new_role == STAFF else []
         if new_role == STAFF and not (location_id or account.get("locationId")):
             raise ApiError(400, "validation_failed", "Pick the location this staff user works at.",
                            fields={"locationId": "Pick a location."})
+        contact = _contact_owner(tenant_id, profile, sub, old_email) if new_role == OWNER else None
+        _revoke_tokens(tenant_id, sub)
         _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "PUT", f"/users/{sub}/group",
               {"group": new_role, "locationId": (location_id or account.get("locationId") or "") if new_role == STAFF else ""})
-        changed.append("role")
+        audit = write_audit(tenant_id, "user_role_changed", req.actor,
+                            {"target": sub, "email": old_email, "from": old_role, "to": new_role})
+        if contact:
+            add_to_audit(audit, told=_tell_new_owner(tenant_id, profile, contact, old_name, old_email))
         if new_role == OWNER:
             _set_access(tenant_id, req.actor, sub, None)       # an owner has every area
         else:
@@ -459,15 +512,24 @@ def update_user(req) -> tuple[int, dict]:
         profile_patch["locationId"] = location_id
     if profile_patch:
         _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "PUT", f"/users/{sub}", profile_patch)
-        changed += sorted(profile_patch)
+    final_email = profile_patch.get("email", old_email)
+    details = {"target": sub, "email": final_email, "fields": sorted(profile_patch)}
+    if "email" in profile_patch:
+        details.update({"from": old_email, "to": final_email})
+    audit = write_audit(tenant_id, "user_updated", req.actor, details) if profile_patch else None
+    if "email" in profile_patch and OWNER in (old_role, final_role) and not is_twin(profile):
+        add_to_audit(audit, told=_tell_old_address(tenant_id, profile, old_email))
 
     if access is not None and final_role == STAFF:
         _set_access(tenant_id, req.actor, sub, access)
-        changed.append("access")
-    if not changed:
+        fields = [*sorted(profile_patch), "access"]
+        if audit:
+            add_to_audit(audit, fields=fields)
+        else:
+            audit = write_audit(tenant_id, "user_updated", req.actor, {**details, "fields": fields})
+    if not new_role and not audit:
         raise ApiError(400, "validation_failed", "Nothing was changed. Change a field, then save.")
 
-    final_email = profile_patch.get("email", old_email)
     if final_role == OWNER and {"email", "name", "phone"} & set(profile_patch) \
             and (profile.get("ownerEmail") or "").lower() == old_email:
         _set_primary(tenant_id, req.actor, final_email, profile_patch.get("name", old_name),
@@ -476,14 +538,8 @@ def update_user(req) -> tuple[int, dict]:
     if "email" in profile_patch and _invited(sub):
         # The temporary password went to the old address: send it to the new one.
         resent = _resend(sub)
-    details = {"target": sub, "email": final_email, "fields": changed}
-    if "email" in profile_patch:
-        details.update({"from": old_email, "to": final_email})
-    if new_role:
-        details.update({"roleFrom": old_role, "roleTo": new_role})
     if resent:
-        details["inviteResent"] = True
-    write_audit(tenant_id, "user_updated", req.actor, details)
+        add_to_audit(audit, inviteResent=True)
     return 200, {"user": _row(sub, tenant_id), "inviteResent": resent}
 
 
@@ -502,6 +558,39 @@ def _resend(sub: str) -> bool:
     return True
 
 
+# Access tokens live one hour, so an older entry stops nothing.
+REVOKED_KEEP_SECONDS = 2 * 60 * 60
+
+
+def _revoke_tokens(tenant_id: str, sub: str) -> None:
+    """Refuse the access tokens this person already holds: `revokedSubs.<sub>`
+    = now on the PROFILE row, which the restaurant functions compare with the
+    token's issue time (application shared/tenant.py revoke_tokens, the same
+    format). Before the Cognito change, so a failure there leaves access
+    closed; a new sign-in is not affected."""
+    ddb, key = client("dynamodb"), {"TableName": tenant_table(), "Key": tkey(tenant_id)}
+    now = int(time.time())
+    revoked = get_profile(tenant_id).get("revokedSubs")
+    if revoked is None:
+        ddb.update_item(**key, UpdateExpression="SET revokedSubs = if_not_exists(revokedSubs, :empty)",
+                        ConditionExpression="attribute_exists(PK)", ExpressionAttributeValues=to_ddb({":empty": {}}))
+    ddb.update_item(**key, UpdateExpression="SET revokedSubs.#sub = :now", ConditionExpression="attribute_exists(PK)",
+                    ExpressionAttributeNames={"#sub": sub}, ExpressionAttributeValues=to_ddb({":now": now}))
+    old = [(s, at) for s, at in (revoked or {}).items() if s != sub and at < now - REVOKED_KEEP_SECONDS][:25]
+    if not old:
+        return
+    try:
+        ddb.update_item(
+            **key, UpdateExpression="REMOVE " + ", ".join(f"revokedSubs.#s{i}" for i in range(len(old))),
+            # Unchanged since the read: someone revoked again meanwhile stays revoked.
+            ConditionExpression=" AND ".join(f"revokedSubs.#s{i} = :at{i}" for i in range(len(old))),
+            ExpressionAttributeNames={f"#s{i}": s for i, (s, _) in enumerate(old)},
+            ExpressionAttributeValues=to_ddb({f":at{i}": at for i, (_, at) in enumerate(old)}))
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+
+
 def _sign_out(sub: str) -> None:
     idp = client("cognito-idp")
     try:
@@ -516,6 +605,7 @@ def disable_user(req) -> tuple[int, dict]:
     _unlocked(profile)
     account = _account(tenant_id, sub)
     _guard_last_owner(tenant_id, account, "disable")
+    _revoke_tokens(tenant_id, sub)
     _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "POST", f"/users/{sub}/deactivate")
     _sign_out(sub)                                   # end open sessions now, not when the token runs out
     write_audit(tenant_id, "user_disabled", req.actor, {"target": sub, "email": account.get("email"), "role": _role(account)})
@@ -532,12 +622,41 @@ def enable_user(req) -> tuple[int, dict]:
     return 200, {"user": _row(sub, tenant_id)}
 
 
+def reset_two_step(req) -> tuple[int, dict]:
+    """The way back in for someone who lost the phone with the authenticator
+    app: two-step login goes off and every session ends, so the next sign-in
+    needs only the password. The person and the contact owner are told, in
+    case it was not they who asked."""
+    tenant_id, sub = req.path["tenantId"], req.path["userId"]
+    profile = get_profile(tenant_id)
+    _unlocked(profile)
+    account = _account(tenant_id, sub)
+    if (account.get("status") or "active") != "active":
+        raise ApiError(409, "account_disabled", "This account is disabled. Enable it first, then reset two-step login.")
+    if not _sign_in(sub)["twoStep"]:
+        raise ApiError(409, "two_step_off", "Two-step login isn't on for this account. Reload the page.")
+    _revoke_tokens(tenant_id, sub)
+    # Signed out first, and a failure stops here: two-step login is then still
+    # on, the button still there, and nothing was turned off without a trace.
+    idp, who = client("cognito-idp"), {"UserPoolId": env("TENANT_USER_POOL_ID"), "Username": sub}
+    idp.admin_user_global_sign_out(**who)
+    idp.admin_set_user_mfa_preference(**who, SoftwareTokenMfaSettings={"Enabled": False, "PreferredMfa": False})
+    email = (account.get("email") or "").lower()
+    audit = write_audit(tenant_id, "user_two_step_reset", req.actor,
+                        {"target": sub, "email": account.get("email"), "role": _role(account)})
+    if not is_twin(profile):
+        to = sorted({email, (profile.get("ownerEmail") or "").lower()} - {""})
+        add_to_audit(audit, told=all([_tell_two_step_reset(tenant_id, profile, address, email) for address in to]))
+    return 200, {"user": _row(sub, tenant_id)}
+
+
 def delete_user(req) -> tuple[int, dict]:
     tenant_id, sub = req.path["tenantId"], req.path["userId"]
     profile = get_profile(tenant_id)
     _unlocked(profile)
     account = _account(tenant_id, sub)
     others = _guard_last_owner(tenant_id, account, "remove")
+    _revoke_tokens(tenant_id, sub)
     _sign_out(sub)
     # manage-user deletes the sign-in, the profile row and their pictures.
     _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "DELETE", f"/users/{sub}")

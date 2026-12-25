@@ -6,6 +6,7 @@ import { DesktopAppCard } from "../components/DesktopAppCard";
 import { CHOICES, detectPhone, knownInstalled, setKnownInstalled, stepsFor, useInstallOffered } from "./install";
 import { InstallCard } from "./InstallGuide";
 import { installPwa } from "../pwa";
+import { PhoneDrawing } from "./PhoneDrawing";
 
 const IOS = (v: string, tail = `Version/${v} Mobile/15E148 Safari/604.1`) =>
   `Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${tail}`;
@@ -265,5 +266,20 @@ describe("Settings", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show the steps again" }));
     // For a new phone: from the first step, not only the last.
     expect(screen.getByText("Step 1 of 5")).toBeInTheDocument();
+  });
+});
+
+describe("the drawings show the app as the phone does", () => {
+  it("has Booqy's icon in the Add sheet, and nothing under the app's name on the home screen", () => {
+    const { container, rerender } = render(<PhoneDrawing tablet={false} drawing={{ kind: "addsheet", toggle: true }} />);
+    expect(container.querySelector("image")).toHaveAttribute("href", "/pwa/icon-180.v1.png");
+    rerender(<PhoneDrawing tablet={false} drawing={{ kind: "home", label: "Console" }} />);
+    const name = [...container.querySelectorAll("text")].find((t) => t.textContent === "Console")!;
+    const [x, y] = [Number(name.getAttribute("x")), Number(name.getAttribute("y"))];
+    const under = [...container.querySelectorAll("rect.pd-line")].filter((r) => {
+      const at = (k: string) => Number(r.getAttribute(k));
+      return x > at("x") - 10 && x < at("x") + at("width") + 10 && y + 8 > at("y") && y - 8 < at("y") + at("height");
+    });
+    expect(under).toHaveLength(0);
   });
 });

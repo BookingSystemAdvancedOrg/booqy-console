@@ -92,7 +92,7 @@ function AddSheet({ toggle }: { toggle: boolean }) {
       <rect x={146} y={34} width={48} height={36} rx={18} className="pd-target" />
       <Label x={170} y={52} anchor="middle" on>Add</Label>
       <rect x={26} y={88} width={168} height={52} rx={12} className="pd-screen" />
-      <image href="/pwa/icon-180.v1.png" x={36} y={98} width={32} height={32} />
+      <image href="/pwa/icon-180.v1.png" x={34} y={96} width={36} height={36} />
       <Label x={78} y={114}>Booqy Console</Label>
       {toggle && (
         <>

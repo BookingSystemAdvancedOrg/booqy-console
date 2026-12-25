@@ -350,6 +350,8 @@ export interface TenantDetail {
   userCount: number;
   onboarding: { status: string; startDate: string; stopDate?: string } | null;
   audit: AuditEntry[];
+  /** Cursor of the older entries (api.tenantAudit); null or missing: that was all. */
+  auditNext?: string | null;
   /** Guest SMS sent this calendar month against the smsPerMonth allowance. */
   smsUsage?: SmsUsage;
 }
@@ -376,6 +378,8 @@ export interface TenantUser {
   createdAt?: string;
   /** Never signed in yet (temporary password unused). */
   invited?: boolean;
+  /** Signs in with a code from an authenticator app too. */
+  twoStep?: boolean;
   /** A feature's own account (the phone assistant): no sign-in, nothing to change. */
   system?: boolean;
 }
@@ -433,6 +437,8 @@ export interface OperatorList {
   operators: OperatorAccount[];
   /** The signed-in operator is an owner (from their token). */
   canChangeEmail: boolean;
+  /** Booqy's own activity, newest first: operators, and customers offboarded or deleted. */
+  audit: AuditEntry[];
 }
 
 /** Dev mail outbox (GET /platform/outbox) - dev only. */

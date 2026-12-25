@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
-import { VIEWPORTS, CROSS_BROWSER, layoutAudit, fullAudit, axeIssues, assertNoIssues, record, setTheme, STABLE_CSS, type Issue } from '../lib/ui-audit'
+import { VIEWPORTS, CROSS_BROWSER, layoutAudit, fullAudit, assertNoIssues, record, setTheme, STABLE_CSS, type Issue } from '../lib/ui-audit'
+import { axeIssues } from '../lib/painted-contrast'
 import { fakeSession, stubApi } from '../lib/ui-fixtures'
 
 /** Key console interactions at phone (390) and desktop (1440), light and dark. */
@@ -56,7 +57,7 @@ for (const vp of SIZES) {
       const issues: Issue[] = []
       // The Overview tab has no dialog: the old /Edit|Suspend/ match picked the
       // "Suspend or offboard" tab or the inline Company edit. Locations has one.
-      const locations = page.getByRole('button', { name: /^Locations/ }).first()
+      const locations = page.getByRole('tab', { name: /^Locations/ }).first()
       if (await locations.count()) { await locations.click(); await page.waitForTimeout(300) }
       const btn = page.getByRole('button', { name: /Add location/i }).first()
       if (await btn.count()) {
@@ -95,7 +96,10 @@ for (const vp of SIZES) {
     test(`help assistant ${vp.name} ${theme}`, async ({ page }, info) => {
       await open(page, '/', vp, theme)
       const issues: Issue[] = []
-      await page.locator('.help-launcher').click()
+      // Phones: the button is in the top bar and the floating one is gone.
+      const bar = page.locator('.topbar').getByRole('button', { name: 'Ask Booqy' })
+      if (phone) await expect(page.locator('.help-launcher')).toBeHidden()
+      await (phone ? bar : page.locator('.help-launcher')).click()
       const panel = page.locator('.help-panel')
       await expect(panel).toBeVisible()
       await page.waitForTimeout(400)
@@ -118,6 +122,12 @@ for (const vp of VIEWPORTS.filter((v) => ['390', '820p', '1440'].includes(v.name
       await open(page, '/finance', vp, theme)
       const issues: Issue[] = []
       const trigger = page.getByRole('combobox', { name: 'Billing period' })
+      // Phones: the filters are behind one chip, in a bottom sheet (FilterSheet).
+      const filters = page.getByRole('dialog', { name: 'Filters' })
+      if (phone) {
+        await page.getByRole('button', { name: /^Filters/ }).click()
+        await expect(filters).toBeVisible()
+      }
       await trigger.scrollIntoViewIfNeeded()
       await trigger.click()
       const list = page.getByRole('listbox')
@@ -152,6 +162,14 @@ for (const vp of VIEWPORTS.filter((v) => ['390', '820p', '1440'].includes(v.name
       await page.keyboard.press('Enter')
       await expect(list).toBeHidden()
       if ((await trigger.textContent()) === was) issues.push({ kind: 'dropdown-keys', severity: 'high', message: 'Enter did not pick the next period' })
+      if (phone) {
+        // Escape closed the list only; Done closes the sheet and the chip says the pick
+        await expect(filters).toBeVisible()
+        const picked = ((await trigger.textContent()) ?? '').replace(' (now)', '').trim()
+        await filters.getByRole('button', { name: 'Done' }).click()
+        await expect(filters).toHaveCount(0)
+        await expect(page.getByRole('button', { name: /^Filters/ })).toContainText(picked)
+      }
       record(info, 'console', 'interaction:dropdown', vp.name, theme, issues)
       assertNoIssues(issues)
     })
@@ -186,7 +204,7 @@ for (const vp of VIEWPORTS.filter((v) => ['390', '820p', '1440'].includes(v.name
     const phone = vp.kind === 'phone'
     test(`accounts on the Users tab ${vp.name} ${theme}`, async ({ page }, info) => {
       await open(page, '/tenants/t1', vp as (typeof SIZES)[number], theme)
-      await page.getByRole('button', { name: 'Users', exact: true }).first().click()
+      await page.getByRole('tab', { name: 'Users', exact: true }).first().click()
       await page.getByText('Sara Servis').first().waitFor()
       await page.waitForTimeout(300)
       const issues: Issue[] = [...(await fullAudit(page, opts(phone))).filter((i) => i.kind !== 'tap-target')]

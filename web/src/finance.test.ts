@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  bucketKey, bucketSeries, canCredit, customerInvoices, daysBetween, fmtDay, fmtPct, periodLabel, fmtSek, fmtUsd, fmtRate, grainFor, invoiceStatus, isOverdue, matchesCustomer, parseSek, periodBefore, periodChoices, previousSpanRange, sortRows, spanRange, topAndBottom,
+  bucketKey, bucketSeries, costPoints, canCredit, customerInvoices, daysBetween, fmtDay, fmtPct, periodLabel, fmtSek, fmtUsd, fmtRate, grainFor, invoiceStatus, isOverdue, matchesCustomer, parseSek, periodBefore, periodChoices, previousSpanRange, sortRows, spanRange, topAndBottom,
 } from "./finance";
 import type { FinancePoint, FinanceTenantRow } from "./types";
 
@@ -89,6 +89,16 @@ describe("series", () => {
     expect(weeks.map((b) => b.key)).toEqual(["2026-10-19", "2026-10-26"]);
     expect(weeks[0]).toMatchObject({ revenue: 300, collected: 50, cost: 25, mrr: 990, bookings: 3, orders: 1 });
   });
+
+  it("ends the cost line at the last day AWS has a cost for", () => {
+    const day = (d: string, costUsd: number) => ({ day: d, costUsd, invoicedSek: 0, paidSek: 0, mrrSek: 0, bookings: 0, orders: 0, requests: 0, activeTenants: 0 }) as FinancePoint;
+    const days = [day("2026-10-01", 3), day("2026-10-02", 0), day("2026-10-03", 4), day("2026-10-04", 0), day("2026-10-05", 0)];
+    const keys = (o?: Parameters<typeof costPoints>[2]) => costPoints(days, "day", o).map((p) => p.key.slice(-2));
+    expect(keys({ costAsOf: "2026-10-04" })).toEqual(["01", "02", "03", "04"]);        // one customer can cost 0 on a known day
+    expect(keys({ costAsOf: "2026-10-04", wholeBill: true })).toEqual(["01", "02", "03"]);   // stored before AWS booked it
+    expect(keys()).toHaveLength(5);
+    expect(costPoints(days, "week", { costAsOf: "2026-10-03" })).toEqual([{ key: "2026-09-28", value: 7 }]);
+  });
 });
 
 function row(name: string, marginSek: number, extra: Partial<FinanceTenantRow> = {}): FinanceTenantRow {
@@ -145,13 +155,15 @@ describe("billing periods are calendar months", () => {
     expect(periodOf("2026-09-25")).toEqual({ start: "2026-09-01", end: "2026-09-30" });
     expect(periodOf("2026-01-03")).toEqual({ start: "2026-01-01", end: "2026-01-31" });
     expect(nextPeriod("2026-09-30")).toEqual({ start: "2026-10-01", end: "2026-10-31" });
-    expect(periodText("2026-08-25", "2026-09-24")).toBe("25 aug till 24 sep 2026");
+    expect(periodText("2026-08-25", "2026-09-24")).toBe("25 Aug to 24 Sept 2026");
+    expect(periodText("2026-12-24", "2026-12-31")).toBe("24 to 31 Dec 2026");
+    expect(periodText("2026-12-24", "2027-01-31")).toBe("24 Dec 2026 to 31 Jan 2027");
     expect(endDateFor("trial", 3, "2026-10-21")).toBe("2026-10-31");
     expect(endDateFor("subscription", 3, "2026-10-21")).toBe("2027-01-31");
     const { monthOf, firstInvoiceText } = await import("./finance");
     expect(monthOf("2026-02-10")).toEqual({ start: "2026-02-01", end: "2026-02-28" });
     expect(firstInvoiceText("2026-11-25", "25 Nov 2026")).toBe(
-      "First invoice on 25 Nov 2026, for 25 nov till 30 nov 2026 (pro rata); then on the 1st of every month, in advance.");
+      "First invoice on 25 Nov 2026, for 25 to 30 Nov 2026 (pro rata); then on the 1st of every month, in advance.");
   });
 });
 

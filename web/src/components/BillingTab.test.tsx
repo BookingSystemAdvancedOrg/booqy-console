@@ -5,7 +5,7 @@ import type { Billing, BillingView, Invoice, Tenant } from "../types";
 import { endDateFor, monthOf, isoDay, addDays, fmtDay } from "../finance";
 
 const mocks = vi.hoisted(() => ({
-  billing: vi.fn(), startSubscription: vi.fn(), updateSubscription: vi.fn(), cardLink: vi.fn(), remindInvoice: vi.fn(), invoiceNow: vi.fn(), creditNotes: vi.fn(),
+  billing: vi.fn(), startSubscription: vi.fn(), updateSubscription: vi.fn(), cardLink: vi.fn(), remindInvoice: vi.fn(), invoiceNow: vi.fn(), creditNotes: vi.fn(), operators: vi.fn(),
 }));
 vi.mock("../api", async (importOriginal) => ({ api: mocks, ApiError: (await importOriginal<typeof import("../api")>()).ApiError }));
 
@@ -62,6 +62,16 @@ describe("BillingTab", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
+  it.each([
+    ["the operator's name", "id-1", "Anna A"], ["a former operator", "id-gone", "a former operator"], ["the nightly job", "dunning", "Booqy (automatic)"],
+  ])("says who started the agreement: %s", async (_what, startedBy, shown) => {
+    mocks.billing.mockResolvedValue(running({ startedAt: "2026-09-10T10:00:00Z", startedBy }));
+    mocks.operators.mockResolvedValue({ operators: [{ username: "id-1", name: "Anna A", email: "anna@booqy.test" }], canChangeEmail: false });
+    render(<BillingTab tenant={tenant} cardParam={null} onChanged={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/^10 Sept 2026/)).toHaveTextContent(`by ${shown}`));
+    expect(screen.queryByText(/id-/)).toBeNull();
+  });
+
   it("shows a running try-out with the next invoice and converts it", async () => {
     const user = userEvent.setup();
     mocks.billing.mockResolvedValue(running());
@@ -115,6 +125,27 @@ describe("BillingTab", () => {
     expect(await screen.findByText(/1 invoice created/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Keep the agreement" }));
     await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledWith("t1", "keep", {}));
+  });
+
+  it.each(["offboarding", "offboarded", "purged"] as const)("only ends the agreement of a customer that is %s", async (status) => {
+    const user = userEvent.setup();
+    mocks.updateSubscription.mockResolvedValue({ billing: running().billing });
+    mocks.billing.mockResolvedValue(running());
+    const { unmount } = render(<BillingTab tenant={{ ...tenant, status: status as typeof tenant.status }} cardParam={null} onChanged={() => {}} />);
+    await user.click(await screen.findByRole("button", { name: "End agreement today" }));
+    expect(mocks.updateSubscription).not.toHaveBeenCalled();               // asked first: it can't be undone
+    // the shared dialog order: the way back first, the act that can't be undone last
+    expect([...document.querySelectorAll(".modal-actions button")].map((b) => b.textContent)).toEqual(["Keep it for now", "End today"]);
+    await user.click(await screen.findByRole("button", { name: "End today" }));
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledWith("t1", "cancel_now", { offboardAtEnd: false }));
+    expect(screen.queryByRole("button", { name: "Convert to subscription" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel agreement" })).toBeNull();
+    unmount();
+    mocks.billing.mockResolvedValue(running({ endsAt: today, status: "ending" }));
+    render(<BillingTab tenant={{ ...tenant, status: status as typeof tenant.status }} cardParam={null} onChanged={() => {}} />);
+    expect(await screen.findByText(/the agreement ends on/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Keep the agreement" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "End agreement today" })).toBeNull();
   });
 
   it("starts a new agreement after one has ended, from the day after it ended", async () => {

@@ -127,7 +127,8 @@ export function CommandPalette({ items, onOpen, loading = false, failure }: {
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The option moved to, by id: it stays put when more results arrive. null = the first.
+  const [active, setActive] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
@@ -136,7 +137,7 @@ export function CommandPalette({ items, onOpen, loading = false, failure }: {
 
   const show = useCallback(() => {
     returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setQuery(""); setActive(0); setOpen(true);
+    setQuery(""); setActive(null); setOpen(true);
     onOpen?.();
   }, [onOpen]);
   const close = useCallback(() => { setOpen(false); requestAnimationFrame(() => returnTo.current?.focus?.()); }, []);
@@ -170,7 +171,7 @@ export function CommandPalette({ items, onOpen, loading = false, failure }: {
       return g === "Customers" ? inGroup.sort((a, b) => named(a) - named(b)).slice(0, MAX_CUSTOMERS) : inGroup;
     }), groups] as const;
   }, [all, q]);
-  const current = Math.min(active, Math.max(results.length - 1, 0));
+  const current = Math.max(results.findIndex((i) => i.id === active), 0);
   useEffect(() => { listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [current, results]);
 
   if (!open) return null;
@@ -178,11 +179,12 @@ export function CommandPalette({ items, onOpen, loading = false, failure }: {
   const run = (item: PaletteItem | undefined) => { if (!item) return; setOpen(false); returnTo.current = null; item.run(); };
   const onKeyDown = (e: ReactKeyboardEvent) => {
     const n = results.length;
+    const goTo = (i: number) => setActive(results[i]?.id ?? null);
     if (e.key === "Enter" && e.target === retryRef.current) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); setActive(n ? (current + 1) % n : 0); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setActive(n ? (current - 1 + n) % n : 0); }
-    else if (e.key === "Home") { e.preventDefault(); setActive(0); }
-    else if (e.key === "End") { e.preventDefault(); setActive(Math.max(n - 1, 0)); }
+    if (e.key === "ArrowDown") { e.preventDefault(); goTo((current + 1) % n); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); goTo((current - 1 + n) % n); }
+    else if (e.key === "Home") { e.preventDefault(); goTo(0); }
+    else if (e.key === "End") { e.preventDefault(); goTo(n - 1); }
     else if (e.key === "Enter") { e.preventDefault(); run(results[current]); }
     else if (e.key === "Escape") { e.preventDefault(); close(); }
     else if (e.key === "Tab") {
@@ -199,8 +201,8 @@ export function CommandPalette({ items, onOpen, loading = false, failure }: {
           <Icon name="search" size={18} />
           <input ref={inputRef} className="palette-input" type="text" role="combobox" aria-expanded="true"
                  aria-controls={`${baseId}-list`} aria-activedescendant={results.length ? optionId(current) : undefined}
-                 aria-autocomplete="list" autoComplete="off" spellCheck={false} placeholder="Search customers, pages, settings"
-                 value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} />
+                 aria-autocomplete="list" autoComplete="off" spellCheck={false} placeholder="Search Booqy"
+                 value={query} onChange={(e) => { setQuery(e.target.value); setActive(null); }} />
           <kbd className="palette-kbd">Esc</kbd>
         </div>
         {failure && (
@@ -222,7 +224,7 @@ export function CommandPalette({ items, onOpen, loading = false, failure }: {
                   index += 1; const i = index;
                   return (
                     <div key={item.id} id={optionId(i)} role="option" aria-selected={i === current} className="palette-option"
-                         onMouseMove={() => i !== current && setActive(i)} onClick={() => run(item)}>
+                         onMouseMove={() => i !== current && setActive(item.id)} onClick={() => run(item)}>
                       <span className="palette-option-icon" aria-hidden="true"><Icon name={item.icon} size={18} /></span>
                       <span className="palette-option-label">{item.label}</span>
                       {item.hint && <span className="palette-option-hint">{item.hint}</span>}

@@ -49,9 +49,12 @@ html:has(.save-bar--dirty, .submit-bar) :is(input, textarea, select, button[role
 @media (max-width: 600px) {
   :root { --savebar-room: 100px; }
   html:has(.submit-bar) { --savebar-room: 170px; }
-  .save-bar--dirty { gap: 8px; padding: 8px 8px 8px 14px; border-radius: var(--r-lg, 22px); }
+  .save-bar--dirty { gap: 6px; padding: 8px 8px 8px 12px; border-radius: var(--r-lg, 22px); }
+  /* compact, so "Unsaved", Discard and "Save plan" share one row in a card at 390 */
+  .save-bar--dirty .save-bar__status { font: 600 13px/1.2 var(--sans); letter-spacing: 0; text-transform: none; gap: 6px; }
+  .card .save-bar--dirty { margin-inline: -10px; }   /* into the card's padding: Safari's text is a little wider */
   .save-bar__more { display: none; }
-  .save-bar--dirty .btn { min-height: 44px; padding-inline: 16px; }
+  .save-bar--dirty .btn { min-height: 44px; padding-inline: 13px; }
   .save-bar--dirty .save-btn__dot { display: none; }
   .save-bar--dirty > .save:last-child { margin-left: auto; }
 }

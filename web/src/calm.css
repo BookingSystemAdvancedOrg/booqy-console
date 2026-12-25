@@ -173,12 +173,40 @@ tbody > tr:nth-child(7) { --row-i: 6; }
 
 /* --- Customers on tablets: the columns that fit, every number labelled -------- */
 .customers-table td, .customers-table .num-tab { font-variant-numeric: tabular-nums; }
-@media (min-width: 641px) and (max-width: 1100px) {
-  .customers-table [data-col] { display: none; }
+.table-wrap:has(> .customers-table) { container-type: inline-size; }
+@media (min-width: 641px) {
+  /* rows of 56 to 72 px */
+  .customers-table > tbody > tr { height: 56px; }
+  .customers-table > tbody > tr > td { padding-block: 9px; }
+  .customers-table--one-status [data-col="status"] { display: none; }
+  @container (max-width: 1249px) {
+    .customers-table :is([data-col="site"], [data-col="created"]) { display: none; }
+  }
+  /* a laptop keeps every column without sideways scroll */
+  @container (max-width: 1100px) {
+    .table-wrap .customers-table :is(th, td) { padding-inline: 8px; }
+    .table-wrap .customers-table :is(th, td):first-child { padding-left: 16px; }
+    .table-wrap .customers-table :is(th, td):last-child { padding-right: 16px; }
+  }
 }
+/* a search covers every status: the chips and the pill rest (a press picks one again) */
+.tenants-toolbar--searching :is(.chips, .tenants-filter) { opacity: 0.6; }
 @media (max-width: 640px) {
   .table.table.customers-table > tbody > tr.row-link > td.cell-badge.cell-badge--same { display: none; }
 }
+
+/* --- "Needs attention" (AttentionList): the worst first, each a 48 px row ------ */
+.attention { margin-bottom: 22px; }
+.attention .card { margin-bottom: 0; }
+.attention__list { list-style: none; margin: 0; padding: 0; }
+.attention__list li + li { border-top: 1px solid var(--paper-line); }
+.attention__row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 2px; color: inherit; text-decoration: none; }
+.attention__row:hover .attention__name { text-decoration: underline; }
+.attention__name { flex: 1; min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attention__row .status { flex: none; animation: none; }
+.attention__chev { flex: none; margin-right: 4px; font-size: 20px; line-height: 1; opacity: 0.55; }
+.attention__chev::before { content: "\203A"; }
+.attention__more { margin-top: 8px; min-height: 44px; }
 
 /* --- empty facts: a quiet dash, many fold into one row (TenantPage CompanyRows) --- */
 .dl .dl-empty { color: var(--print-2); font-weight: 400; }

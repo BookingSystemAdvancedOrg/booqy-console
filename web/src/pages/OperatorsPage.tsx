@@ -7,11 +7,13 @@ import { RowButton } from "../components/RowButton";
 import { RowActions } from "../components/RowActions";
 import { FormEvent, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
-import { ErrorNotice, Field, Modal, ModalActions, Notice, fmtDate, useAction, useLoad, focusFirstError } from "../components/ui";
+import { Card, ErrorNotice, Field, Modal, ModalActions, Notice, fmtDate, useAction, useLoad, focusFirstError } from "../components/ui";
 import type { OperatorAccount } from "../types";
 import { RefreshButton, SaveBar, useDirty } from "../components/save";
 import { SkelPage, SkelTable } from "../components/Skeleton";
 import { InfoTip } from "../components/StepFlow";
+import { AuditTimeline } from "../components/AuditTimeline";
+import { operatorNames } from "../activity";
 import { EmailField } from "../components/EmailField";
 
 function state(o: OperatorAccount): { label: string; cls: string } {
@@ -33,6 +35,7 @@ export default function OperatorsPage({ me }: { me: string }) {
   const list = data?.operators;
   const canChangeEmail = data?.canChangeEmail === true;
   const rows = [...(list ?? [])].sort((a, b) => (a.username === me ? -1 : b.username === me ? 1 : a.email.localeCompare(b.email)));
+  const nameOf = operatorNames(list);
   const activeCount = (list ?? []).filter((o) => o.enabled).length;
   const avatarFor = (o: OperatorAccount) => (o.username === me ? (myAvatar.url ?? o.avatarUrl) : o.avatarUrl);
 
@@ -63,6 +66,7 @@ export default function OperatorsPage({ me }: { me: string }) {
 
       {/* A failed load is not an empty list: no "No operators" under the error. */}
       {loading && !data ? <SkelPage label="Loading operators"><SkelTable rows={4} cols={4} /></SkelPage> : data && (
+        <div className="stack">
         <div className="table-wrap">
           <table className="table table--fold operators-table">
             <thead>
@@ -74,7 +78,7 @@ export default function OperatorsPage({ me }: { me: string }) {
                 const s = state(o);
                 const self = o.username === me;
                 const lastActive = o.enabled && activeCount <= 1;
-                // Only an owner disables or deletes an owner (the API checks it too).
+                // Only an owner disables, enables or deletes an owner (the API checks it too).
                 const ownerOnly = o.role === "owner" && !canChangeEmail;
                 return (
                   // Every operator may edit every operator: the whole row opens Edit
@@ -118,7 +122,8 @@ export default function OperatorsPage({ me }: { me: string }) {
                             Disable
                           </button>
                         ) : (
-                          <button className="row-action" disabled={row.busy}
+                          <button className="row-action" disabled={row.busy || ownerOnly}
+                                  title={ownerOnly ? "Only an owner can enable an owner" : undefined}
                                   onClick={() => act(() => api.updateOperator(o.username, { enabled: true }),
                                                      `${o.email} can sign in again.`)}>
                             Enable
@@ -136,6 +141,8 @@ export default function OperatorsPage({ me }: { me: string }) {
               })}
             </tbody>
           </table>
+        </div>
+        <Card title="Activity"><AuditTimeline rows={data.audit} nameOf={nameOf} /></Card>
         </div>
       )}
 

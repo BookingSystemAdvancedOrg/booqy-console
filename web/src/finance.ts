@@ -169,6 +169,14 @@ export function bucketSeries(series: FinancePoint[], grain: Grain): Bucket[] {
   return [...map.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
+/** The AWS cost over time, without the days Cost Explorer has no cost for yet (it lags about a day): the line ends there
+ * instead of falling to 0. A day can also be stored before AWS has booked it: the whole bill (`wholeBill`) is never 0. */
+export function costPoints(series: FinancePoint[], grain: Grain, opts: { costAsOf?: string | null; wholeBill?: boolean } = {}): { key: string; value: number }[] {
+  const days = [...series].sort((a, b) => (a.day < b.day ? -1 : 1)).filter((p) => !opts.costAsOf || p.day <= opts.costAsOf);
+  while (opts.wholeBill && days.length && !Number(days[days.length - 1].costUsd)) days.pop();
+  return bucketSeries(days, grain).map((b) => ({ key: b.key, value: b.cost }));
+}
+
 export function topAndBottom<T extends { marginSek: number | null }>(rows: T[], n: number): { top: T[]; bottom: T[] } {
   const sorted = rows.filter((r) => r.marginSek !== null).sort((a, b) => (b.marginSek ?? 0) - (a.marginSek ?? 0));
   if (sorted.length <= n * 2) return { top: sorted, bottom: [] };
@@ -248,8 +256,6 @@ export function addMonths(iso: string, n: number): string {
 }
 
 // --- billing periods: calendar months -----------------------------------------------
-const SV_MONTHS = ["jan", "feb", "mars", "apr", "maj", "juni", "juli", "aug", "sep", "okt", "nov", "dec"];
-
 /** The period a day falls in: its calendar month. */
 export function periodOf(iso: string): { start: string; end: string } {
   const d = parseDay(iso.slice(0, 10));
@@ -260,10 +266,15 @@ export function nextPeriod(endIso: string): { start: string; end: string } {
   return periodOf(addDays(endIso, 1));
 }
 
+/** "24 to 31 Dec 2026", "25 Aug to 24 Sept 2026": both ends, the shared month and year once. */
 export function periodText(startIso: string, endIso: string): string {
-  const a = parseDay(startIso), b = parseDay(endIso);
-  return `${a.getDate()} ${SV_MONTHS[a.getMonth()]} till ${b.getDate()} ${SV_MONTHS[b.getMonth()]} ${b.getFullYear()}`;
+  const a = parseDay(startIso.slice(0, 10)), b = parseDay(endIso.slice(0, 10));
+  const year = a.getFullYear() === b.getFullYear() ? "" : ` ${a.getFullYear()}`;
+  const from = year || a.getMonth() !== b.getMonth() ? `${fmtDay(startIso)}${year}` : String(a.getDate());
+  return `${from} to ${fmtDay(endIso)} ${b.getFullYear()}`;
 }
+
+export const noticeText = (months: number) => (months === 1 ? "1 month's notice" : `${months} months' notice`);
 
 // --- invoicing: calendar months, in advance -------------------------------------------
 
