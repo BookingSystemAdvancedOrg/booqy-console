@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
-import { VIEWPORTS, CROSS_BROWSER, VISUAL, fullAudit, axeIssues, focusIssues, assertNoIssues, record, setTheme, STABLE_CSS, type Issue } from '../lib/ui-audit'
+import { VIEWPORTS, CROSS_BROWSER, VISUAL, fullAudit, focusIssues, assertNoIssues, record, setTheme, STABLE_CSS, type Issue } from '../lib/ui-audit'
+import { axeIssues } from '../lib/painted-contrast'
 import { fakeSession, stubApi } from '../lib/ui-fixtures'
 
 /** Every console route x every screen size x light/dark. */
@@ -39,6 +40,9 @@ for (const pg of PAGES) {
           issues.push(...(await fullAudit(page, { phone: vp.kind === 'phone', helpSelector: '.help-launcher' })))
           issues.push(...(await axeIssues(page)))
           if (info.project.name === 'chromium') issues.push(...(await focusIssues(page)))
+          // The baseline is the page at rest: no focus ring or tip left by the checks, at the top.
+          await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); window.scrollTo(0, 0) })
+          await page.mouse.move(0, 0)
           let shot: string | undefined
           if (info.project.name === 'chromium' && VISUAL.includes(vp.name)) {
             try {
