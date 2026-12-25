@@ -36,15 +36,31 @@ function behindModal(page: Page, selector: string): Promise<boolean> {
     Array.from(document.querySelectorAll('[aria-modal="true"]')).some((m) => m.checkVisibility()) && !e.closest('[aria-modal="true"], [role="listbox"]'))
 }
 
-/** Nothing of the text shows: another layer (the help panel) lies over every part of it. */
-function covered(page: Page, selector: string): Promise<boolean> {
-  return page.locator(selector).first().evaluate((e) => {
+/**
+ * Nothing of the text shows: another layer (the help panel) lies over every part
+ * of it, and hiding the text changes no pixel. A see-through layer (a link
+ * stretched over a card) is on top too, but the text still shows: not covered.
+ */
+export async function covered(page: Page, selector: string): Promise<boolean> {
+  const el = page.locator(selector).first()
+  const under = await el.evaluate((e) => {
     const r = e.getBoundingClientRect()
     return [0.05, 0.25, 0.5, 0.75, 0.95].every((fx) => [0.1, 0.5, 0.9].every((fy) => {
       const top = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)
       return !!top && !top.contains(e) && !e.contains(top)
     }))
   })
+  if (!under) return false
+  const shown = await page.screenshot()
+  const undo = await el.evaluateHandle((e) => {
+    const before = e.getAttribute('style')
+    ;(e as HTMLElement).style.setProperty('transition', 'none', 'important')
+    ;(e as HTMLElement).style.setProperty('visibility', 'hidden', 'important')
+    return () => { if (before === null) e.removeAttribute('style'); else e.setAttribute('style', before) }
+  })
+  const bare = await page.screenshot()
+  await undo.evaluate((put) => put())
+  return shown.equals(bare)
 }
 
 /**

@@ -44,7 +44,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect((await paintedContrast(page, '.auth__brand .env'))!.ratio).toBeGreaterThanOrEqual(4.5)
   })
 
-  // small text over smoked glass: sand on its own tint was 3.4:1 in light
+  // the checkbox tick's rotated, scaled-to-0 border leaked into the knob and hid it
   test(`the "Include inactive customers" switch shows, off and on, ${theme}`, async ({ page }) => {
     await open(page, '/finance', theme)
     const toggle = page.getByLabel('Include inactive customers')
@@ -83,5 +83,38 @@ for (const width of [320, 360, 390]) {
     })
     const [title, meta] = [await text('.ds-acc-title'), await text('.ds-acc-meta')]
     expect(title.bottom <= meta.top + 1 || title.right <= meta.left).toBe(true)
+  })
+}
+
+test('finance: a customer hint too long for its field ends with dots, 1440', async ({ page }) => {
+  await open(page, '/finance', 'light')
+  const field = page.getByLabel('Filter by customer')
+  await expect(field).toBeVisible()
+  // on the field itself: set on ::placeholder alone, Chromium and Safari still cut in a word
+  expect(await field.evaluate((e) => getComputedStyle(e).textOverflow)).toBe('ellipsis')
+})
+
+for (const width of [320, 360, 390, 760]) {
+  test(`payments on a phone: month, status and search are there and work, ${width}`, async ({ page }) => {
+    await open(page, '/finance', 'light', width, 844)
+    await page.getByRole('tab', { name: 'Payments' }).or(page.getByRole('button', { name: 'Payments', exact: true })).first().click()
+    const status = page.getByRole('group', { name: 'Status' })
+    await expect(status).toBeVisible()
+    await expect(page.getByLabel('Filter invoices by customer')).toBeVisible()
+    // every status inside the row, none cut or on top of the next
+    const boxes = await status.getByRole('button').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, cut: b.scrollWidth > b.clientWidth + 1 } }))
+    expect(boxes).toHaveLength(4)
+    boxes.forEach((b, i) => {
+      expect(b.cut).toBe(false)
+      expect(b.r).toBeLessThanOrEqual(width)
+      if (i > 0) expect(b.l).toBeGreaterThanOrEqual(boxes[i - 1].r - 1 - (b.t > boxes[i - 1].t + 1 ? width : 0))
+    })
+    const asked = page.waitForRequest((r) => /finance\/invoices/.test(r.url()) && /status=overdue/.test(r.url()))
+    await status.getByRole('button', { name: /^Overdue/ }).click()
+    await asked
+    const month = page.getByRole('group', { name: 'Month', exact: true })
+    const before = await month.textContent()
+    await month.getByRole('button', { name: 'Previous month' }).click()
+    await expect(month).not.toHaveText(before!)
   })
 }

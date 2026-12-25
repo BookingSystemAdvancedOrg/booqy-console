@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { axeIssues, paintedContrast } from '../lib/painted-contrast'
+import { axeIssues, covered, paintedContrast } from '../lib/painted-contrast'
 
 /** The pixel check may only clear false alarms: really faint text is still a finding. */
 const doc = (body: string) => `<!doctype html><html lang="en"><title>t</title><style>body{margin:20px;background:#fff;font:16px sans-serif}</style><main>${body}</main></html>`
@@ -19,4 +19,12 @@ test('contrast: faint text stays a finding, text on a painted layer axe cannot s
   const fine = await paintedContrast(page, '#fine')
   expect(fine!.ratio).toBeGreaterThan(15)
   expect(await page.locator('#fine').getAttribute('style')).toBe('color:#fff')
+})
+
+test('contrast: text under a see-through layer is not covered, text under a solid one is', async ({ page }) => {
+  const layer = (bg: string) => doc(`<h1>Contrast</h1><div style="position:relative"><p id="t" style="color:#0006">Faint words</p><div style="position:absolute;inset:0;background:${bg}"></div></div>`)
+  await page.setContent(layer('transparent'))
+  expect(await covered(page, '#t')).toBe(false)
+  await page.setContent(layer('#fff'))
+  expect(await covered(page, '#t')).toBe(true)
 })
