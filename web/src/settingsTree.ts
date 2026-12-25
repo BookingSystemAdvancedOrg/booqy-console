@@ -1,3 +1,4 @@
+import { inPhoneApp } from "./phoneApp/install";
 import type { IconName } from "./components/ds";
 import { isDesktopShell } from "./desktopDownloads";
 
@@ -54,7 +55,7 @@ export function treeOf(branch: BranchId): Tree {
 
 /** The app branch is the download card, which the desktop app itself has no use for. */
 export function branchVisible(branch: BranchId): boolean {
-  return branch !== "desktop-app" || !isDesktopShell();
+  return branch !== "desktop-app" || (!isDesktopShell() && !inPhoneApp());
 }
 
 /**

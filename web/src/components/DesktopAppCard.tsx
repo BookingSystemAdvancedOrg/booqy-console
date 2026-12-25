@@ -1,7 +1,9 @@
 import "./desktopApp.css";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { phoneKind, usePwaInstall } from "../pwa";
+import { usePwaInstall } from "../pwa";
+import { inPhoneApp, knownInstalled, useInstallState } from "../phoneApp/install";
+import { InstallSheet } from "../phoneApp/InstallGuide";
 import { desktopFiles, installCommand, installShellFor, isDesktopShell, isPhoneOrTablet, readSignals, type InstallShell, recommend, type DesktopOs, type Recommendation } from "../desktopDownloads";
 
 /** Labels in the console's language; URLs from desktopDownloads (shared with admin). */
@@ -24,8 +26,8 @@ function badge(rec: Recommendation): string {
 }
 
 export function DesktopAppCard({ heading = true }: { heading?: boolean }) {
-  // Inside the desktop app there is nothing to download: no card at all.
-  if (isDesktopShell()) return null;
+  // Inside the desktop app or the home screen app there is nothing to install: no card at all.
+  if (isDesktopShell() || inPhoneApp()) return null;
   // Phones and tablets: no file list, the console installs from the browser.
   if (isPhoneOrTablet({ ua: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints })) {
     return <PhoneInstallBody />;
@@ -69,53 +71,31 @@ function useFlashOnHash() {
   return { ref, flash };
 }
 
-function ShareGlyph() {
-  return (
-    <svg className="phone-install__glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M12 3.5v11M8 7.5l4-4 4 4M7.5 10.5H6a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 6 20.5h12a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5h-1.5" />
-    </svg>
-  );
-}
-function AddGlyph() {
-  return (
-    <svg className="phone-install__glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <rect x="4" y="4" width="16" height="16" rx="3.5" />
-      <path d="M12 8.5v7M8.5 12h7" />
-    </svg>
-  );
-}
-
-/** Phones: install Booqy Console on the home screen. */
+/** Phones: the same step by step guide as the start page; #desktop-app (menu, /download, help) opens it. */
 function PhoneInstallBody() {
   const { ref, flash } = useFlashOnHash();
+  const location = useLocation();
   const { canPrompt, installed, prompt } = usePwaInstall();
-  const kind = phoneKind();
+  useInstallState();
+  const have = installed || knownInstalled();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (location.hash === "#desktop-app" && !knownInstalled()) setOpen(true);
+  }, [location.hash, location.key]);
   return (
-    <section className={flash ? "card desktop-app-card is-flash" : "card desktop-app-card"} id="desktop-app" ref={ref} tabIndex={-1}>
+    <section className={flash ? "card desktop-app-card is-flash" : "card desktop-app-card"} id="desktop-app" data-help="settings:desktop-app" ref={ref} tabIndex={-1}>
       <div className="card__head"><h2>App on your phone</h2></div>
       <div className="card__body desktop-app">
-        {installed ? (
-          <p className="strong">The app is installed. Open Booqy Console from your home screen.</p>
+        {have ? (
+          <p className="strong">The app is installed. <button type="button" className="install-link" onClick={() => setOpen(true)}>Show the steps again</button></p>
         ) : (
           <>
-            {kind === "ios" ? (
-              <ol className="phone-install__steps">
-                <li><span className="phone-install__icon"><ShareGlyph /></span><span>Tap <span className="strong">Share</span> in Safari (at the bottom; top right on iPad).</span></li>
-                <li><span className="phone-install__icon"><AddGlyph /></span><span>Scroll and choose <span className="strong">Add to Home Screen</span>.</span></li>
-                <li><span className="phone-install__icon phone-install__icon--text">Add</span><span>Tap <span className="strong">Add</span> at the top right.</span></li>
-              </ol>
-            ) : canPrompt ? (
-              <p><button type="button" className="btn btn--primary" onClick={() => void prompt()}>Install app</button></p>
-            ) : (
-              <ol className="phone-install__steps">
-                <li><span className="phone-install__icon phone-install__icon--text">⋮</span><span>Tap the <span className="strong">⋮</span> menu at the top right in Chrome.</span></li>
-                <li><span className="phone-install__icon"><AddGlyph /></span><span>Choose <span className="strong">Install app</span> or <span className="strong">Add to Home screen</span>.</span></li>
-              </ol>
-            )}
-            {kind === "ios" && <p className="muted small">The first time in the app you sign in once more; the home screen app has its own sign-in.</p>}
+            <p>Put Booqy Console on your home screen with <span className="strong">Add to Home Screen</span>.</p>
+            <p><button type="button" className="btn btn--primary" onClick={() => (canPrompt ? void prompt() : setOpen(true))}>{canPrompt ? "Install app" : "Show me how"}</button></p>
           </>
         )}
       </div>
+      {open && <InstallSheet onClose={() => setOpen(false)} />}
     </section>
   );
 }

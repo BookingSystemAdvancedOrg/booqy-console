@@ -25,6 +25,7 @@ import { showDownloadNav } from "./desktopDownloads";
 import { DownloadRedirect } from "./components/DownloadRedirect";
 import { DesktopHint, useDesktopHint } from "./components/DesktopHint";
 import { installPwa, showPhoneInstallNav } from "./pwa";
+import { knownInstalled, useInstallOffered } from "./phoneApp/install";
 // Stylesheets, in cascade order (later wins, so keep this order, and after every component import above: their own sheets,
 // such as stepFlow.css, must load before these): the connection notice, brand tokens, the console's base and
 // design system, real glass (glass/liquidGlass.ts) after the surfaces, phone and one-line layouts, then
@@ -165,7 +166,7 @@ function ConsolePalette({ onSignOut }: { onSignOut: () => void }) {
   const items = useCallback((): PaletteItem[] => {
     const here = window.location.pathname;
     const seen = new Set<string>();
-    return [
+    const all: PaletteItem[] = [
       ...customers.items(),
       { id: "a-new", group: "Actions", label: "New customer", icon: "plus", keywords: "tenant restaurant onboard", run: () => go("/tenants/new") },
       { id: "a-outbox", group: "Actions", label: "Outbox", hint: "Mail", icon: "mail", keywords: "sent email", run: () => go("/outbox") },
@@ -196,6 +197,7 @@ function ConsolePalette({ onSignOut }: { onSignOut: () => void }) {
         .slice(0, 4)
         .map((n): PaletteItem => ({ id: `r-${n.to}`, group: "Recent", label: n.label, icon: n.icon, run: () => go(n.to) })),
     ];
+    return all.filter((i) => i.label !== "Install app" || !knownInstalled());
   }, [go, navigate, onSignOut, customers.items]);
   return <CommandPalette items={items} onOpen={customers.load} loading={customers.loading} failure={customers.failure} />;
 }
@@ -210,6 +212,7 @@ function Shell() {
     if (await confirm({ title: "Sign out?", body, action: "Sign out" })) await signOut();
   }, [confirm]);
   const [appHint, closeAppHint] = useDesktopHint();
+  const showInstall = useInstallOffered();
   // Unseen notifications: the badge on Notifications in the side menu.
   const unseen = useUnseenNotices(Boolean(user));
   // Cognito unreachable (offline, waking from sleep, an outage): still signed
@@ -272,7 +275,7 @@ function Shell() {
             { key: "profile", label: "My profile", onSelect: () => { if (confirmLeave()) navigate("/profile"); } },
             { key: "settings", label: "Settings", onSelect: () => { if (confirmLeave()) navigate("/settings"); } },
             ...(SHOW_DOWNLOAD ? [{ key: "download", label: "Download app", onSelect: () => { if (confirmLeave()) navigate("/settings#desktop-app"); } }] : []),
-            ...(SHOW_INSTALL ? [{ key: "install", label: "Install app", onSelect: () => { if (confirmLeave()) navigate("/settings#desktop-app"); } }] : []),
+            ...(showInstall ? [{ key: "install", label: "Install app", onSelect: () => { if (confirmLeave()) navigate("/settings#desktop-app"); } }] : []),
             { key: "signout", label: "Sign out", onSelect: askSignOut },
           ]} />
         </span>
@@ -303,7 +306,7 @@ function Shell() {
           <NavLink to="/settings" className="btn btn--ghost topbar__settings" data-help="nav:/settings"><Icon name="gear" />Settings</NavLink>
           {/* To the Desktop app card in Settings; a plain Link so only Settings shows as active. */}
           {SHOW_DOWNLOAD && <Link to="/settings#desktop-app" className="btn btn--ghost topbar__settings" data-help="nav:/settings#desktop-app"><Icon name="download" />Download app</Link>}
-          {SHOW_INSTALL && <Link to="/settings#desktop-app" className="btn btn--ghost topbar__settings" data-help="nav:/settings#desktop-app"><Icon name="download" />Install app</Link>}
+          {showInstall && <Link to="/settings#desktop-app" className="btn btn--ghost topbar__settings" data-help="nav:/settings#desktop-app"><Icon name="download" />Install app</Link>}
           <button className="btn btn--ghost" title={user.email ? `Signed in as ${user.email}` : undefined} onClick={askSignOut}><Icon name="logout" />Sign out</button>
         </div>
         </div>
@@ -313,7 +316,7 @@ function Shell() {
         email={user.email}
         username={user.username}
         profilePath={PROFILE_PATH}
-        showInstall={SHOW_INSTALL}
+        showInstall={showInstall}
         showDownload={SHOW_DOWNLOAD}
         onSignOut={askSignOut}
       />

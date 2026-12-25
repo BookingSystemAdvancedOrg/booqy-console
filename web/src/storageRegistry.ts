@@ -25,6 +25,8 @@ export const SOUND_VOLUME_KEY = "booqy-sound-volume";
 export const APP_HINT_KEY = "booqy-app-hint";
 export const GLASS_BACKDROP_KEY = "booqy-glass-backdrop";
 export const UPDATED_FLAG_KEY = "booqy-updated";
+export const INSTALL_KNOWN_KEY = "booqy-install-have";
+export const INSTALL_LATER_KEY = "booqy-install-later";
 
 export const STORAGE_REGISTRY: readonly StorageEntry[] = [
   {
@@ -62,6 +64,24 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
     kind: "localStorage",
     purpose: "That the tip about the desktop app was already shown in this browser, so it appears only once.",
     lifetime: "Until you clear the browser",
+  },
+  {
+    name: INSTALL_KNOWN_KEY,
+    kind: "localStorage",
+    purpose: "Phones and tablets: that the home screen app is on this device, so the browser stops offering it.",
+    lifetime: "Until you clear the browser",
+  },
+  {
+    name: INSTALL_LATER_KEY,
+    kind: "localStorage",
+    purpose: "Phones and tablets: that you closed \"Add Booqy to your home screen\", so it waits a week.",
+    lifetime: "7 days",
+  },
+  {
+    name: "booqy-install-step",
+    kind: "sessionStorage",
+    purpose: "Which step of the home screen guide you were on, so it opens there again.",
+    lifetime: "Until the tab is closed",
   },
   {
     name: UPDATED_FLAG_KEY,

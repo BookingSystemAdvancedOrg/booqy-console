@@ -93,7 +93,7 @@ export function faviconBadgeSvg(svg, letterColour, { BADGE, badgeShape }) {
 
 /**
  * Builds every dev file: { "pwa/icon-180.dev1.png": Buffer, ... }.
- * publicDir holds app.v1.webmanifest and pwa/, assetsDir favicon(-dark).svg,
+ * publicDir holds app.v2.webmanifest and pwa/, assetsDir favicon(-dark).svg,
  * devIconPath desktop/dev-icon.cjs.
  */
 export function buildDevFiles({ publicDir, assetsDir, devIconPath }) {
@@ -108,10 +108,11 @@ export function buildDevFiles({ publicDir, assetsDir, devIconPath }) {
     } else img = devIcon(base)
     files[`pwa/${name}.${DEV_TAG}.png`] = encodePng(img)
   }
-  const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, 'app.v1.webmanifest'), 'utf8'))
+  const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, 'app.v2.webmanifest'), 'utf8'))
   manifest.name = `${manifest.name} Dev`
   manifest.short_name = manifest.name
   manifest.icons = manifest.icons.map((i) => ({ ...i, src: i.src.replace(/\.v1\.png$/, `.${DEV_TAG}.png`) }))
+  for (const app of manifest.related_applications ?? []) app.url = `/app.${DEV_TAG}.webmanifest`
   files[`app.${DEV_TAG}.webmanifest`] = Buffer.from(JSON.stringify(manifest, null, 2) + '\n')
   const light = fs.readFileSync(path.join(assetsDir, 'favicon.svg'), 'utf8')
   const dark = fs.readFileSync(path.join(assetsDir, 'favicon-dark.svg'), 'utf8')
@@ -124,7 +125,7 @@ export function buildDevFiles({ publicDir, assetsDir, devIconPath }) {
 /** index.html for a dev build: badged icons, dev manifest, "... Dev" home screen title. */
 export function devIndexHtml(html) {
   const out = html
-    .replace('href="/app.v1.webmanifest"', `href="/app.${DEV_TAG}.webmanifest"`)
+    .replace('href="/app.v2.webmanifest"', `href="/app.${DEV_TAG}.webmanifest"`)
     .replace('href="/pwa/icon-180.v1.png"', `href="/pwa/icon-180.${DEV_TAG}.png"`)
     .replace(/(<meta name="apple-mobile-web-app-title" content=")([^"]*)(")/, '$1$2 Dev$3')
     .replace(/<link rel="icon"[^>]*media="\(prefers-color-scheme: light\)"[^>]*>/, `<link rel="icon" type="image/svg+xml" href="/${FAVICON_LIGHT}" media="(prefers-color-scheme: light)" />`)
