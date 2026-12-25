@@ -6,7 +6,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from conftest import call
-from test_billing import finance, stripe  # noqa: F401 - fixtures
+from test_billing import _accept_terms, _activate, _ago, _fee_invoices, _ledger, _row, _start, finance, mails, ops, stripe  # noqa: F401
 
 DAY = "2026-12-01"
 INVOICE = {"id": "in_1", "status": "open", "customer": "cus_1", "currency": "sek", "total": 123750, "tax": 24750,
@@ -79,3 +79,36 @@ def test_only_a_booked_row_means_booked(finance, conflicts, tenant, codes, answe
         with pytest.raises(answer):
             _book(key, "bookedInvoiced", tenant, DAY, "invoicedSek", Decimal("990"))
     assert conflicts["calls"] == 1
+
+
+def test_a_month_that_could_not_be_booked_is_booked_by_the_next_run(finance, conflicts, stripe, aws, tenant):  # noqa: F811
+    from app.billing import list_invoices, run_invoicing
+    _activate(aws, tenant)
+    _start(tenant)
+    conflicts["left"] = 5
+    out = run_invoicing("invoicing", only=tenant)
+    assert out["invoices"] == [] and "books were busy" in out["errors"][0]["error"]
+    (row,) = [r for r in finance.scan()["Items"] if r["SK"].startswith("INVOICE#")]
+    assert "bookedInvoiced" not in row and row["feeSek"] == row["subtotalSek"]      # the rest of the row is complete
+    out = run_invoicing("invoicing", only=tenant)
+    assert out["errors"] == [] and len(stripe["oneoff"]) == 1                       # one invoice, now booked
+    (row,) = [r for r in finance.scan()["Items"] if r["SK"].startswith("INVOICE#")]
+    days = [r for r in finance.scan()["Items"] if r["SK"].startswith("DAY#")]
+    assert row["bookedInvoiced"] and sum(d.get("invoicedSek", 0) for d in days) == row["subtotalSek"]
+    run_invoicing("invoicing", only=tenant)
+    assert len(stripe["oneoff"]) == 1 and len(list_invoices(tenant)) == 1
+
+
+def test_a_fee_that_could_not_be_booked_is_never_invoiced_again(finance, conflicts, stripe, aws, tenant, mails, ops):  # noqa: F811
+    from app.handler import handler
+    _activate(aws, tenant)
+    _start(tenant)
+    _accept_terms(aws, tenant)
+    _ledger(finance, tenant, "in_b", status="open", dueDate=_ago(3))
+    conflicts["left"] = 5
+    handler({"financeTask": "dunning"}, None)
+    assert conflicts["left"] == 0 and len(_fee_invoices(stripe)) == 1
+    assert _row(finance, tenant, "in_b")["reminderFeeSek"] == 60
+    stripe["keys"].clear()                                                          # Stripe forgets a key after a day
+    handler({"financeTask": "dunning"}, None)
+    assert len(_fee_invoices(stripe)) == 1

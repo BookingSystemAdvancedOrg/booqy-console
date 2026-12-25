@@ -28,6 +28,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [offboardAtEnd, setOffboardAtEnd] = useState(true);
   const [confirmConvert, setConfirmConvert] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [run, setRun] = useState<InvoicingRun | null>(null);
   const [started, flashStarted] = useFlash();
@@ -60,6 +61,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
     if (await act.run(() => api.updateSubscription(tenant.tenantId, action, options))) {
       setConfirmCancel(false);
       setConfirmConvert(false);
+      setConfirmEnd(false);
       void reload();
       onChanged();
     }
@@ -195,7 +197,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
                       onClick={async () => { const r = await link.run(() => api.cardLink(tenant.tenantId)); if (r) setUrl(r.url); }} />
           {running && !locked && !b.endsAt && <button className="btn btn--ghost danger" disabled={act.busy} onClick={() => setConfirmCancel(true)}>Cancel agreement</button>}
           {running && locked && (!b.endsAt || b.endsAt > isoDay(new Date())) && (
-            <button className="btn btn--ghost danger" disabled={act.busy} onClick={() => doAction("cancel_now", { offboardAtEnd: false })}>End agreement today</button>
+            <button className="btn btn--ghost danger" disabled={act.busy} onClick={() => setConfirmEnd(true)}>End agreement today</button>
           )}
         </div>
         {!running && !["active", "provisioning"].includes(tenant.status) && <p className="muted small">An agreement can be started for an active customer.</p>}
@@ -221,6 +223,22 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
                 {act.busy ? "Converting…" : "Convert"}
               </button>
             </ModalActions>
+          </div>
+        </Modal>
+      )}
+      {confirmEnd && (
+        <Modal title="End the agreement today?" onClose={() => setConfirmEnd(false)}>
+          <div className="stack">
+            <p>
+              <strong>{tenant.name}</strong> gets no more monthly invoices. The rest of this month is not refunded. This can't be undone.
+            </p>
+            <ErrorNotice error={act.error} />
+            <div className="row">
+              <button className="btn btn--danger" disabled={act.busy} onClick={() => doAction("cancel_now", { offboardAtEnd: false })}>
+                {act.busy ? "Ending…" : "End today"}
+              </button>
+              <button className="btn btn--ghost" onClick={() => setConfirmEnd(false)}>Keep it for now</button>
+            </div>
           </div>
         </Modal>
       )}
