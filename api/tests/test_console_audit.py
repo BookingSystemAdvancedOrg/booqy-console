@@ -71,6 +71,31 @@ def test_a_failed_offboarding_runs_again(aws, tenant):
     assert _runs(aws)[-1] == f"offboard-{tenant}-a2"
 
 
+def _booqys_rows(aws):
+    from app.core import from_ddb
+    rows = [from_ddb(i) for i in aws["ddb"].query(
+        TableName="dev-tenant", KeyConditionExpression="PK = :p AND begins_with(SK, :a)",
+        ExpressionAttributeValues={":p": {"S": "TENANT#PLATFORM"}, ":a": {"S": "AUDIT#"}})["Items"]]
+    return [(r["action"], r["by"], r["details"]) for r in rows]
+
+
+def test_who_ended_a_customer_outlives_the_customers_own_audit(aws, tenant):
+    p, confirm = {"tenantId": tenant}, {"confirmSlug": "pizzeria-roma"}
+    customer = {"tenantId": tenant, "slug": "pizzeria-roma", "name": "Pizzeria Roma"}
+    _status(aws, tenant, "active")
+    assert call(OFFBOARD, p, confirm)[0] == 202 and call(OFFBOARD, p, confirm)[0] == 202
+    assert _booqys_rows(aws) == [("tenant_offboarding_requested", "op-1", customer)]
+    _status(aws, tenant, "offboarded")
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET purgeAt = :p", ExpressionAttributeValues={":p": {"S": "2027-03-01T00:00:00.000Z"}})
+    assert call("POST /platform/tenants/{tenantId}/purge", p, confirm, actor="op-2")[0] == 202
+    assert _booqys_rows(aws)[1:] == [("tenant_purge_requested", "op-2",
+                                      {**customer, "previousPurgeAt": "2027-03-01T00:00:00.000Z"})]
+    # refused: nothing requested
+    _status(aws, tenant, "active")
+    assert call("POST /platform/tenants/{tenantId}/purge", p, confirm)[0] == 409 and len(_booqys_rows(aws)) == 2
+
+
 def test_dunning_finishes_an_offboarding_that_stopped_halfway(finance, stripe, mails, ops, aws, tenant):  # noqa: F811
     from app.billing import finance_task
     _status(aws, tenant, "offboarding")

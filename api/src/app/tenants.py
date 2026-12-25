@@ -1009,6 +1009,13 @@ def resume(req) -> tuple[int, dict]:
     return 200, resume_tenant(req.path["tenantId"], req.actor)
 
 
+def _keep_for_booqy(action: str, tenant_id: str, profile: dict, actor: str, **details) -> None:
+    """The purge deletes the customer's own audit rows; who ended it stays
+    under Booqy's (no contact person, e-mail or free text)."""
+    write_audit("PLATFORM", action, actor, {"tenantId": tenant_id, "slug": profile.get("slug"),
+                                            "name": profile.get("name"), **details})
+
+
 def purge_now(req) -> tuple[int, dict]:
     """'Delete customer' on an offboarded tenant (e.g. the customer asked for
     erasure, or won't come back): moves purgeAt to now, so Restore is no
@@ -1034,6 +1041,7 @@ def purge_now(req) -> tuple[int, dict]:
         raise ApiError(409, "invalid_status", f"Only an offboarded customer's data can be deleted. This customer is {status_words(current)}.",
                        currentStatus=current) from e
     write_audit(tenant_id, "purge_requested", req.actor, {"previousPurgeAt": profile.get("purgeAt")})
+    _keep_for_booqy("tenant_purge_requested", tenant_id, profile, req.actor, previousPurgeAt=profile.get("purgeAt"))
     out = {"status": "offboarded", "purgeAt": now}
     from . import site                              # site imports this module
     if site.enabled():
@@ -1119,6 +1127,8 @@ def offboard_tenant(tenant_id: str, profile: dict, actor: str, reason: str | Non
     """Offboarding proper: used by the route above and by the daily billing
     task when a cancelled subscription has ended."""
     _set_status(tenant_id, "offboarding", ("active", "suspended", "provisioning_failed", "offboarding"), actor)
+    if profile.get("status") != "offboarding":                    # once, also when a later step fails
+        _keep_for_booqy("tenant_offboarding_requested", tenant_id, profile, actor)
     # A running subscription ends now with a final prorated invoice; a Stripe
     # failure is reported and does not stop the offboarding (the Billing tab
     # keeps its Cancel button until the webhook or a retry says canceled).
