@@ -807,7 +807,8 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 .kpi--hero .kpi__value { font-size: 46px; line-height: 1; letter-spacing: -0.03em; }
 /* A tile shows only its label and number; a trend is a small chip beside the label. */
 .kpi__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-.kpi__head { flex-wrap: wrap; row-gap: 4px; min-height: 24px; }   /* labels line up with and without an (i) or a trend beside them */
+.kpi__head { flex-wrap: wrap; row-gap: 4px; }
+.kpi__head { min-height: 24px; }   /* labels line up with and without an (i) or a trend beside them */
 /* the label keeps its words whole: when it and the chip do not fit, the chip moves under it */
 .kpi__head .kpi__label { min-width: 0; flex: 0 1 auto; max-width: 100%; overflow-wrap: break-word; }
 .kpi__head .delta, .kpi__head .info-tip { flex: none; }
