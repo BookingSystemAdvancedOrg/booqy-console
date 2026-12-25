@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  bucketKey, bucketSeries, canCredit, customerInvoices, daysBetween, fmtDay, fmtPct, periodLabel, fmtSek, fmtUsd, fmtRate, grainFor, invoiceStatus, isOverdue, matchesCustomer, parseSek, periodBefore, periodChoices, previousSpanRange, sortRows, spanRange, topAndBottom,
+  bucketKey, bucketSeries, costPoints, canCredit, customerInvoices, daysBetween, fmtDay, fmtPct, periodLabel, fmtSek, fmtUsd, fmtRate, grainFor, invoiceStatus, isOverdue, matchesCustomer, parseSek, periodBefore, periodChoices, previousSpanRange, sortRows, spanRange, topAndBottom,
 } from "./finance";
 import type { FinancePoint, FinanceTenantRow } from "./types";
 
@@ -88,6 +88,16 @@ describe("series", () => {
     const weeks = bucketSeries(series, "week");
     expect(weeks.map((b) => b.key)).toEqual(["2026-10-19", "2026-10-26"]);
     expect(weeks[0]).toMatchObject({ revenue: 300, collected: 50, cost: 25, mrr: 990, bookings: 3, orders: 1 });
+  });
+
+  it("ends the cost line at the last day AWS has a cost for", () => {
+    const day = (d: string, costUsd: number) => ({ day: d, costUsd, invoicedSek: 0, paidSek: 0, mrrSek: 0, bookings: 0, orders: 0, requests: 0, activeTenants: 0 }) as FinancePoint;
+    const days = [day("2026-10-01", 3), day("2026-10-02", 0), day("2026-10-03", 4), day("2026-10-04", 0), day("2026-10-05", 0)];
+    const keys = (o?: Parameters<typeof costPoints>[2]) => costPoints(days, "day", o).map((p) => p.key.slice(-2));
+    expect(keys({ costAsOf: "2026-10-04" })).toEqual(["01", "02", "03", "04"]);        // one customer can cost 0 on a known day
+    expect(keys({ costAsOf: "2026-10-04", wholeBill: true })).toEqual(["01", "02", "03"]);   // stored before AWS booked it
+    expect(keys()).toHaveLength(5);
+    expect(costPoints(days, "week", { costAsOf: "2026-10-03" })).toEqual([{ key: "2026-09-28", value: 7 }]);
   });
 });
 

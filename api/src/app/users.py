@@ -30,16 +30,22 @@ SYSTEM_PREFIX = "agent:"            # the phone assistant's account (application
 PHONE_HELP = v.PHONE_HELP
 
 
+def _sign_in(sub: str | None) -> dict:
+    """invited: never signed in yet (temporary password unused). twoStep: the
+    person turned on two-step login. A failed lookup only hides Resend invite
+    and the reset, it never fails the list."""
+    user = {}
+    if sub:
+        try:
+            user = client("cognito-idp").admin_get_user(UserPoolId=env("TENANT_USER_POOL_ID"), Username=sub)
+        except ClientError:
+            pass
+    return {"invited": user.get("UserStatus") == "FORCE_CHANGE_PASSWORD",
+            "twoStep": "SOFTWARE_TOKEN_MFA" in (user.get("UserMFASettingList") or [])}
+
+
 def _invited(sub: str | None) -> bool:
-    """Never signed in yet (temporary password unused). A failed lookup
-    only hides Resend invite, it never fails the list."""
-    if not sub:
-        return False
-    idp = client("cognito-idp")
-    try:
-        return idp.admin_get_user(UserPoolId=env("TENANT_USER_POOL_ID"), Username=sub)["UserStatus"] == "FORCE_CHANGE_PASSWORD"
-    except ClientError:
-        return False
+    return _sign_in(sub)["invited"]
 
 
 def _system(u: dict) -> bool:
@@ -152,7 +158,7 @@ def list_users(req) -> tuple[int, dict]:
         if _system(u):
             row["system"] = True
         else:                                   # a few dozen at most: one AdminGetUser each
-            row["invited"] = _invited(u.get("cognitoSub"))
+            row.update(_sign_in(u.get("cognitoSub")))
         rows.append(row)
     access = None
     if profile.get("status") == "active":
@@ -193,6 +199,14 @@ def _tell_old_address(tenant_id: str, profile: dict, to: str) -> bool:
     return tell(tenant_id, to, "Er e-postadress i Booqy Admin är bytt", (
         f"Hej!\n\nÄgarkontot för {restaurant} i Booqy Admin har fått en ny e-postadress. Den här adressen går inte "
         f"längre att logga in med.\n\n{NOT_YOU}"))
+
+
+def _tell_two_step_reset(tenant_id: str, profile: dict, to: str, email: str) -> bool:
+    restaurant = profile.get("name") or "er restaurang"
+    return tell(tenant_id, to, "Tvåstegsinloggning avstängd i Booqy Admin", (
+        f"Hej!\n\nBooqy har stängt av tvåstegsinloggningen för {email} hos {restaurant} och loggat ut kontot överallt. "
+        "Nästa inloggning görs med bara lösenordet. Slå gärna på tvåstegsinloggning igen under Mitt konto i Booqy "
+        f"Admin.\n\n{NOT_YOU}"))
 
 
 def invite_owner(req) -> tuple[int, dict]:
@@ -416,7 +430,7 @@ def _set_access(tenant_id: str, actor: str, sub: str, access: dict | None) -> No
 def _row(sub: str, tenant_id: str) -> dict:
     u = _account(tenant_id, sub)
     return {**{k: u.get(k) for k in ("cognitoSub", "email", "name", "phone", "status", "locationId", "createdAt")},
-            "role": _role(u), "invited": _invited(sub)}
+            "role": _role(u), **_sign_in(sub)}
 
 
 # ------------------------------------------------------------------- routes
@@ -605,6 +619,34 @@ def enable_user(req) -> tuple[int, dict]:
     account = _account(tenant_id, sub)
     _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "POST", f"/users/{sub}/reactivate")
     write_audit(tenant_id, "user_enabled", req.actor, {"target": sub, "email": account.get("email"), "role": _role(account)})
+    return 200, {"user": _row(sub, tenant_id)}
+
+
+def reset_two_step(req) -> tuple[int, dict]:
+    """The way back in for someone who lost the phone with the authenticator
+    app: two-step login goes off and every session ends, so the next sign-in
+    needs only the password. The person and the contact owner are told, in
+    case it was not they who asked."""
+    tenant_id, sub = req.path["tenantId"], req.path["userId"]
+    profile = get_profile(tenant_id)
+    _unlocked(profile)
+    account = _account(tenant_id, sub)
+    if (account.get("status") or "active") != "active":
+        raise ApiError(409, "account_disabled", "This account is disabled. Enable it first, then reset two-step login.")
+    if not _sign_in(sub)["twoStep"]:
+        raise ApiError(409, "two_step_off", "Two-step login isn't on for this account. Reload the page.")
+    _revoke_tokens(tenant_id, sub)
+    # Signed out first, and a failure stops here: two-step login is then still
+    # on, the button still there, and nothing was turned off without a trace.
+    idp, who = client("cognito-idp"), {"UserPoolId": env("TENANT_USER_POOL_ID"), "Username": sub}
+    idp.admin_user_global_sign_out(**who)
+    idp.admin_set_user_mfa_preference(**who, SoftwareTokenMfaSettings={"Enabled": False, "PreferredMfa": False})
+    email = (account.get("email") or "").lower()
+    audit = write_audit(tenant_id, "user_two_step_reset", req.actor,
+                        {"target": sub, "email": account.get("email"), "role": _role(account)})
+    if not is_twin(profile):
+        to = sorted({email, (profile.get("ownerEmail") or "").lower()} - {""})
+        add_to_audit(audit, told=all([_tell_two_step_reset(tenant_id, profile, address, email) for address in to]))
     return 200, {"user": _row(sub, tenant_id)}
 
 

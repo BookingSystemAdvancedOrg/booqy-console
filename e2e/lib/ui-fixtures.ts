@@ -40,7 +40,7 @@ const tenants = [
 ]
 const billing = {
   status: 'active', subscribed: true, terms: 'subscription', collectionMethod: 'send_invoice', hasCard: false, autoSuspended: false, offboardAtEnd: false,
-  noticeMonths: 1, trialMonths: 3, daysUntilDue: 30, suspendAfterDays: 30, monthlySek: 990, priceSek: null, plan: { planId: 'starter', name: 'Starter', priceSek: 990 },
+  startedAt: '2026-09-01T10:00:00Z', startedBy: '5f0c2d1e-0000-4000-8000-000000000001', noticeMonths: 1, trialMonths: 3, daysUntilDue: 30, suspendAfterDays: 30, monthlySek: 990, priceSek: null, plan: { planId: 'starter', name: 'Starter', priceSek: 990 },
 }
 const invoice = (n: number, status: string) => ({ invoiceId: 'in_' + n, number: 'BQ-2026-00' + n, status, subtotalSek: 990, taxSek: 247.5, totalSek: 1237.5, amountPaidSek: status === 'paid' ? 1237.5 : 0, amountRemainingSek: status === 'paid' ? 0 : 1237.5, outstandingSek: status === 'paid' ? 0 : 1237.5, createdAt: '2026-10-01T00:00:00Z', dueDate: '2026-10-31', periodStart: '2026-10-01', periodEnd: '2026-10-31', paidOutOfBand: false, month: '2026-10', daysLate: status === 'open' ? 14 : 0, remindersSent: 0 })
 const overview = {
@@ -62,6 +62,15 @@ const operators = [
 ]
 const template = { senderName: 'Booqy', replyTo: 'hej@booqy.test', accentColor: '#350001', signature: 'Hälsningar, Booqy', footer: 'Booqy AB', logo: { kind: 'booqy', dataUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' }, from: 'no-reply@booqy.test' }
 
+/** Rows as the API writes them: an operator, one who has left, a nightly job and the restaurant itself. */
+const customerAudit = [
+  { action: 'plan_changed', by: 'e2e-operator', at: '2026-11-12T10:00:00Z', details: { from: { planId: 'starter', entitlements: { maxLocations: 1 }, priceSek: null }, to: { planId: 'growth', entitlements: { maxLocations: 5 }, priceSek: 1790 } } },
+  { action: 'invoice_reminder_sent', by: 'dunning', at: '2026-11-08T05:00:00Z', details: { invoiceId: 'in_2', number: 'BQ-2026-002', step: 7, to: 'roma@example.test' } },
+  { action: 'setup_completed', by: '9a1b2c3d-0000-4000-8000-000000000003', at: '2026-10-02T09:00:00Z', details: { done: 9, skipped: 1, total: 10 } },
+  { action: 'user_updated', by: '5f0c2d1e-0000-4000-8000-000000000001', at: '2026-09-20T10:00:00Z', details: { target: 'u2', email: 'staff@example.test', fields: ['access', 'phone'] } },
+  { action: 'tenant_created', by: 'anna', at: '2026-09-01T10:00:00Z', details: { planId: 'starter', ownerEmail: 'roma@example.test', locations: 1 } },
+]
+
 function body(method: string, path: string): unknown {
   if (method !== 'GET') return {}
   if (path === '/platform/plans') return { plans }
@@ -69,7 +78,7 @@ function body(method: string, path: string): unknown {
   if (/^\/platform\/tenants\/[^/]+$/.test(path)) {
     const id = path.split('/').pop()
     const s = tenants.find((t) => t.tenantId === id) ?? tenants[0]
-    return { tenant: { ...s, entitlements: { maxLocations: s.maxLocations ?? 1, features: { booking: true } }, ownerName: 'Olle Ägare', ownerEmail: s.ownerEmail ?? 'o@example.test', billing: { ...billing }, address: { street: 'Storgatan 1', postalCode: '111 22', city: 'Stockholm' }, createdAt: s.createdAt }, domains: [{ domain: `${s.slug}.dev.booqy.se`, kind: 'platform', status: 'active', primary: true }], zones: [], locations: [{ locationId: 'l1', tenantId: s.tenantId, name: 'Huvudkrogen', address: 'Storgatan 1, Stockholm' }], userCount: 2, onboarding: null, audit: [{ action: 'tenant.created', by: 'anna', at: '2026-09-01T10:00:00Z' }], auditNext: 'AUDIT#2026-09-01T10:00:00.000Z#a' }
+    return { tenant: { ...s, entitlements: { maxLocations: s.maxLocations ?? 1, features: { booking: true } }, ownerName: 'Olle Ägare', ownerEmail: s.ownerEmail ?? 'o@example.test', billing: { ...billing }, address: { street: 'Storgatan 1', postalCode: '111 22', city: 'Stockholm' }, createdAt: s.createdAt }, domains: [{ domain: `${s.slug}.dev.booqy.se`, kind: 'platform', status: 'active', primary: true }], zones: [], locations: [{ locationId: 'l1', tenantId: s.tenantId, name: 'Huvudkrogen', address: 'Storgatan 1, Stockholm' }], userCount: 2, onboarding: null, audit: customerAudit, auditNext: 'AUDIT#2026-09-01T10:00:00.000Z#a' }
   }
   if (/\/users$/.test(path)) return { users: [{ cognitoSub: 'u1', email: 'owner@example.test', name: 'Olle Ägare', role: 'owner_user', status: 'active', phone: '+46701740605', invited: false, createdAt: '2026-09-01T10:00:00Z' }, { cognitoSub: 'u3', email: 'karin.delagare.med.langt.namn@example.test', name: 'Karin Delägare', role: 'owner_user', status: 'active', invited: true, createdAt: '2026-11-10T09:00:00Z' }, { cognitoSub: 'u2', email: 'staff@example.test', name: 'Sara Servis', role: 'staff_user', status: 'active', locationId: 'l1', phone: '+46701234567', invited: false, createdAt: '2026-10-01T10:00:00Z' }, { cognitoSub: 'u4', email: 'gammal@example.test', name: 'Gammal Personal', role: 'staff_user', status: 'disabled', locationId: 'l1', invited: false, createdAt: '2026-08-01T10:00:00Z' }, { cognitoSub: 'agent:l1', email: null, name: 'Telefonassistent', role: 'staff_user', status: 'system', locationId: 'l1', system: true }], access: { areas: ['statistik', 'bokningar', 'bestallningar', 'catering', 'personalliggare', 'telefon', 'meny', 'layout', 'personal', 'gaster', 'presentkort', 'evenemang', 'marknadsforing'], defaults: ['bokningar', 'meny', 'layout'], users: { u2: { add: ['statistik'], remove: [] } }, version: 4 } }
   if (/\/booqy-access$/.test(path)) return { me: 'e2e-operator', canManage: true, grants: [], sessions: [], addable: [{ operator: 'e2e-operator', name: 'Test Operator' }], log: [] }
@@ -78,7 +87,7 @@ function body(method: string, path: string): unknown {
   if (path === '/platform/finance/overview') return overview
   if (path === '/platform/finance/invoices') return { period: { from: '2026-10-01', to: '2026-10-31', status: 'all' }, summary: { invoices: 2, paid: 1, open: 1, overdue: 1, invoicedSek: 2475, collectedSek: 1237.5, outstandingSek: 1237.5, overdueSek: 1237.5, lateFeesSek: 0, interestSek: 0 }, invoices: [invoice(1, 'paid'), invoice(2, 'open')].map((i) => ({ ...i, tenantId: 't1', name: 'Pizzeria Roma', slug: 'pizzeria-roma', tenantStatus: 'active' })) }
   if (path === '/platform/website') return websiteFixture()
-  if (path === '/platform/operators') return { operators, audit: [{ action: 'tenant_offboarding_requested', by: 'anna', at: '2026-11-12T09:30:00Z', details: { tenantId: 't3', slug: 'sushi-ko', name: 'Sushi Ko' } }, { action: 'operator_created', by: 'e2e-operator', at: '2026-11-10T08:00:00Z', details: { target: 'anna', email: 'anna.med.ett.valdigt.langt.efternamn@booqy.test' } }] }
+  if (path === '/platform/operators') return { operators, audit: [{ action: 'tenant_offboarding_requested', by: 'anna', at: '2026-11-12T09:30:00Z', details: { tenantId: 't3', slug: 'sushi-ko', name: 'Sushi Ko' } }, { action: 'operator_created', by: 'e2e-operator', at: '2026-11-10T08:00:00Z', details: { target: 'anna', email: 'anna.med.ett.valdigt.langt.efternamn@booqy.test' } }, { action: 'operator_disabled', by: '5f0c2d1e-0000-4000-8000-000000000001', at: '2026-11-09T08:00:00Z', details: { target: '5f0c2d1e-0000-4000-8000-000000000002' } }] }
   if (path === '/platform/me/avatar') return { url: null }
   if (path === '/platform/me/backdrops') return { items: [], selectedId: null, max: 3 }
   if (path === '/platform/mail/template') return { template }

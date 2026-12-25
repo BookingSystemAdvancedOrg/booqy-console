@@ -34,7 +34,7 @@ import { planName } from "../components/planName";
 import { PrintersCard } from "../components/PrintersCard";
 import { DevKindBadge, DevTwinCard, devKind, devTwinBusy } from "../components/DevTwinCard";
 import { BackButton } from "../components/ds";
-import { AuditTimeline } from "../components/AuditTimeline";
+import { AuditTimeline, useOperatorNames } from "../components/AuditTimeline";
 import { SetupCard } from "../components/SetupCard";
 import { PrinterBadge } from "../components/PrintersCard";
 import { customerInvoices } from "../finance";
@@ -1019,6 +1019,7 @@ function RerunSetup({ tenant, running, onDone }: { tenant: Tenant; running: bool
 // ------------------------------------------------------------------ activity
 function Activity({ detail }: { detail: TenantDetail }) {
   const a = useAction();
+  const nameOf = useOperatorNames();
   // What "Show more" fetched, below the newest rows, which the page itself keeps fresh.
   const [older, setOlder] = useState<{ rows: AuditEntry[]; next?: string | null } | null>(null);
   const newest = older ? detail.audit.filter((e) => e.at > older.rows[0].at) : detail.audit;
@@ -1030,7 +1031,7 @@ function Activity({ detail }: { detail: TenantDetail }) {
   };
   return (
     <Card title="Activity">
-      <AuditTimeline rows={rows} />
+      <AuditTimeline rows={rows} nameOf={nameOf} locations={detail.locations} />
       <ErrorNotice error={a.error} />
       {next && (
         <div className="row timeline__more">

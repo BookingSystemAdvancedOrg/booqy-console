@@ -169,6 +169,14 @@ export function bucketSeries(series: FinancePoint[], grain: Grain): Bucket[] {
   return [...map.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
+/** The AWS cost over time, without the days Cost Explorer has no cost for yet (it lags about a day): the line ends there
+ * instead of falling to 0. A day can also be stored before AWS has booked it: the whole bill (`wholeBill`) is never 0. */
+export function costPoints(series: FinancePoint[], grain: Grain, opts: { costAsOf?: string | null; wholeBill?: boolean } = {}): { key: string; value: number }[] {
+  const days = [...series].sort((a, b) => (a.day < b.day ? -1 : 1)).filter((p) => !opts.costAsOf || p.day <= opts.costAsOf);
+  while (opts.wholeBill && days.length && !Number(days[days.length - 1].costUsd)) days.pop();
+  return bucketSeries(days, grain).map((b) => ({ key: b.key, value: b.cost }));
+}
+
 export function topAndBottom<T extends { marginSek: number | null }>(rows: T[], n: number): { top: T[]; bottom: T[] } {
   const sorted = rows.filter((r) => r.marginSek !== null).sort((a, b) => (b.marginSek ?? 0) - (a.marginSek ?? 0));
   if (sorted.length <= n * 2) return { top: sorted, bottom: [] };

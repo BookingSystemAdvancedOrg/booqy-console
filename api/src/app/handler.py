@@ -46,6 +46,7 @@ ROUTES = {
     "POST /platform/tenants/{tenantId}/users/{userId}/disable": users.disable_user,
     "POST /platform/tenants/{tenantId}/users/{userId}/enable": users.enable_user,
     "POST /platform/tenants/{tenantId}/users/{userId}/resend-invite": users.resend_invite,
+    "POST /platform/tenants/{tenantId}/users/{userId}/reset-two-step": users.reset_two_step,
     "GET /platform/tenants/{tenantId}/locations": locations.list_locations,
     "POST /platform/tenants/{tenantId}/locations": locations.create_location,
     "PATCH /platform/tenants/{tenantId}/locations/{locationId}": locations.update_location,
