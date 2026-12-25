@@ -116,7 +116,7 @@ function InvoicingModal({ onClose, onDone }: { onClose: () => void; onDone: () =
         {preview.loading && !preview.data ? <SkelRows n={4} cols={4} /> : shown && (
           <>
             {shown.invoices.length === 0 && shown.errors.length === 0 ? (
-              <Notice kind="info">{result ? "Nothing was invoiced." : "Nothing to invoice: every month is already invoiced."}</Notice>
+              <Notice kind="info">{result ? "Nothing was invoiced." : shown.notSetUp?.length ? "Nothing to invoice yet." : "Nothing to invoice: every month is already invoiced."}</Notice>
             ) : (
               <div className="table-wrap table-wrap--inner">
                 <table className="table">

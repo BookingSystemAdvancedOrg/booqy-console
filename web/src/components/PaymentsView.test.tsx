@@ -87,6 +87,7 @@ describe("PaymentsView", () => {
     renderView();
     await user.click(await screen.findByRole("button", { name: "Run invoicing" }));
     expect(await screen.findByText(/waiting for setup: Pizzeria Roma/)).toBeInTheDocument();
+    expect(screen.getByText("Nothing to invoice yet.")).toBeInTheDocument();
   });
 
   it("keeps an org number on one line", async () => {
