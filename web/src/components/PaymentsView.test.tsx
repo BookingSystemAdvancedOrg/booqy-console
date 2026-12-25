@@ -91,4 +91,22 @@ describe("PaymentsView", () => {
     renderView();
     expect(await screen.findByText("556677-8899")).toHaveClass("finance-org");
   });
+
+  it("says the period only when it is not the month, and lateness with the reminders in one cell", async () => {
+    const month = new Date().toISOString().slice(0, 7);
+    const last = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+    const row = { invoiceId: "a", status: "open", subtotalSek: 990, totalSek: 1237.5, dueDate: `${month}-10`, month, daysLate: 13,
+      remindersSent: 1, tenantId: "t1", name: "Pizzeria Roma", slug: "roma", tenantStatus: "active" };
+    mocks.financeInvoices.mockResolvedValue({ ...empty(), invoices: [
+      { ...row, periodStart: `${month}-01`, periodEnd: `${month}-${last}` },
+      { ...row, invoiceId: "b", daysLate: 0, remindersSent: 0, periodStart: `${month}-24`, periodEnd: `${month}-${last}` },
+    ] });
+    renderView();
+    const cells = await screen.findAllByText("Pizzeria Roma");
+    const [full, part] = cells.map((c) => c.closest("tr")!);
+    expect(full.querySelector('td[data-label="Invoice"] .muted')).toBeNull();
+    expect(part.querySelector('td[data-label="Invoice"] .muted')).toHaveTextContent(new RegExp(`^24 to ${last} \\w+ \\d{4}$`));
+    expect(full.querySelector('td[data-label="Late"]')).toHaveTextContent("13 days, 1 sent");
+    expect(screen.queryByRole("columnheader", { name: "Reminders" })).toBeNull();
+  });
 });
