@@ -41,6 +41,7 @@ get neither (test invoices). Nothing is suspended automatically (BILLING_SUSPEND
 """
 
 import json
+import random
 import time
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
@@ -49,7 +50,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from . import validation as v
 from .core import (CENTS, LOCKED_STATUSES, SAFE_MESSAGES, STOCKHOLM, ApiError, client, env, error_body, from_ddb, log, now_iso, not_while, query_all,
-                   tenant_table, to_ddb, to_ddb_value, write_audit)
+                   cancellation_codes, tenant_table, to_ddb, to_ddb_value, write_audit)
 from .stripe_connect import stripe_request
 from .tenants import (FREE_NOTICE_DAYS, FREE_PLAN_ID, add_months, apply_plan, ensure_billing_map, get_plan, get_profile, offboard_tenant, reapply_catalogue,
                       resume_tenant, suspend_tenant, tkey)
@@ -350,26 +351,41 @@ def _invoice_row(tenant_id: str, invoice: dict) -> dict:
     }
 
 
+BOOK_ATTEMPTS = 5
+
+
 def _book(key: dict, flag: str, tenant_id: str, day: str, field: str, amount: Decimal) -> bool:
+    """One ADD on the day row, fenced by a flag on the ledger row: the same
+    amount is never booked twice. False = booked already. Another booking on
+    the same rows in the same instant (the webhook's) is tried again; still
+    in conflict is an error the caller can retry, never a silent loss."""
     if not amount:
         return False
-    try:
-        client("dynamodb").transact_write_items(TransactItems=[
-            {"Update": {"TableName": finance_table(), "Key": {"PK": {"S": key["PK"]}, "SK": {"S": key["SK"]}},
-                        "UpdateExpression": "SET #f = :d",
-                        "ConditionExpression": "attribute_exists(PK) AND attribute_not_exists(#f)",
-                        "ExpressionAttributeNames": {"#f": flag}, "ExpressionAttributeValues": {":d": {"S": day}}}},
-            {"Update": {"TableName": finance_table(),
-                        "Key": {"PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": f"DAY#{day}"}},
-                        "UpdateExpression": "ADD #a :a SET bookedAt = :now",
-                        "ExpressionAttributeNames": {"#a": field},
-                        "ExpressionAttributeValues": {":a": {"N": str(amount)}, ":now": {"S": now_iso()}}}},
-        ])
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "TransactionCanceledException":
-            return False
-        raise
-    return True
+    items = [
+        {"Update": {"TableName": finance_table(), "Key": {"PK": {"S": key["PK"]}, "SK": {"S": key["SK"]}},
+                    "UpdateExpression": "SET #f = :d",
+                    "ConditionExpression": "attribute_exists(PK) AND attribute_not_exists(#f)",
+                    "ExpressionAttributeNames": {"#f": flag}, "ExpressionAttributeValues": {":d": {"S": day}}}},
+        {"Update": {"TableName": finance_table(),
+                    "Key": {"PK": {"S": f"TENANT#{tenant_id}"}, "SK": {"S": f"DAY#{day}"}},
+                    "UpdateExpression": "ADD #a :a SET bookedAt = :now",
+                    "ExpressionAttributeNames": {"#a": field},
+                    "ExpressionAttributeValues": {":a": {"N": str(amount)}, ":now": {"S": now_iso()}}}},
+    ]
+    for attempt in range(1, BOOK_ATTEMPTS + 1):
+        try:
+            client("dynamodb").transact_write_items(TransactItems=items)
+            return True
+        except ClientError as e:
+            codes = cancellation_codes(e)
+            if codes and codes[0] == "ConditionalCheckFailed":
+                return False
+            if "TransactionConflict" not in codes or not set(codes) <= {"TransactionConflict", "None"}:
+                raise
+            if attempt == BOOK_ATTEMPTS:
+                raise ApiError(503, "booking_conflict", "Booqy's books were busy, so an amount wasn't booked. "
+                                                        "Try again in a minute.") from e
+        time.sleep(random.uniform(0, 0.05 * 2 ** attempt))
 
 
 TERMINAL = ("paid", "void", "uncollectible")

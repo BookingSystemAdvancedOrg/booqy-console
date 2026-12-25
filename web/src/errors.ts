@@ -170,6 +170,7 @@ const CODE_TEXT: Record<string, Known> = {
   service_unavailable: { actor: "booqy", text: "Booqy didn't answer." },
   stripe_unavailable: { actor: "booqy", text: "Stripe didn't answer." },
   stripe_unreachable: { actor: "booqy", text: "Stripe didn't answer." },
+  booking_conflict: { actor: "booqy", text: "Booqy's books were busy, so an amount wasn't booked." },
   price_unavailable: { actor: "booqy", text: "We couldn't get the current price." },
   mail_failed: { actor: "booqy", text: "The email wasn't sent." },
   workflow_not_started: { actor: "booqy", text: "Setup didn't start." },
