@@ -1176,8 +1176,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   border-radius: var(--r-panel); color: #f6f1ea;
   --on-ox: #f6f1ea; --on-ox-2: #d5c4ae; --on-ox-3: #a88462;
   /* smoked glass in both themes: the lens with an espresso veil */
-  --lg-veil: #1a120e; --lg-veil-center: 0.74; --lg-veil-rim: 0.36;
-  --lg-flat: rgb(26 18 14 / 0.8); --lg-solid: #1a120e; --lg-base: rgb(26 18 14 / 0.04);
+  --lg-veil: #1a120e; --lg-veil-center: 0.96; --lg-veil-rim: 0.9;
+  --lg-flat: rgb(26 18 14 / 0.96); --lg-solid: #1a120e; --lg-base: rgb(26 18 14 / 0.04);
   --lg-rim: inset 0 1.5px 0 0 rgb(255 240 225 / 0.42), inset 0 -1.5px 0 0 rgb(255 240 225 / 0.1), inset 1.5px 0 0 0 rgb(255 240 225 / 0.12), inset -1.5px 0 0 0 rgb(255 240 225 / 0.12);
 }
 .auth__lead em { color: #d5c4ae; }
