@@ -18,8 +18,10 @@ from dataclasses import replace
 from botocore.exceptions import ClientError
 
 from . import validation as v
+from .booqy_access import tell
 from .core import (LOCKED_STATUSES, ApiError, add_to_audit, client, env, from_ddb, log, not_found, not_while, now_iso, tenant_table, to_ddb,
                    user_table, write_audit)
+from .devtwin import is_twin
 from .tenants import get_profile, tenant_users, tkey
 
 OWNER = "owner_user"
@@ -68,7 +70,7 @@ def _sync_owner_phone(tenant_id: str, profile: dict, users: list[dict], actor: s
     that isn't marked yet can't leak one either."""
     if profile.get("ownerPhoneSynced") or not profile.get("ownerPhone") or profile.get("status") != "active":
         return
-    from .devtwin import fiction_phone, is_dev, is_twin     # devtwin imports this module
+    from .devtwin import fiction_phone, is_dev
     if is_twin(profile) or is_dev() and profile.get("siteKind") != "test" and not fiction_phone(profile["ownerPhone"]):
         return
     email = (profile.get("ownerEmail") or "").lower()
@@ -163,6 +165,36 @@ def list_users(req) -> tuple[int, dict]:
                  "access": access}
 
 
+def _contact_owner(tenant_id: str, profile: dict, sub: str | None, email: str) -> str | None:
+    """Who hears that `email` becomes an owner: the contact owner as they are
+    before the change. None for a restaurant's first owner, for the contact
+    owner's own account and on a dev twin (a prod owner's address may be left
+    on it)."""
+    contact = (profile.get("ownerEmail") or "").lower()
+    if is_twin(profile) or contact == email.lower() or not _other_active_owners(tenant_id, sub):
+        return None
+    return contact
+
+
+NOT_YOU = ("Stämmer det behöver ni inte göra något. Känner ni inte igen det: svara på det här mejlet så hjälper vi "
+           "er direkt.")
+
+
+def _tell_new_owner(tenant_id: str, profile: dict, to: str, name: str, email: str) -> bool:
+    restaurant = profile.get("name") or "er restaurang"
+    return tell(tenant_id, to, "Ny ägare i Booqy Admin", (
+        f"Hej!\n\n{name or email} ({email}) är nu ägare av {restaurant} i Booqy Admin.\n\n"
+        "En ägare kan se och ändra allt, även betalningar och personal. Ni ser alla ägare under Personal i Booqy "
+        f"Admin.\n\n{NOT_YOU}"))
+
+
+def _tell_old_address(tenant_id: str, profile: dict, to: str) -> bool:
+    restaurant = profile.get("name") or "er restaurang"
+    return tell(tenant_id, to, "Er e-postadress i Booqy Admin är bytt", (
+        f"Hej!\n\nÄgarkontot för {restaurant} i Booqy Admin har fått en ny e-postadress. Den här adressen går inte "
+        f"längre att logga in med.\n\n{NOT_YOU}"))
+
+
 def invite_owner(req) -> tuple[int, dict]:
     """An owner sign-in; the mobile number is optional (owners need none to
     sign in) and goes to Cognito's phone_number and the profile row, where
@@ -177,6 +209,7 @@ def invite_owner(req) -> tuple[int, dict]:
     profile = get_profile(tenant_id)
     if profile.get("status") in LOCKED_STATUSES:
         raise ApiError(409, "invalid_status", not_while(profile['status']), currentStatus=profile["status"])
+    contact = _contact_owner(tenant_id, profile, None, email)
 
     idp, pool = client("cognito-idp"), env("TENANT_USER_POOL_ID")
     try:
@@ -211,7 +244,9 @@ def invite_owner(req) -> tuple[int, dict]:
     except ClientError as e:
         if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
-    write_audit(tenant_id, "owner_invited", req.actor, {"email": email, **({"phone": True} if phone else {})})
+    audit = write_audit(tenant_id, "owner_invited", req.actor, {"email": email, **({"phone": True} if phone else {})})
+    if contact:
+        add_to_audit(audit, told=_tell_new_owner(tenant_id, profile, contact, name, email))
     return 201, {"user": {"cognitoSub": sub, "email": email, "name": name, "role": "owner_user", "status": "active",
                           **({"phone": phone} if phone else {})}}
 
@@ -298,7 +333,7 @@ def _unlocked(profile: dict) -> None:
         raise ApiError(409, "invalid_status", not_while(profile["status"]), currentStatus=profile["status"])
 
 
-def _other_active_owners(tenant_id: str, sub: str) -> list[dict]:
+def _other_active_owners(tenant_id: str, sub: str | None) -> list[dict]:
     return sorted((u for u in tenant_users(tenant_id)
                    if u.get("role") == OWNER and u.get("cognitoSub") != sub and (u.get("status") or "active") == "active"),
                   key=lambda u: u.get("createdAt") or "")
@@ -438,11 +473,14 @@ def update_user(req) -> tuple[int, dict]:
         if new_role == STAFF and not (location_id or account.get("locationId")):
             raise ApiError(400, "validation_failed", "Pick the location this staff user works at.",
                            fields={"locationId": "Pick a location."})
+        contact = _contact_owner(tenant_id, profile, sub, old_email) if new_role == OWNER else None
         _revoke_tokens(tenant_id, sub)
         _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "PUT", f"/users/{sub}/group",
               {"group": new_role, "locationId": (location_id or account.get("locationId") or "") if new_role == STAFF else ""})
-        write_audit(tenant_id, "user_role_changed", req.actor,
-                    {"target": sub, "email": old_email, "from": old_role, "to": new_role})
+        audit = write_audit(tenant_id, "user_role_changed", req.actor,
+                            {"target": sub, "email": old_email, "from": old_role, "to": new_role})
+        if contact:
+            add_to_audit(audit, told=_tell_new_owner(tenant_id, profile, contact, old_name, old_email))
         if new_role == OWNER:
             _set_access(tenant_id, req.actor, sub, None)       # an owner has every area
         else:
@@ -465,6 +503,8 @@ def update_user(req) -> tuple[int, dict]:
     if "email" in profile_patch:
         details.update({"from": old_email, "to": final_email})
     audit = write_audit(tenant_id, "user_updated", req.actor, details) if profile_patch else None
+    if "email" in profile_patch and OWNER in (old_role, final_role) and not is_twin(profile):
+        add_to_audit(audit, told=_tell_old_address(tenant_id, profile, old_email))
 
     if access is not None and final_role == STAFF:
         _set_access(tenant_id, req.actor, sub, access)

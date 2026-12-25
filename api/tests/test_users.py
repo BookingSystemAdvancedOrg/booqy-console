@@ -505,3 +505,75 @@ def test_every_change_is_logged_once(fns, tenant):
     assert _actions(tenant)[:3] == ["user_updated", "user_role_changed", "owner_invited"]
     details = _audit(tenant)[0]["details"]
     assert details["fields"] == ["name", "access"] and not {"roleFrom", "roleTo"} & set(details)
+
+
+# ------------------------------------------------- who is told about an owner
+@pytest.fixture
+def sent(monkeypatch):
+    from app import mail
+    out = []
+    monkeypatch.setattr(mail, "_send_one", lambda to, subject, body, template: out.append((to, subject, body)))
+    return out
+
+
+def _told(tenant, action):
+    return next(a["details"] for a in _audit(tenant) if a["action"] == action).get("told")
+
+
+def test_the_contact_owner_hears_about_a_new_owner_but_not_the_first(fns, tenant, sent):
+    _owner(tenant, "owner@roma.se", "Maria")                          # the first one
+    assert sent == [] and _told(tenant, "owner_invited") is None
+    _owner(tenant, "luca@roma.se", "Luca")
+    ((to, subject, body),) = sent
+    assert to == "owner@roma.se" and subject == "Ny ägare i Booqy Admin"
+    assert "Luca (luca@roma.se) är nu ägare av Pizzeria Roma" in body
+    assert _told(tenant, "owner_invited") is True
+
+
+def test_the_contact_owner_hears_about_staff_made_owner(fns, tenant, sent):
+    sub = _staff(tenant)
+    p = {"tenantId": tenant, "userId": sub}
+    _owner(tenant, "owner@roma.se", "Maria")
+    assert call(f"PATCH {U}", p, {"role": "owner_user"})[0] == 200
+    assert [m[0] for m in sent] == ["owner@roma.se"] and "Kim (kim@roma.se)" in sent[0][2]
+    assert _told(tenant, "user_role_changed") is True
+    assert call(f"PATCH {U}", p, {"role": "staff_user", "locationId": LOC})[0] == 200
+    assert len(sent) == 1 and _told(tenant, "user_role_changed") is None       # back to staff: nobody is mailed
+
+
+def test_staff_made_the_first_owner_is_silent(fns, tenant, sent):
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": _staff(tenant)}, {"role": "owner_user"})[0] == 200
+    assert sent == []
+
+
+def test_an_owners_old_address_hears_about_the_new_one(fns, tenant, sent):
+    sub, staff = _owner(tenant, "owner@roma.se", "Maria"), _staff(tenant)
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"email": "maria@roma.se"})[0] == 200
+    ((to, _subject, body),) = sent
+    assert to == "owner@roma.se" and "maria@roma.se" not in body
+    assert _told(tenant, "user_updated") is True
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": staff}, {"email": "kim2@roma.se"})[0] == 200
+    assert len(sent) == 1 and _told(tenant, "user_updated") is None            # staff: nobody is mailed
+
+
+def test_a_mail_that_fails_never_stops_the_change(fns, tenant, monkeypatch):
+    from app import mail
+
+    def broken(*_a):
+        raise RuntimeError("ses down")
+
+    monkeypatch.setattr(mail, "_send_one", broken)
+    first = _owner(tenant, "owner@roma.se", "Maria")
+    _owner(tenant, "luca@roma.se", "Luca")
+    assert _told(tenant, "owner_invited") is False
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": first}, {"email": "maria@roma.se"})[0] == 200
+    assert _told(tenant, "user_updated") is False
+
+
+def test_a_dev_twin_never_mails_the_prod_owner(fns, tenant, aws, sent):
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET twinOf = :t", ExpressionAttributeValues={":t": {"S": "prod-1"}})
+    sub = _owner(tenant, "a@roma.se", "A")
+    _owner(tenant, "b@roma.se", "B")
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"email": "c@roma.se"})[0] == 200
+    assert sent == []
