@@ -237,5 +237,10 @@ describe("invoice status for the operator", () => {
     expect(customerInvoices([{ status: "paid", daysLate: 0, month: "2026-09" }, { status: "open", daysLate: 0, month: "2026-10" }]).state).toBe("open");
     expect(customerInvoices([{ status: "open", daysLate: 12, month: "2026-09" }, { status: "open", daysLate: 0, month: "2026-10" },
       { status: "void", daysLate: 40, month: "2026-08" }])).toEqual({ state: "overdue", daysLate: 12, open: 2, latestMonth: "2026-10" });
+    // closed by a credit note, nothing received: not paid
+    const credited = { status: "paid" as const, daysLate: 0, month: "2026-10", creditedSek: 1237.5 };
+    expect(customerInvoices([{ ...credited, amountPaidSek: 0 }]).state).toBe("none");
+    expect(customerInvoices([{ ...credited, amountPaidSek: 1237.5 }]).state).toBe("paid");
+    expect(customerInvoices([{ ...credited, amountPaidSek: 0, paidOutOfBand: true }]).state).toBe("paid");
   });
 });

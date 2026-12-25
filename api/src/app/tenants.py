@@ -726,7 +726,8 @@ def set_plan(req) -> tuple[int, dict]:
     """The plan, its overrides, the own price and Free's period. On the plan
     the customer already has, a priceSek or free that is not in the body
     leaves the saved one as it is (raising the location limit is not a new
-    price); priceSek null goes back to the plan's price."""
+    price), and so does a priceSek left out onto Free; priceSek null goes
+    back to the plan's price."""
     tenant_id = req.path["tenantId"]
     f = v.Fields(req.body)
     plan_id = f.text("planId", required=True, max_len=40)
@@ -735,12 +736,10 @@ def set_plan(req) -> tuple[int, dict]:
     price_sek = price_field(f)
     profile = get_profile(tenant_id)
     _not_purged(profile)
-    billing = profile.get("billing") or {}
-    old = billing if profile.get("planId") == FREE_PLAN_ID else {}
+    old = (profile.get("billing") or {}) if profile.get("planId") == FREE_PLAN_ID else {}
     same_plan = plan_id is not None and plan_id == profile.get("planId")
-    if same_plan and "priceSek" not in req.body and plan_id != FREE_PLAN_ID and billing.get("priceSek") is not None:
-        price_sek = int(billing["priceSek"])         # on Free, apply_plan keeps it
-    saved_free = same_plan and plan_id == FREE_PLAN_ID and "free" not in req.body
+    keep_price = "priceSek" not in req.body and (same_plan or plan_id == FREE_PLAN_ID)
+    saved_free = same_plan and plan_id == FREE_PLAN_ID and req.body.get("free") is None
     if saved_free:
         free = {"until": old.get("freeUntil"), "thenPlanId": old.get("freeThenPlanId") or "starter",
                 **({"preset": old["freePreset"]} if old.get("freePreset") else {})}
@@ -756,18 +755,19 @@ def set_plan(req) -> tuple[int, dict]:
         raise ApiError(400, "validation_failed", "Unknown plan. Pick one of the listed plans.",
                        fields={"planId": "Unknown plan. Pick one of the listed plans."})
     tenant, subscription = apply_plan(tenant_id, profile, plan, req.actor, overrides=overrides, force=force,
-                                      price_sek=price_sek, free=free, by_operator=True)
+                                      price_sek=price_sek, keep_price=keep_price, free=free, by_operator=True)
     return 200, {"tenant": tenant, "subscription": subscription}
 
 
 def apply_plan(tenant_id: str, profile: dict, plan: dict, actor: str, *, overrides: dict | None = None,
-               force: bool = False, price_sek: int | None = None, free: dict | None = None,
+               force: bool = False, price_sek: int | None = None, keep_price: bool = False, free: dict | None = None,
                expect_free_until: str | None = None, price_from: date | None = None,
                agreement_pending: str | None = None, by_operator: bool = False) -> tuple[dict, dict | None]:
     """Sets the plan, its entitlements (plus overrides) and the customer's
     own price; Free also sets its period (`free`), any other plan ends one.
-    On Free the own price is the price after it: `price_sek` sets it (the
-    next plan's price = none), left out it stays as it is.
+    On Free the own price is the price after it. `price_sek` sets it (the
+    plan's own price, on Free the next plan's, = none); `keep_price` leaves
+    the saved one untouched, also when it equals the plan's price today.
     `expect_free_until`: only while the customer is still on that free
     period (the daily switch, so a re-run never switches twice).
     `agreement_pending`: the day an agreement should start from, kept
@@ -786,7 +786,6 @@ def apply_plan(tenant_id: str, profile: dict, plan: dict, actor: str, *, overrid
         overrides = twin_overrides(overrides, twin_off_now)
     ent = _entitlements(plan, overrides)
     old_billing = profile.get("billing") if isinstance(profile.get("billing"), dict) else {}
-    keep_price = is_free and price_sek is None
     price_plan = (get_plan((free or {}).get("thenPlanId") or "starter") or {}) if is_free else plan
     custom_price = price_sek if price_sek is not None and price_sek != price_plan.get("priceSek") else None
     count = int(profile.get("locationCount", 0))

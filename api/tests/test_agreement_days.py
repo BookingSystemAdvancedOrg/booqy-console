@@ -47,6 +47,32 @@ def test_raising_the_limit_keeps_the_own_price(finance, stripe, aws, tenant, own
     assert nxt["feeSek"] == (1990 if own is None else own)
 
 
+def test_an_own_price_the_list_price_caught_up_with_stays_agreed(finance, stripe, aws, tenant):  # noqa: F811
+    """The own price equals the plan's today: raising the limit, or the end of Free, must not tie it to the plan's next price."""
+    from app.billing import free_step
+    from app.website import stockholm_today
+    _activate(aws, tenant)
+    _put_plan(tenant, planId="growth", priceSek=3500)
+    _set_billing(aws, tenant, priceSek=1990)
+    assert _put_plan(tenant, planId="growth", **RAISE)["billing"]["priceSek"] == 1990
+    until = (stockholm_today() - timedelta(days=1)).isoformat()
+    _put_plan(tenant, planId="free", free={"until": None, "thenPlanId": "growth"})
+    _set_billing(aws, tenant, freeUntil=until, freeNoticeFor=until)
+    assert free_step(_profile(aws, tenant), stockholm_today(), "dunning")["switched"]
+    profile = _profile(aws, tenant)
+    assert profile["planId"] == "growth" and profile["billing"]["priceSek"] == 1990
+
+
+def test_on_free_an_emptied_price_goes_and_one_left_out_stays(finance, stripe, aws, tenant):  # noqa: F811
+    _activate(aws, tenant)
+    _put_plan(tenant, planId="growth", priceSek=3500)
+    free = {"preset": "until_changed"}
+    assert _put_plan(tenant, planId="free", free=free)["billing"]["priceSek"] == 3500
+    assert _put_plan(tenant, planId="free", free=free)["billing"]["priceSek"] == 3500
+    assert _put_plan(tenant, planId="free", free=None, **RAISE)["billing"]["freePreset"] == "until_changed"
+    assert "priceSek" not in _put_plan(tenant, planId="free", free=free, priceSek=None)["billing"]
+
+
 def test_a_price_that_is_sent_or_another_plan_still_decides(finance, stripe, aws, tenant):  # noqa: F811
     _activate(aws, tenant)
     _put_plan(tenant, planId="growth", priceSek=3500)
@@ -196,6 +222,18 @@ def test_only_the_days_setup_was_stuck_are_left_out(finance, stripe, aws, tenant
     assert [i["feeSek"] for i in out["invoices"]] == [
         (Decimal(990) * (int(b[8:]) - int(a[8:]) + 1) / days[int(a[5:7])]).quantize(Decimal("0.01")) for a, b in want]
     assert run_invoicing("invoicing", today=D(2026, 11, 28))["invoices"] == []
+
+
+def test_a_lagging_list_never_moves_an_agreement_made_since(finance, stripe, aws, tenant, monkeypatch):  # noqa: F811
+    """The run lists customers from an index; the agreement itself decides."""
+    from app import billing
+    _failed(aws, tenant)
+    _set(aws, tenant, status="active", activatedAt="2026-11-20T09:00:00Z")
+    stale = _profile(aws, tenant)
+    _set_billing(aws, tenant, startsAt="2026-12-01", startedAt="2026-11-25T09:00:00Z")
+    monkeypatch.setattr(billing, "_all_profiles", lambda: [stale])
+    assert billing.run_invoicing("invoicing", today=D(2026, 11, 28))["invoices"] == []
+    assert _profile(aws, tenant)["billing"]["startsAt"] == "2026-12-01"
 
 
 def test_a_month_already_invoiced_is_not_moved(finance, stripe, aws, tenant):  # noqa: F811

@@ -1961,10 +1961,14 @@ def run_invoicing(actor: str, *, dry_run: bool = False, only: str | None = None,
                 if dry_run:
                     profile = {**profile, "billing": {**_billing(profile), **gap}}
                 else:
-                    _write_billing(tenant_id, gap)
-                    write_audit(tenant_id, "billing_start_moved", actor, {
-                        "from": _billing(profile).get("startsAt"), "to": gap.get("startsAt"), "endsAt": gap.get("endsAt")})
+                    # The list comes from an index that can lag: decided again on the profile itself.
                     profile = get_profile(tenant_id)
+                    gap = setup_gap_fields(profile)
+                    if gap:
+                        _write_billing(tenant_id, gap)
+                        write_audit(tenant_id, "billing_start_moved", actor, {
+                            "from": _billing(profile).get("startsAt"), "to": gap.get("startsAt"), "endsAt": gap.get("endsAt")})
+                        profile = get_profile(tenant_id)
             if _billing(profile).get("subscriptionId") and not dry_run:
                 migrated = migrate_legacy(tenant_id, profile, actor)
                 if migrated:
@@ -2212,10 +2216,9 @@ def free_step(profile: dict, today: date, actor: str) -> dict:
     price = _then_price(billing, then)
     told = billing.get("freeNoticeFor") == until.isoformat()
     if today >= switch_on and told:
-        own = int(billing["priceSek"]) if billing.get("priceSek") is not None else None
         try:
             apply_plan(tenant_id, profile, then, actor, overrides=_kept_locations(profile, then), force=True,
-                       price_sek=own, expect_free_until=until.isoformat(),
+                       keep_price=True, expect_free_until=until.isoformat(),
                        price_from=switch_on, agreement_pending=switch_on.isoformat())
         except ClientError as e:
             if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
