@@ -1327,7 +1327,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   --lacquer: linear-gradient(180deg, #4a3226 0%, #241812 48%, #120c09 100%);
   --lacquer-hi: linear-gradient(180deg, #5c3f30 0%, #2e1f17 48%, #1a120e 100%);
   --lacquer-rim: inset 0 1px 0 transparent;
-  --pearl: linear-gradient(180deg, rgb(var(--bq-snow-rgb) / 0.96), rgb(var(--bq-snow-rgb) / 0.66));
+  --pearl: linear-gradient(180deg, rgb(58 36 24 / 0.05), rgb(58 36 24 / 0.09));
   --pearl-rim: inset 0 1px 0 transparent, inset 0 0 0 1px transparent;
 }
 :root[data-theme="dark"] {
@@ -1400,7 +1400,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   background: var(--glass-fill); color: var(--print-2); border-color: var(--paper-line); box-shadow: none;
 }
 
-/* the other buttons and chips: pearl, a glossy off-white pill */
+/* the other buttons and chips: pearl, a soft pill that shows on the off-white cards */
 .btn:not(.btn--primary):not(.btn--ghost):not(.btn--danger), .chip:not(.chip--on), .setting-toggle:not([aria-pressed="true"]) {
   background: var(--pearl); border-color: transparent; box-shadow: var(--pearl-rim);
 }
