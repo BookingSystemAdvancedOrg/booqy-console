@@ -1,9 +1,8 @@
 import "./desktopApp.css";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { usePwaInstall } from "../pwa";
 import { inPhoneApp, knownInstalled, useInstallState } from "../phoneApp/install";
-import { InstallSheet } from "../phoneApp/InstallGuide";
+import { useInstallStart } from "../phoneApp/InstallGuide";
 import { desktopFiles, installCommand, installShellFor, isDesktopShell, isPhoneOrTablet, readSignals, type InstallShell, recommend, type DesktopOs, type Recommendation } from "../desktopDownloads";
 
 /** Labels in the console's language; URLs from desktopDownloads (shared with admin). */
@@ -75,27 +74,27 @@ function useFlashOnHash() {
 function PhoneInstallBody() {
   const { ref, flash } = useFlashOnHash();
   const location = useLocation();
-  const { canPrompt, installed, prompt } = usePwaInstall();
   useInstallState();
-  const have = installed || knownInstalled();
-  const [open, setOpen] = useState(false);
+  const have = knownInstalled();
+  const { canPrompt, open, start, sheet } = useInstallStart();
   useEffect(() => {
-    if (location.hash === "#desktop-app" && !knownInstalled()) setOpen(true);
+    if (location.hash === "#desktop-app" && !knownInstalled()) open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- per visit, not per render
   }, [location.hash, location.key]);
   return (
     <section className={flash ? "card desktop-app-card is-flash" : "card desktop-app-card"} id="desktop-app" data-help="settings:desktop-app" ref={ref} tabIndex={-1}>
       <div className="card__head"><h2>App on your phone</h2></div>
       <div className="card__body desktop-app">
         {have ? (
-          <p className="strong">The app is installed. <button type="button" className="install-link" onClick={() => setOpen(true)}>Show the steps again</button></p>
+          <p className="strong">The app is installed. <button type="button" className="install-link" onClick={open}>Show the steps again</button></p>
         ) : (
           <>
             <p>Put Booqy Console on your home screen with <span className="strong">Add to Home Screen</span>.</p>
-            <p><button type="button" className="btn btn--primary" onClick={() => (canPrompt ? void prompt() : setOpen(true))}>{canPrompt ? "Install app" : "Show me how"}</button></p>
+            <p><button type="button" className="btn btn--primary" onClick={() => void start()}>{canPrompt ? "Install app" : "Show me how"}</button></p>
           </>
         )}
       </div>
-      {open && <InstallSheet onClose={() => setOpen(false)} />}
+      {sheet}
     </section>
   );
 }
