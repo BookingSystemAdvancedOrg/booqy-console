@@ -4,7 +4,7 @@ import { isDesktopShell, isPhoneOrTablet } from './desktopDownloads'
 /**
  * Appen på telefonen: Booqy installeras som webbapp (PWA) via "Lägg till på
  * hemskärmen" (iPhone, iPad) eller Chromes installationsknapp (Android).
- * public/app.v1.webmanifest beskriver appen, public/sw.js ger ett skal som
+ * public/app.v2.webmanifest beskriver appen, public/sw.js ger ett skal som
  * startar utan nät. Inget av det här körs i skrivbordsappen.
  *
  * Samma fil i admin-front-end/src/shared. Ändra båda tillsammans.

@@ -1,3 +1,4 @@
+import { InstallCard } from "../phoneApp/InstallGuide";
 import { useMemo, useState } from "react";
 import { DevKindBadge } from "../components/DevTwinCard";
 import { Link } from "react-router-dom";
@@ -109,6 +110,7 @@ export default function TenantsPage() {
 
       <ErrorNotice error={error} onRetry={() => void reload()} />
       {data && !invoices.data && !invoicesRetrying && <ErrorNotice error={invoices.error} onRetry={() => void retryInvoices()} />}
+      <InstallCard />
       {/* A failed load is not an empty list: no "No customers match" under the error. */}
       {loading && !data ? <SkelPage label="Loading customers"><SkelTable rows={6} cols={5} /></SkelPage> : data && (
         <div className="table-wrap">
