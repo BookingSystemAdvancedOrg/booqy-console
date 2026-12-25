@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pick } from "../test/select";
 
-const mocks = vi.hoisted(() => ({ users: vi.fn(), createUser: vi.fn(), updateUser: vi.fn() }));
+const mocks = vi.hoisted(() => ({ users: vi.fn(), createUser: vi.fn(), updateUser: vi.fn(), resetTwoStep: vi.fn() }));
 vi.mock("../api", () => ({ api: mocks, ApiError: class extends Error {} }));
 
 import { UsersTab } from "./UsersTab";
@@ -113,5 +113,43 @@ describe("Users tab: a deleted customer", () => {
     await screen.findByText("Owner One");
     expect(screen.queryByRole("button", { name: "Invite user" })).toBeNull();
     expect(within(screen.getByRole("table")).queryByRole("button")).toBeNull();
+  });
+
+  describe("two-step login", () => {
+    const withTwoStep = (status = "active") => mocks.users.mockResolvedValue({
+      users: [
+        { cognitoSub: "a", email: "own@anar.se", name: "Owner One", role: "owner_user", status: "active" },
+        { cognitoSub: "b", email: "two@anar.se", name: "Owner Two", role: "owner_user", status, twoStep: true },
+      ],
+      access: null,
+    });
+
+    it("offers the reset only for someone who has it on, and asks first", async () => {
+      withTwoStep();
+      mocks.resetTwoStep.mockResolvedValue({ user: {} });
+      render(<UsersTab tenant={tenant} locations={locations} />);
+      expect(await screen.findByText("Two-step login on")).toBeInTheDocument();
+      const buttons = screen.getAllByRole("button", { name: "Reset two-step login" });
+      expect(buttons).toHaveLength(1);
+      fireEvent.click(buttons[0]);
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent("Owner Two is signed out everywhere");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(mocks.resetTwoStep).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Reset two-step login" }));
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Reset two-step login" }));
+      expect(await screen.findByText("Two-step login is off for Owner Two. They sign in with the password.")).toBeInTheDocument();
+      expect(mocks.resetTwoStep).toHaveBeenCalledWith("t1", "b");
+      await waitFor(() => expect(mocks.users).toHaveBeenCalledTimes(2));
+    });
+
+    it("has no reset for a disabled account", async () => {
+      withTwoStep("disabled");
+      render(<UsersTab tenant={tenant} locations={locations} />);
+      await screen.findByText("Owner Two");
+      expect(screen.queryByRole("button", { name: "Reset two-step login" })).toBeNull();
+    });
   });
 });

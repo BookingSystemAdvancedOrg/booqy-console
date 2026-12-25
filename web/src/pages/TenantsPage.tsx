@@ -125,7 +125,7 @@ export default function TenantsPage() {
           <table className={`table table--slim customers-table${filter !== "all" && !searching ? " customers-table--one-status" : ""}`}>
             <thead>
               <tr>
-                <th>Customer</th><th data-col="status">Status</th><th data-help="customers:setup">Setup</th><th>Plan</th><th>Invoices</th><th>Locations</th><th data-help="customers:printers">Printers</th><th data-help="customers:payments">Payments</th><th data-col="site">Site</th><th data-col="created">Created</th>
+                <th>Customer</th><th data-col="status">Status</th><th data-help="customers:setup">Setup</th><th>Plan</th><th>Invoices</th><th>Locations</th><th data-help="customers:printers">Printers</th><th data-col="payments" data-help="customers:payments">Payments</th><th data-col="site">Site</th><th data-col="created">Created</th>
               </tr>
             </thead>
             <tbody>
@@ -147,7 +147,7 @@ export default function TenantsPage() {
                   <td className={`cell-fact${printerAlert(printerState(t.tenantId)) ? " cell-printers--alert" : ""}`} data-label="Printers">
                     <Printers summary={printerState(t.tenantId)} />
                   </td>
-                  <td className="phone-hide" data-label="Payments">{t.chargesEnabled ? "Ready" : <span className="muted">Not ready</span>}</td>
+                  <td className="phone-hide" data-col="payments" data-label="Payments">{t.chargesEnabled ? "Ready" : <span className="muted">Not ready</span>}</td>
                   <td className="small phone-hide" data-col="site" data-label="Site">{t.primaryDomain ?? <span className="muted">-</span>}</td>
                   <td className="small phone-hide" data-col="created" data-label="Created">{fmtDate(t.createdAt)}</td>
                 </tr>

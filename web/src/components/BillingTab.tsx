@@ -13,13 +13,16 @@ import { DrawnTick } from "./StepFlow";
 import { DateInput } from "./DateInput";
 import { CopyButton } from "./CopyButton";
 import { billingPhaseText } from "../billingPhase";
+import { useOperatorNames } from "./AuditTimeline";
 import { RefundModal } from "./RefundModal";
+import { ScrollEdges } from "./ScrollEdges";
 
 /** The customer's agreement, invoiced in advance on the 1st for each calendar
  * month (the first month pro rata from the start day): the monthly price (SMS
  * included; nothing on Free), charged to the restaurant's card or emailed. */
 /** `refreshed`: counts the page's Refresh presses; a tab that failed to load loads again. */
 export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0 }: { tenant: Tenant; cardParam: string | null; onChanged: () => void; refreshed?: number }) {
+  const operatorName = useOperatorNames();
   const { data, error, loading, reload, retrying, retry } = useLoad(() => api.billing(tenant.tenantId), [tenant.tenantId], { refreshKey: refreshed });
   const act = useAction();
   const link = useAction();
@@ -156,7 +159,7 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
           <Row label="Invoiced to" value={b.paidThrough ? fmtDay(b.paidThrough) : running ? "nothing yet" : undefined} />
           <Row label="Stripe customer" value={b.customerId} mono />
           <Row label="Last paid" value={b.lastPaidAt ? fmtDate(b.lastPaidAt) : undefined} />
-          <Row label="Started" value={b.startedAt ? `${fmtDate(b.startedAt)} by ${b.startedBy ?? "-"}` : undefined} />
+          <Row label="Started" value={b.startedAt ? [fmtDate(b.startedAt), b.startedBy && operatorName(b.startedBy)].filter(Boolean).join(" by ") : undefined} />
         </dl>
 
         {nxt && (
@@ -367,8 +370,9 @@ function Invoices({ invoices, tenantId, onChanged }: { invoices: Invoice[]; tena
       {invoices.length === 0 ? (
         <p className="muted small">No invoices yet.</p>
       ) : (
+        <><ErrorNotice error={remind.error} />
+        <ScrollEdges>
         <div className="table-wrap table-wrap--inner">
-          <ErrorNotice error={remind.error} />
           <table className="table invoice-table">
             <thead><tr>
               <th className="cell-pick">{pickable.length > 0 && (
@@ -419,6 +423,7 @@ function Invoices({ invoices, tenantId, onChanged }: { invoices: Invoice[]; tena
             </tbody>
           </table>
         </div>
+        </ScrollEdges></>
       )}
       {/* On <body>: the glass card's backdrop-filter would trap position: fixed, and the bar must stay in view on a long list */}
       {chosen.length > 0 && !confirm && createPortal(

@@ -1,18 +1,31 @@
+import { activityBy, activityFacts, activityTitle, operatorNames } from "../activity";
+import { api } from "../api";
 import type { AuditEntry } from "../types";
-import { fmtDate } from "./ui";
+import { fmtDate, useLoad } from "./ui";
 
-/** Who did what, newest first. `nameOf` turns an operator's username into a name where the page knows it. */
-export function AuditTimeline({ rows, nameOf = (by) => by }: { rows: AuditEntry[]; nameOf?: (username: string) => string }) {
+/** An operator's username as a name, for pages that don't have the operators themselves. */
+export function useOperatorNames() {
+  const { data, loading } = useLoad(() => api.operators(), []);
+  return operatorNames(data?.operators ?? (loading ? null : undefined));
+}
+
+/** Who did what, newest first, in plain English (activity.ts). */
+export function AuditTimeline({ rows, nameOf, locations }: {
+  rows: AuditEntry[]; nameOf: ReturnType<typeof operatorNames>; locations?: { locationId: string; name?: string }[];
+}) {
   return (
     <ul className="timeline">
-      {rows.map((e, i) => (
-        <li key={i}>
-          <span className="small muted">{fmtDate(e.at)}</span>
-          <strong>{e.action.replace(/_/g, " ")}</strong>
-          <span className="small muted mono">{nameOf(e.by)}</span>
-          {e.details && Object.keys(e.details).length > 0 && <code className="small">{JSON.stringify(e.details)}</code>}
-        </li>
-      ))}
+      {rows.map((e, i) => {
+        const facts = activityFacts(e, { nameOf, locations });
+        return (
+          <li key={i}>
+            <span className="small muted">{fmtDate(e.at)}</span>
+            <strong>{activityTitle(e.action)}</strong>
+            <span className="small muted" title={e.by}>{activityBy(e, nameOf)}</span>
+            {facts && <span className="small timeline__facts">{facts}</span>}
+          </li>
+        );
+      })}
       {rows.length === 0 && <li className="muted">Nothing yet.</li>}
     </ul>
   );

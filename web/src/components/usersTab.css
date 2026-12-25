@@ -43,6 +43,11 @@
   /* role and day share a row, so the day stays on one line */
   .table.table.users-table > tbody > tr > td:is(.cell-keep, .users-table__since) { grid-column: span 3; }
   .table.table.users-table > tbody > tr > td.users-table__since { white-space: nowrap !important; }
+  /* the row's menu sits by the name, as for operators */
+  .users-table > tbody > tr { position: relative; }
+  .table.table.users-table > tbody > tr:has(> td.fold-actions > *) > td.cell-title { padding-right: 52px !important; }
+  .users-table td.fold-actions { position: absolute; top: 8px; right: 0; padding: 0; }
+  .users-table td.fold-actions .row-menu__toggle { width: 44px; height: 44px; min-height: 44px; padding: 0; }
 }
 
 /* Operators on phones (owner plan 2026-12-14): avatar and name, one quiet

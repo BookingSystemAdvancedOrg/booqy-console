@@ -1,9 +1,12 @@
 /* Website page (booqy.se statistics). Tokens only: the light and dark themes come from styles.css. */
 .web-toolbar { align-items: flex-end; }
 
-.web-live { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1.5px dashed var(--fg-line); border-radius: var(--r-md); font: 600 13px/1 var(--mono); color: var(--fg); }
+.web-live { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1.5px dashed var(--fg-line); border-radius: var(--r-md); font: 600 13px/1 var(--mono); color: var(--fg); white-space: nowrap; }
 .web-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--trend-good); box-shadow: 0 0 0 0 var(--trend-good); animation: web-pulse 2s ease-out infinite; }
 @keyframes web-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--trend-good) 60%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+
+/* phones: the live counter keeps its one line and the buttons go under it */
+@media (max-width: 640px) { .page-head__actions:has(> .web-live) { flex-wrap: wrap; } }
 
 /* Visits per day and Traffic sources side by side only where the six-column
    table fits its half; laptops stack them. */

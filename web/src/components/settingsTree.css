@@ -76,7 +76,7 @@
 /* The hit area reaches 44 px without the link growing. */
 .stree-crumbs button::after { content: ""; position: absolute; inset: -8px -4px; }
 .stree-crumbs [aria-current="page"] { color: var(--fg); }
-.stree-title { margin: 2px 0 6px; border-radius: var(--r-md); outline: none; font: 400 30px/1.15 var(--serif); color: var(--fg); }
+.stree-title { margin: 2px 0 6px; border-radius: var(--r-md); outline: none; font: 800 24px/1.15 var(--display); letter-spacing: -0.025em; color: var(--fg); }   /* the same heading face as every page */
 .stree-pager { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1.5px dashed var(--fg-line); }
 .stree-pager-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 0; padding: 0 14px; border: 0; border-radius: var(--r-pill); background: transparent; font: 600 14px/1.2 var(--sans); color: var(--fg); cursor: default; transition: background-color 200ms var(--ease); }
 .stree-pager-link.next { margin-left: auto; }
@@ -109,7 +109,7 @@
 @media (prefers-reduced-motion: reduce) { .stree-grid > .stree-card { animation: none; } }
 @media (max-width: 640px) {
   .stree-card.card { padding: 16px 16px 10px; }
-  .stree-title { font-size: 26px; }
+  .stree-title { font-size: 22px; }
   .stree-search { max-width: none; }
 }
 

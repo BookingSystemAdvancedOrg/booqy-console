@@ -13,12 +13,17 @@
 const GROUPS = [".tabs", ".chips"];
 const ACTIVE = ".chip--on, [aria-pressed='true'], [aria-selected='true']";
 
+// padding, a count or a late stylesheet can move the chosen button without any
+// DOM change the observer below sees: a change of the group's size places again
+let sizes: ResizeObserver | undefined;
+
 function place(bar: HTMLElement) {
   const items = Array.from(bar.children).filter((c): c is HTMLElement => c instanceof HTMLElement && c.matches("button, a"));
   const on = items.find((c) => c.matches(ACTIVE));
   if (!bar.dataset.glide) {
     if (items.length < 2 || !on) return;
     bar.dataset.glide = "track";
+    sizes?.observe(bar, { box: "border-box" }); // once: observing again would report again, for ever
   }
   if (!on || !on.getClientRects().length) {
     delete bar.dataset.glideOn;
@@ -55,6 +60,7 @@ let installed = false;
 export function installGlide() {
   if (installed || typeof document === "undefined" || typeof MutationObserver === "undefined") return;
   installed = true;
+  if (typeof ResizeObserver !== "undefined") sizes = new ResizeObserver(placeAll);
   new MutationObserver(placeAll).observe(document.body, {
     childList: true, subtree: true, attributes: true, attributeFilter: ["class", "aria-pressed", "aria-selected"],
   });

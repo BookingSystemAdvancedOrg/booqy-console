@@ -1,10 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DesktopAppCard } from "../components/DesktopAppCard";
-import { detectPhone, knownInstalled, setKnownInstalled, stepsFor } from "./install";
+import { CHOICES, detectPhone, knownInstalled, setKnownInstalled, stepsFor, useInstallOffered } from "./install";
 import { InstallCard } from "./InstallGuide";
+import { installPwa } from "../pwa";
 import { PhoneDrawing } from "./PhoneDrawing";
 
 const IOS = (v: string, tail = `Version/${v} Mobile/15E148 Safari/604.1`) =>
@@ -41,6 +42,7 @@ describe("each phone and browser gets its own steps", () => {
     ["iPhone Safari 18", IOS("18.6"), "safari", "Tap the Share button at the bottom.", "bottom-center"],
     ["iPhone Chrome", IOS("", "CriOS/150.0 Mobile/15E148 Safari/604.1"), "chrome", "Tap Share, to the right of the address bar.", "top-right"],
     ["iPhone Edge", IOS("", "Version/26.0 EdgiOS/150.0 Mobile/15E148 Safari/604.1"), "edge", "Open the Edge menu, usually at the bottom right.", "bottom-right"],
+    ["iPhone Firefox", IOS("", "FxiOS/150.0 Mobile/15E148 Safari/604.1"), "firefox", "Open the Firefox menu, usually at the bottom right.", "bottom-right"],
     ["iPad Safari", IPAD, "safari", "Tap the Share button at the top right.", "top-right"],
     ["Android Chrome", CHROME, "chrome", "Tap the ⋮ menu next to the address bar.", "top-right"],
     ["Samsung", DROID("SamsungBrowser/29.0 Chrome/140.0 Mobile Safari/537.36"), "samsung", "Tap the menu with three lines, at the bottom right.", "bottom-right"],
@@ -65,8 +67,19 @@ describe("each phone and browser gets its own steps", () => {
     const { phone, steps } = stepsOf(ua);
     expect(phone.browser).toBe("inapp");
     expect(steps[0].action).toBe("copy");
-    expect(steps[0].text).toContain("Open in browser");
-    expect(steps[0].hint).toContain(`into ${target}`);
+    expect(steps[0].text).toContain(`Open this page in ${target}`);
+    expect([steps[0].hint].flat().join(" ")).toContain(`paste it into ${target}`);
+  });
+
+  // The browser's own menu covers this page: the whole way is said before it opens, and where the button is last.
+  it.each(CHOICES.filter((c) => c.phone.browser !== "inapp"))("$label: step 1 says the way and keeps the guide open", ({ phone }) => {
+    const hints = [stepsFor(phone)[0].hint].flat();
+    expect(hints[0]).toMatch(/^Then tap .+\.$/);
+    expect(hints.at(-1)).toContain("Keep this open.");
+  });
+
+  it("Safari with the Share button in its bar: says to skip the extra step", () => {
+    for (const v of ["26.0", "27.0"]) expect(stepsOf(IOS(v)).steps[0].hint).toContain("See a Share button instead? Tap it and skip step 2.");
   });
 
   it("Gmail on Android is told by the referrer; computers get nothing", () => {
@@ -103,6 +116,40 @@ describe("the card", () => {
     expect(screen.getByText("Tap the menu with three lines, at the bottom right.", { selector: ".install-sheet__text" })).toBeInTheDocument();
   });
 
+  it("reopens on the phone that was chosen", async () => {
+    as(IOS("26.0"));
+    render(<InstallCard />);
+    await userEvent.click(screen.getByRole("button", { name: "Show me how" }));
+    await userEvent.click(screen.getByRole("button", { name: "Another phone or browser" }));
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Samsung Internet" }));
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Show me how" }));
+    expect(screen.getByText("Tap Add page to.", { selector: ".install-sheet__text" })).toBeInTheDocument();
+  });
+
+  it("is gone after the last step's Done, I have it", async () => {
+    as(IOS("26.0"));
+    render(<InstallCard />);
+    await userEvent.click(screen.getByRole("button", { name: "Show me how" }));
+    for (let i = 0; i < 4; i++) await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Open Booqy Console from your home screen and sign in once.", { selector: ".install-sheet__text" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done, I have it" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(title()).toBeNull();
+  });
+
+  it("leaving Instagram's browser is not having the app", async () => {
+    as(IOS("", "Mobile/15E148 Instagram 455.0"));
+    render(<InstallCard />);
+    await userEvent.click(screen.getByRole("button", { name: "Show me how" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(title()).toBeInTheDocument();
+  });
+
   it("is hidden in the installed app", () => {
     as(IOS("26.0"), true);
     const { container } = render(<InstallCard />);
@@ -135,9 +182,25 @@ describe("the card", () => {
     expect(knownInstalled()).toBe(true);
   });
 
+  it("stays gone when the operator said so, even if this browser could install it too", async () => {
+    as(CHROME);
+    setKnownInstalled("said");
+    render(<InstallCard />);
+    act(() => { window.dispatchEvent(new Event("beforeinstallprompt")); });
+    expect(title()).toBeNull();
+  });
+
+  it("the menu item goes with it", () => {
+    as(CHROME);
+    const Item = () => <>{useInstallOffered() && "Install app"}</>;
+    const { container } = render(<Item />);
+    expect(container).toHaveTextContent("Install app");
+    act(() => setKnownInstalled("said"));
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("is gone after appinstalled, back when Chrome offers to install again", async () => {
     as(CHROME);
-    const { act } = await import("@testing-library/react");
     render(<InstallCard />);
     act(() => { window.dispatchEvent(new Event("appinstalled")); });
     expect(title()).toBeNull();
@@ -153,7 +216,40 @@ describe("the card", () => {
   });
 });
 
+describe("Chrome's own installation", () => {
+  // installPwa listens on window for good: registered once, last use of the event in this file.
+  const offer = (outcome: "accepted" | "dismissed") =>
+    act(() => { window.dispatchEvent(Object.assign(new Event("beforeinstallprompt"), { prompt: () => Promise.resolve(), userChoice: Promise.resolve({ outcome }) })); });
+
+  it("Install on the card: no is no, yes ends on the last step and the card is gone", async () => {
+    as(CHROME);
+    installPwa();
+    render(<InstallCard />);
+    offer("dismissed");
+    await userEvent.click(screen.getByRole("button", { name: "Install" }));
+    expect(await screen.findByRole("button", { name: "Show me how" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    offer("accepted");
+    await userEvent.click(screen.getByRole("button", { name: "Install" }));
+    expect(await screen.findByText("Open Booqy Console from your home screen and sign in once.", { selector: ".install-sheet__text" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Add Booqy to your home screen" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Done, I have it" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
 describe("Settings", () => {
+  it("Install app in the guide itself ends on the last step, with the guide still up", async () => {
+    as(CHROME);
+    installPwa();
+    act(() => { window.dispatchEvent(Object.assign(new Event("beforeinstallprompt"), { prompt: () => Promise.resolve(), userChoice: Promise.resolve({ outcome: "accepted" }) })); });
+    open("/settings#desktop-app");
+    const sheet = await screen.findByRole("dialog");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Install app" }));
+    expect(await within(sheet).findByRole("button", { name: "Done, I have it" })).toBeInTheDocument();
+    expect(screen.getByText(/The app is installed/)).toBeInTheDocument();
+  });
+
   const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><DesktopAppCard /></MemoryRouter>);
 
   it("the menu and /download land on #desktop-app: the same guide opens", async () => {
@@ -168,7 +264,8 @@ describe("Settings", () => {
     open("/settings#desktop-app");
     expect(screen.queryByRole("dialog")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Show the steps again" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    // For a new phone: from the first step, not only the last.
+    expect(screen.getByText("Step 1 of 5")).toBeInTheDocument();
   });
 });
 
@@ -176,7 +273,7 @@ describe("the drawings show the app as the phone does", () => {
   it("has Booqy's icon in the Add sheet, and nothing under the app's name on the home screen", () => {
     const { container, rerender } = render(<PhoneDrawing tablet={false} drawing={{ kind: "addsheet", toggle: true }} />);
     expect(container.querySelector("image")).toHaveAttribute("href", "/pwa/icon-180.v1.png");
-    rerender(<PhoneDrawing tablet={false} drawing={{ kind: "home" }} />);
+    rerender(<PhoneDrawing tablet={false} drawing={{ kind: "home", label: "Console" }} />);
     const name = [...container.querySelectorAll("text")].find((t) => t.textContent === "Console")!;
     const [x, y] = [Number(name.getAttribute("x")), Number(name.getAttribute("y"))];
     const under = [...container.querySelectorAll("rect.pd-line")].filter((r) => {

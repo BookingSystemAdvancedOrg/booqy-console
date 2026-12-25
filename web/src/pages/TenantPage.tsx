@@ -34,7 +34,7 @@ import { planName } from "../components/planName";
 import { PrintersCard } from "../components/PrintersCard";
 import { DevKindBadge, DevTwinCard, devKind, devTwinBusy } from "../components/DevTwinCard";
 import { BackButton } from "../components/ds";
-import { AuditTimeline } from "../components/AuditTimeline";
+import { AuditTimeline, useOperatorNames } from "../components/AuditTimeline";
 import { SetupCard } from "../components/SetupCard";
 import { PrinterBadge } from "../components/PrintersCard";
 import { customerInvoices } from "../finance";
@@ -497,10 +497,10 @@ function Locations({ detail, onChanged, goPlan }: { detail: TenantDetail; onChan
               </td>
               <td className="small mono" data-label="Stripe override">{l.stripeAccountId ?? <span className="muted">tenant's</span>}</td>
               <td className="right">
-                {!purged && <>
+                {!purged && <span className="row-actions">
                   <button className="btn btn--ghost btn--small" onClick={() => setEdit(l)}>Edit</button>
                   <button className="btn btn--ghost btn--small danger" onClick={() => setDel(l)}>Delete</button>
-                </>}
+                </span>}
               </td>
             </tr>
           ))}
@@ -1019,6 +1019,7 @@ function RerunSetup({ tenant, running, onDone }: { tenant: Tenant; running: bool
 // ------------------------------------------------------------------ activity
 function Activity({ detail }: { detail: TenantDetail }) {
   const a = useAction();
+  const nameOf = useOperatorNames();
   // What "Show more" fetched, below the newest rows, which the page itself keeps fresh.
   const [older, setOlder] = useState<{ rows: AuditEntry[]; next?: string | null } | null>(null);
   const newest = older ? detail.audit.filter((e) => e.at > older.rows[0].at) : detail.audit;
@@ -1030,7 +1031,7 @@ function Activity({ detail }: { detail: TenantDetail }) {
   };
   return (
     <Card title="Activity">
-      <AuditTimeline rows={rows} />
+      <AuditTimeline rows={rows} nameOf={nameOf} locations={detail.locations} />
       <ErrorNotice error={a.error} />
       {next && (
         <div className="row timeline__more">

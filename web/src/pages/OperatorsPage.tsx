@@ -13,6 +13,7 @@ import { RefreshButton, SaveBar, useDirty } from "../components/save";
 import { SkelPage, SkelTable } from "../components/Skeleton";
 import { InfoTip } from "../components/StepFlow";
 import { AuditTimeline } from "../components/AuditTimeline";
+import { operatorNames } from "../activity";
 import { EmailField } from "../components/EmailField";
 
 function state(o: OperatorAccount): { label: string; cls: string } {
@@ -34,10 +35,7 @@ export default function OperatorsPage({ me }: { me: string }) {
   const list = data?.operators;
   const canChangeEmail = data?.canChangeEmail === true;
   const rows = [...(list ?? [])].sort((a, b) => (a.username === me ? -1 : b.username === me ? 1 : a.email.localeCompare(b.email)));
-  const nameOf = (username: string) => {
-    const o = list?.find((x) => x.username === username);
-    return o ? o.name || o.email : username;
-  };
+  const nameOf = operatorNames(list);
   const activeCount = (list ?? []).filter((o) => o.enabled).length;
   const avatarFor = (o: OperatorAccount) => (o.username === me ? (myAvatar.url ?? o.avatarUrl) : o.avatarUrl);
 

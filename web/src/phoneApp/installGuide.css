@@ -33,7 +33,9 @@
 }
 @media (max-width: 340px) {
   .install-sheet__text { font-size: 18px; }
-  .install-sheet__links button { font-size: 13px; }
+  .install-sheet__hint { font-size: 14px; }
+  .install-sheet__links { column-gap: 12px; }
+  .install-sheet__links button { font-size: 12.5px; padding: 0; }
 }
 
 /* The drawings, in the app's own paper and ink. */
@@ -53,6 +55,8 @@
 .pd-text { fill: var(--print); font: 600 12px var(--sans); }
 .pd-text--on { fill: var(--paper); font-weight: 750; }
 
+.install-sheet__turn { display: none; }
+
 /* Landscape phone: drawing on the left, words on the right. */
 @media (orientation: landscape) and (max-height: 500px) {
   .install-sheet__head { min-height: 44px; }
@@ -60,6 +64,7 @@
   .pd { flex: 0 0 34%; height: 100%; min-height: 0; }
   .install-sheet__words { flex: 1; max-height: 100%; overflow-y: auto; }
   .install-sheet__text { font-size: 18px; }
+  .install-sheet__turn { display: block; order: -1; font-weight: 700; color: var(--print); }
   .install-sheet__foot { flex-direction: row-reverse; max-width: none; align-items: center; justify-content: space-between; }
   .install-sheet__nav { width: 280px; flex: 0 0 280px; }
 }

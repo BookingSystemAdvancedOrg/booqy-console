@@ -122,14 +122,13 @@ function Dialog({ title, buttons, target }: { title: string; buttons: string[]; 
   );
 }
 
-function Home() {
+function Home({ label }: { label: string }) {
   return (
     <>
-      {/* the tile under the app stays out: its name is written there */}
-      {[0, 1, 2, 3, 6, 7].map((i) => <rect key={i} x={34 + (i % 3) * 58} y={44 + Math.floor(i / 3) * 70} width={36} height={36} rx={9} className="pd-line" />)}
-      <circle cx={168} cy={132} r={32} className="pd-ring" />
-      <image href="/pwa/icon-180.v1.png" x={148} y={112} width={40} height={40} />
-      <Label x={168} y={180} anchor="middle">Console</Label>
+      {[0, 1, 2, 3, 5, 6, 7, 8].map((i) => <rect key={i} x={34 + (i % 3) * 58} y={44 + Math.floor(i / 3) * 90} width={36} height={36} rx={9} className="pd-line" />)}
+      <circle cx={110} cy={152} r={32} className="pd-ring" />
+      <image href="/pwa/icon-180.v1.png" x={90} y={132} width={40} height={40} />
+      <Label x={110} y={198} anchor="middle">{label}</Label>
     </>
   );
 }
@@ -143,7 +142,7 @@ export function PhoneDrawing({ drawing, tablet }: { drawing: Drawing; tablet: bo
       {drawing.kind === "list" && <g transform={tablet ? "translate(40 0)" : undefined}><List from={drawing.from} rows={drawing.rows} target={drawing.target} /></g>}
       {drawing.kind === "addsheet" && <AddSheet toggle={drawing.toggle} />}
       {drawing.kind === "dialog" && <Dialog title={drawing.title} buttons={drawing.buttons} target={drawing.target} />}
-      {drawing.kind === "home" && <Home />}
+      {drawing.kind === "home" && <Home label={drawing.label} />}
       {!tablet && <rect x={80} y={12} width={60} height={6} rx={3} className="pd-ink" />}
     </svg>
   );
