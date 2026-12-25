@@ -56,8 +56,10 @@ export function freeSlug(slug: string, city: string, used: Set<string>): string 
   const first = town && !slug.endsWith(town) ? slugify(`${slug} ${town}`) : "";
   if (first && !used.has(first)) return first;
   let n = 2;
-  while (used.has(`${slug}-${n}`)) n++;
-  return `${slug}-${n}`;
+  // a slug has at most 40 characters, the number included
+  const numbered = () => `${slug.slice(0, 39 - String(n).length).replace(/-+$/, "")}-${n}`;
+  while (used.has(numbered())) n++;
+  return numbered();
 }
 
 const emptyLocation = (): LocationInput => ({ name: "", address: "", phone: "", email: "" });
@@ -85,9 +87,15 @@ function labelFor(key: string): string {
   return LABELS[key] ?? key;
 }
 
+/** "More details" is opened on the element itself and never by React, so nothing closes it while it is typed in. */
+function openMore(el: Element | null | undefined) {
+  el?.closest("details")?.setAttribute("open", "");
+}
+
 function jump(key: string) {
   const el = document.getElementById(`f-${key}`) ?? document.getElementById(`f-${key.split(".")[0]}`);
-  el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  openMore(el);
+  el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
   el?.focus({ preventScroll: true });
 }
 
@@ -251,6 +259,9 @@ export default function NewTenantPage() {
   const canSubmit = missing.length === 0 && !tooManyLocations && !freeMissing && !(slugTaken && !saved);
 
 
+  // "More details" emails are only faulted once one was left (or on Create), not while they are typed.
+  const [moreChecked, setMoreChecked] = useState(false);
+
   // The steps: only the first is open at first; Done folds a step into its
   // summary and brings up the next one under it. Done steps stay done.
   const [done, setDone] = useState<boolean[]>(() => STEPS.map(() => false));
@@ -272,11 +283,9 @@ export default function NewTenantPage() {
   // A step's own problems show once Done was pressed on it, and go as they are fixed.
   const stepErrors: Record<string, string> = Object.assign({}, ...[...attempted].map((i) => stepProblems(STEPS[i].id, stepInput)));
   const errs: Record<string, string> = {
-    ...(slugChecked && slugTaken && !saved ? { slug: slugTaken } : {}), ...moreProblems, ...stepErrors, ...fields,
+    ...(slugChecked && slugTaken && !saved ? { slug: slugTaken } : {}), ...(moreChecked ? moreProblems : {}), ...stepErrors, ...fields,
   };
-  // "More details" is closed until something in it has to be fixed.
-  const moreWrong = Object.keys(fields).some(inMoreDetails) || Object.keys(moreProblems).length > 0;
-  const [moreAsked, setMoreAsked] = useState(false);
+  const checkMore = () => setMoreChecked(true);
 
   function completeStep(i: number) {
     const problems = stepProblems(STEPS[i].id, stepInput);
@@ -335,6 +344,7 @@ export default function NewTenantPage() {
       for (const k of errorKeys.split("|")) { const st = stepOfField(k); if (st >= 0) n.add(st); }
       return n;
     });
+    if (errorKeys.split("|").some(inMoreDetails)) openMore(document.getElementById("f-notes"));
   }, [errorKeys]);
 
   const stepProps = (i: number) => ({
@@ -347,8 +357,9 @@ export default function NewTenantPage() {
     e.preventDefault();
     if (won || busy) return;   // created already (the celebration runs), or on its way
     const wrongEmail = Object.keys(moreProblems)[0];
-    if (wrongEmail) {
-      setMoreAsked(true);
+    // a bad owner email is prefilled into these: then the API's answer opens the owner step too
+    if (wrongEmail && !stepProblems("owner", stepInput).ownerEmail) {
+      setMoreChecked(true);
       window.setTimeout(() => jump(wrongEmail), 0);
       return;
     }
@@ -671,22 +682,22 @@ export default function NewTenantPage() {
       )}
 
       {reached >= 3 && (
-        <Disclosure title="More details" meta="Contact, notes" className="new-more" defaultOpen={moreAsked || moreWrong}>
+        <Disclosure title="More details" meta="Contact, notes" className="new-more">
           <div className="grid">
             <Field label="Contact email" error={errs.contactEmail}>
-              <input id="f-contactEmail" className="input" type="email" value={f.contactEmail} onChange={set("contactEmail")} />
+              <input id="f-contactEmail" className="input" type="email" value={f.contactEmail} onChange={set("contactEmail")} onBlur={checkMore} />
             </Field>
             <Field label="Contact phone" error={errs.contactPhone}>
               <PhoneInput id="f-contactPhone" className="input" value={f.contactPhone} onChange={(v) => set("contactPhone")({ target: { value: v } })} />
             </Field>
             <Field label="Billing email" error={errs.billingEmail} tip="Where your invoices to them go">
-              <input id="f-billingEmail" className="input" type="email" value={f.billingEmail} onChange={set("billingEmail")} />
+              <input id="f-billingEmail" className="input" type="email" value={f.billingEmail} onChange={set("billingEmail")} onBlur={checkMore} />
             </Field>
             <Field label="Sender name" error={errs.senderName} tip="Email From name and SMS sender, max 11 chars">
               <input id="f-senderName" className="input" maxLength={11} value={f.senderName} onChange={set("senderName")} placeholder="Roma" />
             </Field>
             <Field label="Reply-to email" error={errs.replyToEmail} tip="Where guests' replies go">
-              <input id="f-replyToEmail" className="input" type="email" value={f.replyToEmail} onChange={set("replyToEmail")} />
+              <input id="f-replyToEmail" className="input" type="email" value={f.replyToEmail} onChange={set("replyToEmail")} onBlur={checkMore} />
             </Field>
             <Field label="Notes (only visible here)" error={errs.notes} wide>
               <textarea id="f-notes" className="input" rows={3} value={f.notes} onChange={set("notes")} placeholder="Contract, contact person, agreed price…" />
@@ -720,6 +731,7 @@ export default function NewTenantPage() {
             ) : !canSubmit ? (
               <div className="small muted">
                 {missing.length > 0 ? `Fill in ${missing.join(", ")} to create the customer.` : ""}
+                {slugTaken && !saved ? " The slug is taken: change it in step 1." : ""}
                 {freeMissing ? " Pick the plan and price after Free." : ""}
                 {tooManyLocations ? ` ${maxLocations} location${maxLocations > 1 ? "s" : ""} allowed: remove one or raise Locations in step 3.` : ""}
               </div>

@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../api", () => ({ api: mocks, ApiError: class extends Error {} }));
 
-import NewTenantPage, { setupFailure } from "./NewTenantPage";
+import NewTenantPage, { freeSlug, setupFailure } from "./NewTenantPage";
 import { burst } from "../components/StepFlow";
 import { pick, selectValue } from "../test/select";
 
@@ -71,6 +71,14 @@ describe("setupFailure", () => {
   it("points a taken owner email at its field", () => {
     expect(setupFailure(OWNER_TAKEN).fields).toEqual({ ownerEmail: expect.stringContaining("another customer") });
     expect(setupFailure("Stripe.Error: card declined")).toEqual({ fields: {}, message: "card declined" });
+  });
+});
+
+describe("freeSlug", () => {
+  it("adds the town, else a number, within the 40 characters a slug has", () => {
+    expect(freeSlug("roma", "Södermalm", new Set(["roma"]))).toBe("roma-sodermalm");
+    const long = "a".repeat(40);
+    expect(freeSlug(long, "Lund", new Set([long]))).toBe(`${"a".repeat(38)}-2`);
   });
 });
 
@@ -371,6 +379,46 @@ describe("NewTenantPage steps", () => {
     expect(progress()).toHaveAttribute("aria-valuenow", "100");
     expect(screen.getByRole("button", { name: "Create customer" })).toBeEnabled();
     expect(document.querySelector("details.new-more")).not.toHaveAttribute("open");
+  });
+
+  it("keeps More details open while an email in it is typed and corrected, and opens it for a bad one on Create", async () => {
+    renderPage();
+    company("lamo@example.se");
+    await screen.findByText("Starter");
+    fireEvent.click(document.getElementById("f-planId")!);
+    done();
+    done();
+    const more = document.querySelector<HTMLDetailsElement>("details.new-more")!;
+    const email = document.getElementById("f-contactEmail") as HTMLInputElement;
+    more.setAttribute("open", "");   // the operator opens it
+    fireEvent.change(email, { target: { value: "a" } });
+    expect(email.closest(".field")).not.toHaveClass("field--error");   // not while it is typed
+    fireEvent.blur(email);
+    expect(email.closest(".field")).toHaveClass("field--error");
+    fireEvent.change(email, { target: { value: "a@b.se" } });
+    expect(email.closest(".field")).not.toHaveClass("field--error");
+    expect(more).toHaveAttribute("open");
+    fireEvent.change(email, { target: { value: "a@" } });
+    more.removeAttribute("open");    // closed again with the fault in it
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create customer" })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(mocks.createTenant).not.toHaveBeenCalled();
+    expect(more).toHaveAttribute("open");
+    expect(document.activeElement).toBe(email);
+  });
+
+  it("says in the bar that a slug taken after the step was done has to change", async () => {
+    mocks.tenants.mockResolvedValue([{ tenantId: "t9", slug: "roma", status: "active" }]);
+    renderPage();
+    company("lamo@example.se");
+    await screen.findByText("Starter");
+    fireEvent.click(document.getElementById("f-planId")!);
+    done();
+    done();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Restaurant company" }));
+    fireEvent.change(document.getElementById("f-slug")!, { target: { value: "roma" } });
+    expect(screen.getByText(/The slug is taken: change it in step 1/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create customer" })).toBeDisabled();
   });
 
   it("Edit reopens a done step with its values, and Done folds it again", async () => {

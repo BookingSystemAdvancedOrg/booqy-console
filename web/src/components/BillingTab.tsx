@@ -233,12 +233,12 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
               <strong>{tenant.name}</strong> gets no more monthly invoices. The rest of this month is not refunded. This can't be undone.
             </p>
             <ErrorNotice error={act.error} />
-            <div className="row">
+            <ModalActions>
+              <button className="btn btn--ghost" onClick={() => setConfirmEnd(false)}>Keep it for now</button>
               <button className="btn btn--danger" disabled={act.busy} onClick={() => doAction("cancel_now", { offboardAtEnd: false })}>
                 {act.busy ? "Ending…" : "End today"}
               </button>
-              <button className="btn btn--ghost" onClick={() => setConfirmEnd(false)}>Keep it for now</button>
-            </div>
+            </ModalActions>
           </div>
         </Modal>
       )}
