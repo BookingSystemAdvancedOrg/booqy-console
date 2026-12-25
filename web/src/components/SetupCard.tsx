@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import type { SetupStepState, SetupSummary, Tenant } from "../types";
 import { Card, fmtDate } from "./ui";
+import { Disclosure } from "./ds";
 
 const STATE_TEXT: Record<SetupStepState, string> = { done: "Done", skipped: "Skipped", open: "Open" };
 
@@ -33,8 +34,32 @@ export function SetupCard({ tenant }: { tenant: Tenant }) {
       </Card>
     );
   }
+  // open steps first: what is left to do
+  const ordered = [...s.steps].sort((x, y) => Number(y.state === "open") - Number(x.state === "open"));
+  const steps = (
+    <ul className="setup-steps" aria-label="Setup steps">
+      {ordered.map((step) => {
+        const where = step.locations ?? [];
+        const mixed = where.length > 1 && where.some((l) => l.state !== step.state);
+        return (
+          <li key={step.id}>
+            <span>
+              {step.labelEn}
+              {mixed && (
+                <span className="small muted setup-where">
+                  {where.map((l) => `${l.name || l.locationId}: ${STATE_TEXT[l.state].toLowerCase()}`).join(", ")}
+                </span>
+              )}
+            </span>
+            <span className={`setup-state--${step.state}`}>{STATE_TEXT[step.state]}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
   return (
-    <Card title="Setup" info={info}>
+    <Card title={`Setup ${s.done + s.skipped} of ${s.total}`} info={info}>
+      {s.complete ? <Disclosure title="All steps" meta={`${s.total}`}>{steps}</Disclosure> : steps}
       <dl className="dl">
         <dt>Done</dt><dd>{s.done}</dd>
         <dt>Skipped</dt><dd>{s.skipped}</dd>
@@ -43,25 +68,6 @@ export function SetupCard({ tenant }: { tenant: Tenant }) {
         <dt>{s.complete || !tenant.setupCompletedAt ? "Finished" : "First finished"}</dt>
         <dd>{tenant.setupCompletedAt ? fmtDate(tenant.setupCompletedAt) : <span className="muted">-</span>}</dd>
       </dl>
-      <ul className="setup-steps" aria-label="Setup steps">
-        {s.steps.map((step) => {
-          const where = step.locations ?? [];
-          const mixed = where.length > 1 && where.some((l) => l.state !== step.state);
-          return (
-            <li key={step.id}>
-              <span>
-                {step.labelEn}
-                {mixed && (
-                  <span className="small muted setup-where">
-                    {where.map((l) => `${l.name || l.locationId}: ${STATE_TEXT[l.state].toLowerCase()}`).join(", ")}
-                  </span>
-                )}
-              </span>
-              <span className={`setup-state--${step.state}`}>{STATE_TEXT[step.state]}</span>
-            </li>
-          );
-        })}
-      </ul>
     </Card>
   );
 }

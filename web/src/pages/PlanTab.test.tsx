@@ -34,7 +34,7 @@ describe("Plan tab: Free", () => {
       render(<PlanTab tenant={tenant} onSaved={() => {}} />);
       await screen.findByText("Free");
       expect(screen.getByText("No charge")).toBeInTheDocument();
-      expect(screen.getByText("Multiple locations")).toBeInTheDocument();
+      expect(screen.getAllByText("3 locations")).toHaveLength(2);   // Free and Growth
       expect(screen.getByText("1 location")).toBeInTheDocument();
       fireEvent.click(screen.getByText("Free"));
       expect(screen.getByRole("radio", { name: /Free for 3 months/ })).toBeChecked();

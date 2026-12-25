@@ -6,7 +6,7 @@ Every operator is in platform_admin. Two roles:
   other operators (but not owners), and editing their own name and picture.
 - owner (also in the platform_owner group, set in the infrastructure
   tfvars): in addition changes the e-mail of any operator, and is the only
-  one who can disable or delete an owner.
+  one who can disable, enable or delete an owner.
 
 The e-mail is the sign-in name (the pool's username_attributes=email; the
 real Cognito username is the sub and never changes). An e-mail change sets
@@ -19,10 +19,12 @@ and the last active operator can't be deleted or disabled by anyone.
 Every change is a permanent AUDIT# row under TENANT#PLATFORM (write_audit),
 not only a log line: the log group keeps 30 days and gets no e-mails."""
 
+import time
+
 from botocore.exceptions import BotoCoreError, ClientError
 
 from . import avatar, backdrop, validation as v
-from .core import FORBIDDEN_OPERATOR, ApiError, client, env, groups, log, not_found, write_audit
+from .core import FORBIDDEN_OPERATOR, ApiError, client, audit_rows, env, groups, log, not_found, write_audit
 
 # Platform-wide audit rows (the same partition as features/_forward.py).
 AUDIT_TENANT = "PLATFORM"
@@ -111,10 +113,22 @@ def _email_taken(email: str) -> bool:
     return True
 
 
+ACTIVE_SECONDS = 60
+_active_at: dict[str, float] = {}      # username -> when the pool last said yes (this container)
+
+
+def require_recently_active(username: str) -> None:
+    """What reading needs: the pool's yes at most a minute old, so a page of
+    several requests asks once."""
+    if time.monotonic() - _active_at.get(username, -ACTIVE_SECONDS) >= ACTIVE_SECONDS:
+        require_active(username)
+
+
 def require_active(username: str) -> None:
     """An access token outlives a disabled or removed account by up to an hour
     (API Gateway checks it offline), so every change asks the pool first."""
-    idp = client("cognito-idp")
+    idp, asked = client("cognito-idp"), time.monotonic()
+    _active_at.pop(username, None)
     try:
         try:
             enabled = idp.admin_get_user(UserPoolId=_pool(), Username=username).get("Enabled", True)
@@ -124,10 +138,11 @@ def require_active(username: str) -> None:
     except (ClientError, BotoCoreError) as e:
         log.exception("operator check failed for %s", username)
         raise ApiError(503, "operator_check_failed",
-                       "Booqy couldn't check your operator account, so nothing was changed. "
+                       "Booqy couldn't check your operator account, so nothing was done. "
                        "Try again in a minute.") from e
     if not member:
         raise ApiError(403, "forbidden", FORBIDDEN_OPERATOR)
+    _active_at[username] = asked
 
 
 def _get(username: str) -> dict:
@@ -159,7 +174,8 @@ def list_operators(req) -> tuple[int, dict]:
     users = sorted(({**_view(u), "avatarUrl": avatar.url_for(_attrs(u).get("sub")),
                      "role": "owner" if u["Username"] in owners else "operator"} for u in _operators(raw=True)),
                    key=lambda u: (u["email"] or ""))
-    return 200, {"operators": users, "me": req.actor, "canChangeEmail": is_owner(req)}
+    audit, _older = audit_rows(AUDIT_TENANT, 50)
+    return 200, {"operators": users, "me": req.actor, "canChangeEmail": is_owner(req), "audit": audit}
 
 
 def create_operator(req) -> tuple[int, dict]:
@@ -194,6 +210,9 @@ def update_operator(req) -> tuple[int, dict]:
     enabled = f.boolean("enabled")
     f.done()
     current = _get(username)
+    enabling = enabled is True and not current["enabled"]
+    if enabling and username in _owners():
+        _owner_only(req, "Only an owner can enable an owner. Ask an owner to do it.")
     idp, pool = client("cognito-idp"), _pool()
     attributes = []
     if name is not None and name != current["name"]:
@@ -223,7 +242,7 @@ def update_operator(req) -> tuple[int, dict]:
         idp.admin_disable_user(UserPoolId=pool, Username=username)
         idp.admin_user_global_sign_out(UserPoolId=pool, Username=username)   # end open sessions now
         write_audit(AUDIT_TENANT, "operator_disabled", req.actor, {"target": username})
-    elif enabled is True and not current["enabled"]:
+    elif enabling:
         idp.admin_enable_user(UserPoolId=pool, Username=username)
         write_audit(AUDIT_TENANT, "operator_enabled", req.actor, {"target": username})
     log.info("operator %s updated by %s", username, req.actor)

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Field, useAction } from "./ui";
@@ -124,6 +124,26 @@ describe("SaveBar", () => {
     fireEvent.change(screen.getByLabelText("name"), { target: { value: "Pizza" } });
     expect(save()).toBeDisabled();
     expect(bar()).not.toHaveClass("save-bar--dirty");
+  });
+
+  it("scrolls the focused field clear when the bar comes out over it (Safari ignores scroll-padding on focus)", async () => {
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    render(<BarForm />);
+    const field = screen.getByLabelText("name");
+    const at = (top: number, bottom: number) => () => ({ top, bottom }) as DOMRect;
+    field.getBoundingClientRect = at(780, 870);
+    bar().getBoundingClientRect = at(830, 888);
+    field.focus();
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(scrollBy).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "Pizza!" } });
+    await waitFor(() => expect(scrollBy).toHaveBeenCalledWith(0, 52));
+    scrollBy.mockClear();
+    field.getBoundingClientRect = at(100, 140);
+    field.blur(); field.focus();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    expect(scrollBy).not.toHaveBeenCalled();
+    scrollBy.mockRestore();
   });
 
   it("Discard changes puts the saved values back", () => {

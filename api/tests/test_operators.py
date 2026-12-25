@@ -146,3 +146,15 @@ def test_only_an_owner_disables_or_deletes_an_owner(aws):
     assert call("PATCH /platform/operators/{username}", {"username": a}, body={"enabled": False},
                 actor=owner, groups=OWNER)[0] == 200
     assert call("DELETE /platform/operators/{username}", {"username": b}, actor=owner, groups=OWNER)[0] == 200
+
+
+def test_only_an_owner_enables_a_disabled_owner(aws):
+    owner, off, me = add("owner@x.se"), add("off@x.se"), add("me@x.se")
+    owner_group(aws, owner, off)
+    route, path = "PATCH /platform/operators/{username}", {"username": off}
+    assert call(route, path, body={"enabled": False}, actor=owner, groups=OWNER)[0] == 200
+    status, body = call(route, path, body={"enabled": True, "name": "Changed"}, actor=me)
+    assert status == 403 and body["error"] == "owner_only"
+    assert ops()["off@x.se"]["enabled"] is False and ops()["off@x.se"]["name"] == "Op"      # nothing changed
+    assert call(route, path, body={"enabled": True}, actor=owner, groups=OWNER)[0] == 200
+    assert ops()["off@x.se"]["enabled"] is True

@@ -350,6 +350,8 @@ export interface TenantDetail {
   userCount: number;
   onboarding: { status: string; startDate: string; stopDate?: string } | null;
   audit: AuditEntry[];
+  /** Cursor of the older entries (api.tenantAudit); null or missing: that was all. */
+  auditNext?: string | null;
   /** Guest SMS sent this calendar month against the smsPerMonth allowance. */
   smsUsage?: SmsUsage;
 }
@@ -433,6 +435,8 @@ export interface OperatorList {
   operators: OperatorAccount[];
   /** The signed-in operator is an owner (from their token). */
   canChangeEmail: boolean;
+  /** Booqy's own activity, newest first: operators, and customers offboarded or deleted. */
+  audit: AuditEntry[];
 }
 
 /** Dev mail outbox (GET /platform/outbox) - dev only. */

@@ -248,8 +248,6 @@ export function addMonths(iso: string, n: number): string {
 }
 
 // --- billing periods: calendar months -----------------------------------------------
-const SV_MONTHS = ["jan", "feb", "mars", "apr", "maj", "juni", "juli", "aug", "sep", "okt", "nov", "dec"];
-
 /** The period a day falls in: its calendar month. */
 export function periodOf(iso: string): { start: string; end: string } {
   const d = parseDay(iso.slice(0, 10));
@@ -260,10 +258,15 @@ export function nextPeriod(endIso: string): { start: string; end: string } {
   return periodOf(addDays(endIso, 1));
 }
 
+/** "24 to 31 Dec 2026", "25 Aug to 24 Sept 2026": both ends, the shared month and year once. */
 export function periodText(startIso: string, endIso: string): string {
-  const a = parseDay(startIso), b = parseDay(endIso);
-  return `${a.getDate()} ${SV_MONTHS[a.getMonth()]} till ${b.getDate()} ${SV_MONTHS[b.getMonth()]} ${b.getFullYear()}`;
+  const a = parseDay(startIso.slice(0, 10)), b = parseDay(endIso.slice(0, 10));
+  const year = a.getFullYear() === b.getFullYear() ? "" : ` ${a.getFullYear()}`;
+  const from = year || a.getMonth() !== b.getMonth() ? `${fmtDay(startIso)}${year}` : String(a.getDate());
+  return `${from} to ${fmtDay(endIso)} ${b.getFullYear()}`;
 }
+
+export const noticeText = (months: number) => (months === 1 ? "1 month's notice" : `${months} months' notice`);
 
 // --- invoicing: calendar months, in advance -------------------------------------------
 

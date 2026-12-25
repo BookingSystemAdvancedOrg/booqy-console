@@ -9,7 +9,8 @@ const PAGES: [string, RegExp][] = [
 
 /** Row actions are inline on wide tables and folded into the "..." menu on narrower ones. */
 function rowAction(row: Locator, name: string | RegExp) {
-  return row.locator('.row-actions--inline, .row-menu__list').getByRole('button', { name })
+  // the open menu floats on <body>, outside the row
+  return row.locator('.row-actions--inline').getByRole('button', { name }).or(row.page().locator('.row-menu__list').getByRole('button', { name })).filter({ visible: true })
 }
 async function openRowMenu(row: Locator) {
   await expect(row).toBeVisible()

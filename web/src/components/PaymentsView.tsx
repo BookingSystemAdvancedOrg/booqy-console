@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { MutableRefObject } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { INVOICE_STATUS_TEXT, fmtDay, fmtInt, fmtSek, invoiceStatus, isOverdue, isoDay, matchesCustomer, monthLabel, monthRange, shiftMonth } from "../finance";
+import { INVOICE_STATUS_TEXT, fmtDay, fmtInt, fmtSek, invoiceStatus, isOverdue, isoDay, matchesCustomer, monthLabel, monthRange, periodText, shiftMonth } from "../finance";
 import type { InvoicingRun, PaymentRow } from "../types";
 import { ErrorNotice, Modal, Notice, Reason, Status, useAction, useLoad } from "./ui";
 import { SaveButton } from "./save";
@@ -48,7 +48,7 @@ export default function PaymentsView({ reloadRef }: { reloadRef?: MutableRefObje
         <button className="btn btn--primary" onClick={() => setInvoicing(true)}>Run invoicing</button>
       </div>
       {invoicing && <InvoicingModal onClose={() => setInvoicing(false)} onDone={() => { setInvoicing(false); void reload(); }} />}
-      <div className="toolbar finance-toolbar">
+      <div className="toolbar finance-toolbar payments-toolbar">
         {/* One sand pill like the status bar beside it: arrows either side and
             the month as words, which open the Booqy month calendar. */}
         <div className="month-pick" role="group" aria-label="Month">
@@ -87,11 +87,11 @@ export default function PaymentsView({ reloadRef }: { reloadRef?: MutableRefObje
             </Notice>
           ) : (
             <div className="table-wrap">
-              <table className="table finance-table">
+              <table className="table finance-table payments-table">
                 <thead>
-                  <tr><th>Customer</th><th>Invoice</th><th>Status</th><th>Ex VAT</th><th>Total</th><th>Due</th><th>Paid</th><th>Late</th><th>Reminders</th><th>Fees</th><th></th></tr>
+                  <tr><th>Customer</th><th>Invoice</th><th>Status</th><th className="num" data-col="exvat">Ex VAT</th><th className="num">Total</th><th>Due</th><th>Paid</th><th>Late</th><th className="num">Fees</th><th></th></tr>
                 </thead>
-                <tbody>{rows.map((r) => <Row key={r.invoiceId} r={r} onChanged={reload} />)}</tbody>
+                <tbody>{rows.map((r) => <Row key={r.invoiceId} r={r} month={range} onChanged={reload} />)}</tbody>
               </table>
             </div>
           )}
@@ -122,7 +122,7 @@ function InvoicingModal({ onClose, onDone }: { onClose: () => void; onDone: () =
                     {shown.invoices.map((i) => (
                       <tr key={`${i.tenantId}-${i.periodEnd}`}>
                         <td className="strong cell-title">{i.name}</td>
-                        <td className="small" data-label="Period">{i.period}{i.activeDays < i.days ? ` (${i.activeDays} of ${i.days} days)` : ""}</td>
+                        <td className="small" data-label="Period">{i.periodStart && i.periodEnd ? periodText(i.periodStart, i.periodEnd) : i.period}{i.activeDays < i.days ? ` (${i.activeDays} of ${i.days} days)` : ""}</td>
                         <td className="num" data-label="Fee">{fmtSek(i.feeSek, { decimals: true })}</td>
                         <td className="num" data-label="Total ex VAT">{fmtSek(i.totalSek, { decimals: true })}</td>
                         {result && <td className="small" data-label="Result">{i.number ?? i.invoiceId}, {i.delivery}</td>}
@@ -156,11 +156,15 @@ function InvoicingModal({ onClose, onDone }: { onClose: () => void; onDone: () =
   );
 }
 
-function Row({ r, onChanged }: { r: PaymentRow; onChanged: () => void }) {
+function Row({ r, month, onChanged }: { r: PaymentRow; month: { from: string; to: string }; onChanged: () => void }) {
   const remind = useAction();
   const openRow = useRowOpen();
   const overdue = isOverdue(r);
   const fees = (Number(r.lateFeeSek) || 0) + (Number(r.interestSek) || 0);
+  // the month is in the picker: only a part of it (a first month, a closing invoice) is said
+  const period = r.periodStart && r.periodEnd && (r.periodStart.slice(0, 10) !== month.from || r.periodEnd.slice(0, 10) !== month.to)
+    ? periodText(r.periodStart, r.periodEnd) : null;
+  const late = [r.daysLate > 0 ? `${r.daysLate} ${r.daysLate === 1 ? "day" : "days"}` : "", r.remindersSent > 0 ? `${r.remindersSent} sent` : ""].filter(Boolean).join(", ");
   return (
     <tr className={overdue ? "row-link overdue" : "row-link"} onClick={(e) => openRow(e, `/tenants/${r.tenantId}?tab=billing`)}>
       <td className="cell-title">
@@ -169,16 +173,18 @@ function Row({ r, onChanged }: { r: PaymentRow; onChanged: () => void }) {
       </td>
       <td className="mono small cell-stack" data-label="Invoice">
         {r.hostedInvoiceUrl ? <a href={r.hostedInvoiceUrl} target="_blank" rel="noreferrer">{r.number ?? r.invoiceId}</a> : r.number ?? r.invoiceId}
-        <div className="muted">{r.periodStart ? `${fmtDay(r.periodStart)} to ${fmtDay(r.periodEnd)}` : ""}</div>
+        {period && <div className="muted">{period}</div>}
       </td>
       <td className="cell-badge"><span className={`status status--invoice-${invoiceStatus(r)}`}>{INVOICE_STATUS_TEXT[invoiceStatus(r)] ?? r.status}</span></td>
-      <td className="num" data-label="Ex VAT">{fmtSek(r.subtotalSek)}</td>
-      <td className="num" data-label="Total">{fmtSek(r.totalSek)}</td>
+      <td className="num" data-label="Ex VAT" data-col="exvat">{fmtSek(r.subtotalSek)}</td>
+      <td className="num" data-label="Total">
+        {fmtSek(r.totalSek)}
+        <div className="small muted payments-exvat">{fmtSek(r.subtotalSek)} ex VAT</div>
+      </td>
       <td className="small cell-fact" data-label="Due">{fmtDay(r.dueDate)}</td>
       <td className="small cell-fact" data-label="Paid">{r.paidAt ? `${fmtDay(r.paidAt)}${r.paidOutOfBand ? " (bankgiro)" : ""}` : "-"}</td>
-      <td className={`num${overdue ? " bad" : ""}`} data-label="Late">{r.daysLate > 0 ? `${r.daysLate} d` : "-"}</td>
-      <td className="small cell-fact" data-label="Reminders">
-        {r.remindersSent > 0 ? `${r.remindersSent} sent` : "-"}
+      <td className={`small cell-fact${overdue ? " bad" : ""}`} data-label="Late">
+        <span className="payments-late">{late || "-"}</span>
         {r.lastReminderAt && <div className="muted">last {fmtDay(r.lastReminderAt)}</div>}
       </td>
       <td className="num" data-label="Fees">{fees > 0 ? fmtSek(fees, { decimals: true }) : "-"}</td>

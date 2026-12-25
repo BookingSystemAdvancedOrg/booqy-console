@@ -8,36 +8,31 @@ Filters (billing period 25th to 24th, number of periods, inactive customers,
 one customer or location), the CSV exports, Refresh, Import from Stripe and
 Rebuild stay at the top, as they set the scope for everything below.
 
-## 1. "Is recurring revenue growing, and is the cash coming in?"
+## 1. "Is recurring revenue growing, and are we profitable?"
 
-`kpis--lead`, four larger tiles, 2 x 2 on a phone:
+`kpis--lead`, four larger tiles, 2 x 2 on a phone: **MRR**, **AWS cost** (or
+bill), **gross margin** with its percent on its own line, and **paying
+customers**.
 
-- **MRR**, change since the period started, with the annual run rate.
-- **Paying customers**, with new and churned (churn %) in the period, against
-  the period before.
-- **Collected**, and the share of what is invoiced.
-- **Outstanding**, amber when anything is open, with the number of customers
-  past due.
+## 2. "What needs me?"
 
-## 2. "Are we profitable?"
+**Needs attention**, right after the lead tiles: customers past due and active
+customers without a subscription, one 48 px row each with a pill, opening their
+Billing tab; five, then "Show all". The nightly job's warnings stand in the same
+card.
 
-The hero: **gross margin** (red at a loss) with revenue, AWS cost and the
-allocated part, plus the rings for where revenue goes, what the AWS cost is
-for and how much is collected.
+## 3. "Is the cash coming in?"
 
-## 3. "What needs me?"
-
-- **Needs attention**: customers past due and active customers without a
-  subscription, each linking to their Billing tab.
-- **The nightly job reported problems**: warnings from the finance job, which
-  mean some figures above may be incomplete.
+**Revenue**, **collected** and **outstanding** (amber when anything is open).
 
 ## 4. "Why, and who?"
 
-- Revenue and unit economics (`kpis--units`, two rows of three): revenue,
-  AWS cost or bill, ARPU, cost per booking, cost per order, SMS.
-- Charts: MRR over time first, then revenue against AWS cost.
+- Unit economics (folded): ARPU, cost per booking and order, SMS.
+- Charts: MRR over time, revenue, then AWS cost with what it is for as four bars.
 - Best and weakest margin per customer, then the sortable customer table.
+
+Rebuild shows on Overview only; on Payments "Run invoicing" is the one filled
+button.
 
 ## Rules for new figures
 

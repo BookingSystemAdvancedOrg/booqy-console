@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { fmtDay, fmtSek, parseSek } from "../finance";
 import type { CreditNotesResponse, Invoice } from "../types";
-import { ErrorNotice, Modal, useAction } from "./ui";
+import { ErrorNotice, Modal, ModalActions, useAction } from "./ui";
 import { Select } from "./Select";
 import { InfoTip } from "./InfoTip";
 import "./refunds.css";
@@ -164,12 +164,12 @@ export function RefundModal({ tenantId, invoices, onClose, onDone }: {
         </p>
 
         <ErrorNotice error={a.error} />
-        <div className="row">
+        <ModalActions>
+          <button type="button" className="btn btn--ghost" disabled={a.busy} onClick={onClose}>Cancel</button>
           <button type="button" className="btn btn--danger" disabled={invalid || a.busy || total <= 0} aria-busy={a.busy || undefined} onClick={() => void submit()}>
             {a.busy ? (method === "refund" ? "Refunding…" : "Crediting…") : `${verb} ${fmtSek(total, { decimals: true })}`}
           </button>
-          <button type="button" className="btn btn--ghost" disabled={a.busy} onClick={onClose}>Cancel</button>
-        </div>
+        </ModalActions>
       </div>
     </Modal>
   );

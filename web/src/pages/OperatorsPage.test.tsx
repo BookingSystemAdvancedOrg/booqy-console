@@ -16,7 +16,7 @@ import OperatorsPage from "./OperatorsPage";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.operators.mockResolvedValue({ operators: ops, canChangeEmail: false });
+  mocks.operators.mockResolvedValue({ operators: ops, canChangeEmail: false, audit: [] });
   mocks.myAvatar.mockResolvedValue({ url: null });
 });
 
@@ -80,7 +80,7 @@ describe("Operators rows", () => {
   });
 
   it("lets an owner change any operator's email", async () => {
-    mocks.operators.mockResolvedValue({ operators: ops, canChangeEmail: true });
+    mocks.operators.mockResolvedValue({ operators: ops, canChangeEmail: true, audit: [] });
     mocks.updateOperator.mockResolvedValue({});
     render(<OperatorsPage me="me" />);
     await userEvent.click(await screen.findByRole("button", { name: "Edit Zach" }));
@@ -95,11 +95,36 @@ describe("Operators rows", () => {
   });
 
   it("tags owners and only lets an owner disable or delete one", async () => {
-    mocks.operators.mockResolvedValue({ operators: [ops[0], { ...ops[1], role: "owner" }], canChangeEmail: false });
+    mocks.operators.mockResolvedValue({ operators: [ops[0], { ...ops[1], role: "owner" }], canChangeEmail: false, audit: [] });
     render(<OperatorsPage me="me" />);
     const row = await rowOf("Zach");
     expect(within(row).getByText("owner")).toBeInTheDocument();
     for (const b of within(row).getAllByRole("button", { name: "Disable" })) expect(b).toBeDisabled();
     for (const b of within(row).getAllByRole("button", { name: "Delete" })) expect(b).toBeDisabled();
+  });
+
+  it("shows Booqy's own activity with the operators' names", async () => {
+    mocks.operators.mockResolvedValue({ operators: ops, canChangeEmail: false, audit: [
+      { action: "tenant_purge_requested", by: "u2", at: "2026-12-01T10:00:00Z", details: { slug: "roma" } },
+      { action: "operator_deleted", by: "gone", at: "2026-11-01T10:00:00Z" },
+    ] });
+    render(<OperatorsPage me="me" />);
+    const card = (await screen.findByRole("heading", { name: "Activity" })).closest("section")!;
+    const [purge, deleted] = within(card).getAllByRole("listitem");
+    expect(purge).toHaveTextContent(/tenant purge requested\s*Zach/);
+    expect(deleted).toHaveTextContent("gone");
+  });
+
+  it("only lets an owner enable a disabled owner", async () => {
+    const off = { ...ops[1], role: "owner" as const, enabled: false };
+    mocks.operators.mockResolvedValue({ operators: [ops[0], off], canChangeEmail: false, audit: [] });
+    const { unmount } = render(<OperatorsPage me="me" />);
+    const enable = within(await rowOf("Zach")).getByRole("button", { name: "Enable" });
+    expect(enable).toBeDisabled();
+    expect(enable).toHaveAttribute("title", "Only an owner can enable an owner");
+    unmount();
+    mocks.operators.mockResolvedValue({ operators: [ops[0], off], canChangeEmail: true, audit: [] });
+    render(<OperatorsPage me="me" />);
+    expect(within(await rowOf("Zach")).getByRole("button", { name: "Enable" })).toBeEnabled();
   });
 });

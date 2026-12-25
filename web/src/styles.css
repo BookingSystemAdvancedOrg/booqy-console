@@ -380,6 +380,7 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 .dl dt:last-of-type, .dl dd:last-of-type { border-bottom: 0; }
 .timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .timeline li { display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; padding-bottom: 10px; border-bottom: 1.5px dashed var(--line-soft); }
+.timeline__more { margin-top: 14px; }
 .timeline code { flex-basis: 100%; color: var(--print-2); word-break: break-all; }
 .tag { font: 800 10px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .08em; border: 2px solid currentColor; color: var(--print-2); padding: 2px 5px 1px; border-radius: var(--r-md); margin-left: 8px; display: inline-block; transform: rotate(-4deg); }
 .code { background: var(--print); color: var(--paper); font-family: var(--mono); font-size: 12.5px; padding: 12px 14px; border-radius: var(--r-md); overflow-x: auto; }
@@ -426,13 +427,14 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 
 /* --- form page -------------------------------------------------------------------- */
 .form-page .card__head h2 { font: 760 12px/1.3 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
-.plans { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
-.plan { border: 1.5px solid var(--paper-line); border-radius: var(--r-md); padding: 12px 16px; display: grid; gap: 2px; min-width: 190px; cursor: default; background: var(--glass-surface); transition: border-color 160ms var(--ease); }
+.plans { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 8px; }
+@media (min-width: 600px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) { .plans { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.plan { border: 1.5px solid var(--paper-line); border-radius: var(--r-md); padding: 12px 36px 12px 16px; display: grid; align-content: start; gap: 2px; min-width: 0; min-height: 72px; cursor: default; background: var(--glass-surface); transition: border-color 160ms var(--ease); }
 .plan:hover { border-color: var(--print); }
 .plan, .choice { position: relative; }
 .plan input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .plan:has(input:focus-visible) { outline: 2px solid var(--print); outline-offset: 2px; }
-.plan--on { border-color: var(--print); box-shadow: inset 0 0 0 1px transparent; background: color-mix(in srgb, var(--print) 13%, var(--glass-surface)); }
 .loc-row { display: flex; gap: 12px; align-items: flex-end; padding: 6px 0 12px; border-bottom: 1.5px dashed var(--paper-line); }
 .loc-row .grid { flex: 1; margin: 0; }
 .submit-bar { position: sticky; bottom: 0; z-index: 4; display: flex; gap: 16px; justify-content: space-between; align-items: center; border-top: 4px solid var(--steel); padding: 12px 18px; }
@@ -572,7 +574,9 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 
 /* --- add-domain wizard ------------------------------------------------------------------- */
 .choices { display: grid; gap: 10px; }
-.choice { display: grid; gap: 4px; text-align: left; border: 1.5px solid var(--paper-line); background: var(--glass-surface); border-radius: var(--r-md); padding: 12px 14px; cursor: default; font: inherit; color: inherit; transition: border-color 160ms var(--ease), transform 160ms var(--ease); }
+/* terms, then collection: two questions, not one list with two answers */
+.choices ~ .choices { margin-top: 24px; }
+.choice { display: grid; gap: 4px; text-align: left; border: 1.5px solid var(--paper-line); background: var(--glass-surface); border-radius: var(--r-md); padding: 12px 36px 12px 14px; cursor: default; font: inherit; color: inherit; transition: border-color 160ms var(--ease), transform 160ms var(--ease); }
 .choice:hover { border-color: var(--print); }
 .inline-form { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 12px; }
 .inline-form > .btn { margin-top: 22px; }
@@ -760,7 +764,6 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 .table-wrap--inner::before, .table-wrap--inner::after { display: none; }
 .table-wrap--inner .table th:first-child, .table-wrap--inner .table td:first-child { padding-left: 0; }
 .table-wrap--inner .table th:last-child, .table-wrap--inner .table td:last-child { padding-right: 0; }
-.choice--on { border-color: var(--print); box-shadow: inset 0 0 0 1px transparent; background: color-mix(in srgb, var(--print) 13%, var(--glass-surface)); }
 .choice input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .choice:has(input:focus-visible) { outline: 2px solid var(--print); outline-offset: 2px; }
 .dd-mono { font-family: var(--mono); }
@@ -926,6 +929,8 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 /* Phone tables: every .table becomes cards at 640 px and below (phoneTables.css). */
 
 /* New customer after a failed setup: the saved sections, read-only, in the page's own flow. */
+/* a hint too long for its field ends with dots; browsers take it from the field, not from ::placeholder */
+.search { text-overflow: ellipsis; }
 .fieldset-plain { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
 .fieldset-plain:disabled .card { opacity: .6; }
 
@@ -933,6 +938,8 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 /* While it runs, buttons switched off while saving
    ("Saving…") don't look dead. */
 html.is-busy .btn:disabled { opacity: .85; }
+/* @booqy/brand 0.1.0 runs the strip's wave while it is hidden too: remove when the package is updated. */
+.bq-bar--busy.bq-bar--is-idle .bq-bar__wave { animation: none; }
 
 /* Website tab, Where the site answers */
 .hosting-error { color: var(--ink-red); overflow-wrap: anywhere; }
@@ -955,7 +962,7 @@ html.is-busy .btn:disabled { opacity: .85; }
   content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; background: var(--ink-red); vertical-align: 1px;
 }
 .plan--changed { position: relative; }
-.plan--changed::after { position: absolute; top: 10px; right: 10px; margin: 0; }
+.plan--changed::after { position: absolute; top: 14px; right: 36px; margin: 0; }
 .saved-stamp { display: inline-flex; align-items: center; gap: 5px; font: 600 11px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ok); animation: save-pop 420ms var(--ease) both; }
 /* drop stays first in the list, so adding and removing the flash never replays it */
 .card--saved { animation: drop-in 240ms var(--ease-out) both, save-flash 1.4s var(--ease) both; }
@@ -1125,6 +1132,16 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 :root[data-theme="dark"] .chip--on, :root[data-theme="dark"] .chip--on:hover { background: #f6f1ea; border-color: #f6f1ea; color: #1a120e; }
 .plan, .choice, .logo-option { border-radius: var(--r-md); }
 .plan:hover, .choice:hover, .logo-option:hover { border-color: var(--print); background: var(--glass-fill); }
+/* a card at rest is a shade off the sheet it lies on, or it does not show as something to pick */
+.plan, .choice { background: color-mix(in srgb, var(--print) 6%, transparent); }
+.plan:hover, .choice:hover { background: color-mix(in srgb, var(--print) 10%, transparent); }
+/* the chosen card: solid, with a tick, also while the pointer rests on it */
+.plan--on, .plan--on:hover, .choice--on, .choice--on:hover { background: #1a120e; border-color: #1a120e; color: var(--bq-snow); }
+:root[data-theme="dark"] .plan--on, :root[data-theme="dark"] .plan--on:hover, :root[data-theme="dark"] .choice--on,
+:root[data-theme="dark"] .choice--on:hover { background: #f6f1ea; border-color: #f6f1ea; color: #1a120e; }
+.plan--on :is(span, strong), .choice--on :is(span, strong) { color: inherit; }
+.plan--on::before, .choice--on::before { content: "\2713"; position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; border-radius: 50%; background: var(--bq-snow); color: #1a120e; font: 700 12px/20px var(--sans); text-align: center; }
+:root[data-theme="dark"] .plan--on::before, :root[data-theme="dark"] .choice--on::before { background: #1a120e; color: #f6f1ea; }
 .colour-field input[type="color"], .logo-box, .auth__qr, .outbox-html, .outbox-text, .newsletter-body, .next-invoice, .code, .auth__secret code { border-radius: var(--r-md); }
 .switch input { accent-color: var(--print); }
 .suggestions { border-radius: var(--r-md); }
@@ -1148,8 +1165,9 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 
 /* modal: the room dims (a plain tint, --lg-scrim), the receipt drops in */
 
-/* the save bar: glass at the bottom of the panel (real glass, glass/consoleGlass.ts: bar) */
-.submit-bar { border-top: 0; border-radius: var(--r-lg); margin-top: 12px; }
+/* the save bar at the bottom of the panel: solid, one soft shadow */
+.submit-bar { border-top: 0; border-radius: var(--r-lg); margin-top: 12px; background: var(--bq-surface); box-shadow: 0 10px 28px -12px rgb(26 18 14 / 0.4); }
+:root[data-theme="dark"] .submit-bar { box-shadow: 0 10px 28px -12px rgb(0 0 0 / 0.75); }
 .submit-bar .notice { background: var(--glass-surface); }
 
 /* sign-in: the room, the dark moment beside it is smoked glass */
@@ -1163,7 +1181,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   --lg-rim: inset 0 1.5px 0 0 rgb(255 240 225 / 0.42), inset 0 -1.5px 0 0 rgb(255 240 225 / 0.1), inset 1.5px 0 0 0 rgb(255 240 225 / 0.12), inset -1.5px 0 0 0 rgb(255 240 225 / 0.12);
 }
 .auth__lead em { color: #d5c4ae; }
-.auth__brand .env { color: #d5c4ae; }
+/* the badge tints its own background with its ink: linen, as sand measured 3.4:1 in light */
+.auth__brand .env { color: #f6f1ea; }
 /* the label sits in the bezel over the ribbons: the lighter ink keeps 4.5:1
    on the espresso veil (#a88462 measured 2.6:1 in light) */
 .auth__brand .brand__app { color: var(--on-ox-2); }
@@ -1293,6 +1312,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   --rim-gloss: var(--liquid-edge);
   --card-shadow: 0 1px 2px rgb(58 36 24 / 0.06), 0 14px 34px -22px rgb(58 36 24 / 0.45);
   --card-shadow-hi: 0 1px 2px rgb(58 36 24 / 0.08), 0 22px 44px -24px rgb(58 36 24 / 0.55);
+  /* solid floating bars: a lit top edge and a soft shadow */
+  --bar-lift: inset 0 1.5px 0 0 rgb(255 255 255 / 0.9), 0 14px 30px -18px rgb(26 18 14 / 0.45), 0 3px 10px -4px rgb(26 18 14 / 0.2);
   --lacquer: linear-gradient(180deg, #4a3226 0%, #241812 48%, #120c09 100%);
   --lacquer-hi: linear-gradient(180deg, #5c3f30 0%, #2e1f17 48%, #1a120e 100%);
   --lacquer-rim: inset 0 1px 0 transparent;
@@ -1302,6 +1323,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 :root[data-theme="dark"] {
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 34px -22px rgb(0 0 0 / 0.8);
   --card-shadow-hi: 0 1px 2px rgb(0 0 0 / 0.35), 0 22px 44px -24px rgb(0 0 0 / 0.85);
+  --bar-lift: inset 0 1.5px 0 0 rgb(255 240 225 / 0.3), 0 14px 30px -16px rgb(0 0 0 / 0.75), 0 3px 10px -4px rgb(0 0 0 / 0.45);
   --lacquer: linear-gradient(180deg, var(--bq-snow) 0%, #f3ede5 100%);
   --lacquer-hi: linear-gradient(180deg, var(--bq-snow) 0%, #f8f4ee 100%);
   --lacquer-rim: inset 0 1px 0 transparent;
@@ -1310,7 +1332,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 }
 
 /* glass panels catch light along the top */
-.topbar, .main, .submit-bar, .auth__main {
+.topbar, .main, .auth__main {
   background-image: var(--sheen);
   box-shadow: var(--rim-gloss), var(--liquid-depth);
 }
@@ -1386,7 +1408,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 /* --- cards: tinted sheets on the panel's glass (no blur), no rail, no torn edge --- */
 .card, .table-wrap, .kpi {
   border-radius: var(--r-lg);
-  background: var(--glass-text-bg) var(--liquid-sheen);
+  background: var(--liquid-sheen), color-mix(in srgb, var(--bq-surface) 94%, transparent);
   box-shadow: var(--liquid-edge), var(--card-shadow);
 }
 .modal__panel { border-radius: var(--r-lg); }
@@ -1824,3 +1846,34 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 @media (prefers-reduced-motion: reduce) {
   .refresh-compact .save-btn--busy::before, .refresh-icon .save-btn--busy::before { animation: none; opacity: 0.5; }
 }
+
+/* A label with an (i) keeps the same 20 px line as one without, so fields side by side line up. */
+.field__label { line-height: 20px; }
+.field__label .info-tip { vertical-align: top; }   /* middle hangs 2 px below the line */
+:root .field__label .info-tip__btn { margin-block: -4px; }
+@media (max-width: 640px) { :root .field__label .info-tip__btn { margin-block: -12px; } }
+
+/* A dialog's buttons (ui.tsx ModalActions, and a SaveBar in a dialog): Cancel then
+   the action at the right; below 600 px the action on top. */
+.modal-actions, .modal__panel .save-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.modal-actions { margin-top: 16px; }
+.modal-actions .btn { min-height: 44px; }
+.modal-actions .save > .btn { width: 100%; justify-content: center; }
+@media (max-width: 599px) {
+  .modal-actions, .modal__panel .save-bar { flex-direction: column-reverse; flex-wrap: nowrap; align-items: stretch; }
+  .modal__panel .save-bar > .save:last-child { margin-left: 0; }
+  .modal__panel .save-bar > :is(.btn, .save), .modal__panel .save-bar .save > .btn, .modal-actions > :is(.btn, .save) { flex: none; width: 100%; justify-content: center; }
+  .modal__panel .save-bar__status { order: 1; margin-right: 0; }
+}
+
+/* Below the side menu's width the top bar floats over scrolling content: solid. */
+@media (max-width: 1023px) {
+  :root .topbar { background: var(--bq-surface); box-shadow: var(--bar-lift); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root .topbar > .lg-lens { display: none; }
+}
+
+/* a long email in "Type ... to confirm" wraps inside the dialog */
+.modal__panel .field__label { overflow-wrap: anywhere; }
+
+/* DEV on the dark top bar: 4.5:1 */
+:root[data-theme="dark"] .topbar .env { color: var(--on-ox-2); }

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { openDanger } from '../lib/customer'
 import { env, optEnv } from '../lib/env'
 
 /** Pause (suspend) the E2E customer, check the guest API hides it, then resume. */
@@ -7,7 +8,7 @@ test('suspend and resume the E2E customer', async ({ page, request }, info) => {
   const api = optEnv('E2E_API_URL') ?? 'https://dh2m5ildm7.execute-api.eu-north-1.amazonaws.com'
   page.on('dialog', (d) => d.accept())
   await page.goto(`/tenants/${id}`)
-  await page.locator('main nav').getByRole('button', { name: /^Suspend or offboard/ }).click()
+  await openDanger(page)
   const reason = page.getByLabel(/Reason/i).first()
   if (await reason.isVisible().catch(() => false)) await reason.fill('E2E test: pause and resume')
   await page.getByRole('button', { name: 'Suspend customer' }).click()

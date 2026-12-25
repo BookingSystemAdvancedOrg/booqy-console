@@ -14,10 +14,11 @@ import { CountUp, prefersReducedMotion } from "../components/motion";
 import { DrawnTick, InfoTip, PrintedTicket, StepCard, StepProgress, Summary, revealStep } from "../components/StepFlow";
 import { celebrate } from "../components/Celebrate";
 import { SelfGrantNotice, grantSelf, type SelfGrant } from "../components/BooqyAccessCard";
-import { STEPS, progressPct, stepOfField, stepProblems, type StepId } from "./newTenantSteps";
+import { STEPS, detailProblems, inMoreDetails, progressPct, stepOfField, stepProblems, type StepId } from "./newTenantSteps";
+import { Disclosure } from "../components/ds";
 import { FreeFields } from "../components/FreeFields";
 import { FeatureList } from "../components/FeatureList";
-import { LocationStepper, SelectAllFeatures, defaultLocations, planLine } from "../components/PlanFields";
+import { LocationStepper, PlanCard, SelectAllFeatures, defaultLocations } from "../components/PlanFields";
 import { DEFAULT_THEN_PLAN_ID, FREE_PLAN_ID, formUntil, freeInput, freeLabel, freeProblems, newFreeForm, stockholmToday } from "../free";
 
 const PLATFORM_DOMAIN = import.meta.env.VITE_PLATFORM_DOMAIN;
@@ -49,6 +50,18 @@ export function slugify(name: string) {
     .slice(0, 40).replace(/-+$/g, "");
 }
 
+/** A slug near a taken one that nobody has: with the town, else numbered. */
+export function freeSlug(slug: string, city: string, used: Set<string>): string {
+  const town = slugify(city);
+  const first = town && !slug.endsWith(town) ? slugify(`${slug} ${town}`) : "";
+  if (first && !used.has(first)) return first;
+  let n = 2;
+  // a slug has at most 40 characters, the number included
+  const numbered = () => `${slug.slice(0, 39 - String(n).length).replace(/-+$/, "")}-${n}`;
+  while (used.has(numbered())) n++;
+  return numbered();
+}
+
 const emptyLocation = (): LocationInput => ({ name: "", address: "", phone: "", email: "" });
 
 // Field names as the API reports them -> the label the operator sees.
@@ -74,9 +87,15 @@ function labelFor(key: string): string {
   return LABELS[key] ?? key;
 }
 
+/** "More details" is opened on the element itself and never by React, so nothing closes it while it is typed in. */
+function openMore(el: Element | null | undefined) {
+  el?.closest("details")?.setAttribute("open", "");
+}
+
 function jump(key: string) {
   const el = document.getElementById(`f-${key}`) ?? document.getElementById(`f-${key.split(".")[0]}`);
-  el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  openMore(el);
+  el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
   el?.focus({ preventScroll: true });
 }
 
@@ -172,15 +191,33 @@ export default function NewTenantPage() {
   // Anything typed is unsaved until Create; leaving asks first (not once it is created).
   const dirty = useDirty({ f, locations, limitEdits }, { f: BLANK, locations: [emptyLocation()], limitEdits: {} }, { guard: phase !== "setup" && !won });
 
+  // Prefilled until typed over: the contact and billing email from the owner, location 1 from the company.
+  const typed = useRef({ contactEmail: false, billingEmail: false, location: false });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => {
     const value = k === "orgNumber" ? formatOrgNumber(e.target.value)
       : k === "postalCode" ? formatPostalCode(e.target.value) : e.target.value;
     setF((prev) => {
       const next = { ...prev, [k]: value };
       if (k === "name" && !slugTouched) next.slug = slugify(value);
+      if (k === "contactEmail" || k === "billingEmail") typed.current[k] = true;
+      if (k === "ownerEmail") {
+        if (!typed.current.contactEmail) next.contactEmail = value;
+        if (!typed.current.billingEmail) next.billingEmail = value;
+      }
       return next;
     });
+    // A location needs both a name and an address: nothing is filled in until the company has a street.
+    if (!typed.current.location && ["name", "street", "postalCode", "city"].includes(k)) {
+      const c = { ...f, [k]: value };
+      const address = c.street ? [c.street, `${c.postalCode} ${c.city}`.trim()].filter(Boolean).join(", ") : "";
+      setLocations((all) => (all.length ? [{ ...all[0], name: address ? c.name : "", address }, ...all.slice(1)] : all));
+    }
   };
+  const changeLocations = (next: LocationInput[]) => { typed.current.location = true; setLocations(next); };
+
+  // The slug is looked up when its field is left, so a taken one is said before Create.
+  const tenants = useLoad(() => api.tenants());
+  const [slugChecked, setSlugChecked] = useState(false);
 
   const plan = plans.data?.find((p) => p.planId === f.planId) ?? null;
   const maxLocations = locationsAllowed ?? (plan ? defaultLocations(plan) : 1);
@@ -203,6 +240,9 @@ export default function NewTenantPage() {
 
   const vatNumber = vatFromOrgNumber(f.orgNumber);
   const orgProblem = orgNumberProblem(f.orgNumber);
+  const used = new Set((Array.isArray(tenants.data) ? tenants.data : []).filter((t) => t.status !== "purged" && t.tenantId !== tenantId).map((t) => t.slug));
+  const slugTaken = f.slug && used.has(f.slug) ? `Taken. Try ${freeSlug(f.slug, f.city, used)}.` : undefined;
+  const moreProblems = detailProblems(f);
 
   // Why the button is disabled, in words - not a silently grey button.
   const missing = useMemo(() => {
@@ -216,8 +256,11 @@ export default function NewTenantPage() {
   }, [f]);
   const tooManyLocations = locations.length > maxLocations;
   const freeMissing = Object.keys(freeErrs).length > 0;
-  const canSubmit = missing.length === 0 && !tooManyLocations && !freeMissing;
+  const canSubmit = missing.length === 0 && !tooManyLocations && !freeMissing && !(slugTaken && !saved);
 
+
+  // "More details" emails are only faulted once one was left (or on Create), not while they are typed.
+  const [moreChecked, setMoreChecked] = useState(false);
 
   // The steps: only the first is open at first; Done folds a step into its
   // summary and brings up the next one under it. Done steps stay done.
@@ -232,15 +275,17 @@ export default function NewTenantPage() {
   const allDone = doneCount === STEPS.length;
   const pct = progressPct(doneCount);
   const stepInput = {
-    name: f.name, slug: f.slug, orgProblem, ownerName: f.ownerName, ownerEmail: f.ownerEmail,
-    contactEmail: f.contactEmail, billingEmail: f.billingEmail, replyToEmail: f.replyToEmail,
+    name: f.name, slug: f.slug, orgProblem, slugTaken: saved ? undefined : slugTaken, ownerName: f.ownerName, ownerEmail: f.ownerEmail,
     planId: f.planId, locationCount: locations.length, maxLocations,
     planExtra: { ...(freeErrs.thenPlanId ? { "free.thenPlanId": freeErrs.thenPlanId } : {}),
                  ...(freeErrs.price ? { "billing.priceSek": freeErrs.price } : {}) },
   };
   // A step's own problems show once Done was pressed on it, and go as they are fixed.
   const stepErrors: Record<string, string> = Object.assign({}, ...[...attempted].map((i) => stepProblems(STEPS[i].id, stepInput)));
-  const errs: Record<string, string> = { ...stepErrors, ...fields };
+  const errs: Record<string, string> = {
+    ...(slugChecked && slugTaken && !saved ? { slug: slugTaken } : {}), ...(moreChecked ? moreProblems : {}), ...stepErrors, ...fields,
+  };
+  const checkMore = () => setMoreChecked(true);
 
   function completeStep(i: number) {
     const problems = stepProblems(STEPS[i].id, stepInput);
@@ -288,15 +333,18 @@ export default function NewTenantPage() {
     }
   }, [reveal]);
 
-  // A field the API (or a failed setup) points at opens its step, so the jump lands on it.
+  // A field the API (or a failed setup) points at opens its step, so the jump lands on it, and the step loses its tick.
   const errorKeys = Object.keys(fields).join("|");
   useEffect(() => {
     if (!errorKeys) return;
+    const wrong = new Set(errorKeys.split("|").map(stepOfField));
+    setDone((prev) => prev.map((v, i) => v && !wrong.has(i)));
     setOpen((prev) => {
       const n = new Set(prev);
       for (const k of errorKeys.split("|")) { const st = stepOfField(k); if (st >= 0) n.add(st); }
       return n;
     });
+    if (errorKeys.split("|").some(inMoreDetails)) openMore(document.getElementById("f-notes"));
   }, [errorKeys]);
 
   const stepProps = (i: number) => ({
@@ -308,6 +356,13 @@ export default function NewTenantPage() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (won || busy) return;   // created already (the celebration runs), or on its way
+    const wrongEmail = Object.keys(moreProblems)[0];
+    // a bad owner email is prefilled into these: then the API's answer opens the owner step too
+    if (wrongEmail && !stepProblems("owner", stepInput).ownerEmail) {
+      setMoreChecked(true);
+      window.setTimeout(() => jump(wrongEmail), 0);
+      return;
+    }
     const body = {
       ...compact({
         name: f.name, slug: f.slug, planId: f.planId, ownerName: f.ownerName, ownerEmail: f.ownerEmail,
@@ -424,13 +479,11 @@ export default function NewTenantPage() {
   const summaries: Record<StepId, [string, ReactNode][]> = {
     company: [["Name", f.name], ["Site", PLATFORM_DOMAIN ? `${f.slug}.${PLATFORM_DOMAIN}` : f.slug], ["Org. no.", f.orgNumber], ["City", f.city]],
     owner: [["Owner", f.ownerName], ["Email", f.ownerEmail], ["Phone", f.ownerPhone]],
-    contact: [["Contact", f.contactEmail || f.contactPhone], ["Billing", f.billingEmail], ["Sender", f.senderName], ["Reply-to", f.replyToEmail]],
     plan: [["Plan", plan?.name], ["Price", isFree ? freeLabel(freeUntil)
                                     : shownPrice !== "" ? <CountUp value={Number(shownPrice)} format={(n) => `${Math.round(n)} kr/mo`} /> : ""],
            ["Terms", terms === "trial" ? "Try-out" : "Subscription"], ["Starts", startInvoicing ? (startDate ? fmtDay(startDate) : "Today") : "Later"]],
     locations: [["Locations", <CountUp value={filledLocations.length} format={(n) => `${Math.round(n)} of ${maxLocations}`} />],
                 ["Names", filledLocations.map((l) => l.name || l.address).join(", ")]],
-    notes: [["Notes", f.notes.length > 60 ? `${f.notes.slice(0, 60)}…` : f.notes]],
   };
   const submitText = `On submit: tenant + locations are saved, owner invited by email, Stripe connected account created${PLATFORM_DOMAIN ? `, ${f.slug || "slug"}.${PLATFORM_DOMAIN} goes live` : ""}, status becomes Active (about a minute).${startInvoicing ? ` The agreement starts${startDate ? ` on ${fmtDay(startDate)}` : " today"} ${isFree ? `with no charge (${freeLabel(freeUntil)})` : `at ${shownPrice || "the plan's price"}${shownPrice ? " kr" : ""} a month ex VAT`} (${terms === "trial" ? "try-out" : "subscription"}). ${isFree ? "" : firstInvoiceText}` : ""}`;
 
@@ -448,11 +501,11 @@ export default function NewTenantPage() {
       <StepCard {...stepProps(0)} summary={<Summary items={summaries.company} />}>
         <div className="grid">
           <Field label="Restaurant / brand name" required error={errs.name}>
-            <input id="f-name" className="input" value={f.name} onChange={set("name")} placeholder="Pizzeria Roma" autoFocus />
+            <input id="f-name" className="input" value={f.name} onChange={set("name")} onBlur={() => setSlugChecked(!!f.name)} placeholder="Pizzeria Roma" autoFocus />
           </Field>
           <Field label="Slug" required error={errs.slug} tip="Lowercase id, used in the site address. Can't be changed later."
                  hint={PLATFORM_DOMAIN ? `Website: ${f.slug || "slug"}.${PLATFORM_DOMAIN}` : undefined}>
-            <input id="f-slug" className="input mono" disabled={saved} value={f.slug} onChange={(e) => { setSlugTouched(true); set("slug")(e); }} />
+            <input id="f-slug" className="input mono" disabled={saved} value={f.slug} onChange={(e) => { setSlugTouched(true); set("slug")(e); }} onBlur={() => setSlugChecked(true)} />
           </Field>
           <Field label="Legal name" error={errs.legalName}>
             <input id="f-legalName" className="input" value={f.legalName} onChange={set("legalName")} placeholder="Roma Restaurang AB" />
@@ -494,41 +547,15 @@ export default function NewTenantPage() {
         </StepCard>
       )}
 
+      {saved && reached >= 2 && <Notice kind="info">Saved. Change plan and locations on the customer page.</Notice>}
       {reached >= 2 && (
-        <StepCard {...stepProps(2)} summary={<Summary items={summaries.contact} />}>
-          <div className="grid">
-            <Field label="Contact email" error={errs.contactEmail}>
-              <input id="f-contactEmail" className="input" type="email" value={f.contactEmail} onChange={set("contactEmail")} />
-            </Field>
-            <Field label="Contact phone" error={errs.contactPhone}>
-              <PhoneInput id="f-contactPhone" className="input" value={f.contactPhone} onChange={(v) => set("contactPhone")({ target: { value: v } })} />
-            </Field>
-            <Field label="Billing email" error={errs.billingEmail} tip="Where your invoices to them go">
-              <input id="f-billingEmail" className="input" type="email" value={f.billingEmail} onChange={set("billingEmail")} />
-            </Field>
-            <Field label="Sender name" error={errs.senderName} tip="Email From name and SMS sender, max 11 chars">
-              <input id="f-senderName" className="input" maxLength={11} value={f.senderName} onChange={set("senderName")} placeholder="Roma" />
-            </Field>
-            <Field label="Reply-to email" error={errs.replyToEmail} tip="Where guests' replies go">
-              <input id="f-replyToEmail" className="input" type="email" value={f.replyToEmail} onChange={set("replyToEmail")} />
-            </Field>
-          </div>
-        </StepCard>
-      )}
-
-      {saved && reached >= 3 && <Notice kind="info">Saved. Change plan and locations on the customer page.</Notice>}
-      {reached >= 3 && (
-        <StepCard {...stepProps(3)} summary={<Summary items={summaries.plan} />} locked={saved}>
+        <StepCard {...stepProps(2)} summary={<Summary items={summaries.plan} />} locked={saved}>
           <fieldset className="fieldset-plain" disabled={saved}>
             <ErrorNotice error={plans.error} />
             <div className="plans">
               {(plans.data ?? []).map((p, i) => (
-                <label key={p.planId} className={`plan${f.planId === p.planId ? " plan--on" : ""}`}>
-                  <input id={i === 0 ? "f-planId" : undefined} type="radio" name="plan" value={p.planId} checked={f.planId === p.planId} onChange={set("planId")} />
-                  <strong>{p.name}</strong>
-                  <span>{planLine(p)}</span>
-                  <span className="small muted">{Object.entries(contractFeatures(p.features)).filter(([, on]) => on).map(([k]) => featureLabel(k)).join(" · ")}</span>
-                </label>
+                <PlanCard key={p.planId} plan={p} name="plan" id={i === 0 ? "f-planId" : undefined}
+                          on={f.planId === p.planId} onChange={set("planId")} />
               ))}
             </div>
             {errs.planId && <p className="field__msg">{errs.planId}</p>}
@@ -627,14 +654,14 @@ export default function NewTenantPage() {
         </StepCard>
       )}
 
-      {reached >= 4 && (
-        <StepCard {...stepProps(4)} title={`Locations (${locations.length} of ${maxLocations})`} summary={<Summary items={summaries.locations} />} locked={saved}>
+      {reached >= 3 && (
+        <StepCard {...stepProps(3)} title={`Locations (${locations.length} of ${maxLocations})`} summary={<Summary items={summaries.locations} />} locked={saved}>
           <fieldset className="fieldset-plain" disabled={saved}>
             {errs.locations && <p className="field__msg">{errs.locations}</p>}
             {locations.map((loc, i) => {
               const le = errorsFor(`locations.${i}.`);
               const upd = (k: keyof LocationInput) => (e: { target: { value: string } }) =>
-                setLocations(locations.map((l, j) => (j === i ? { ...l, [k]: e.target.value } : l)));
+                changeLocations(locations.map((l, j) => (j === i ? { ...l, [k]: e.target.value } : l)));
               return (
                 <div key={i} className="loc-row">
                   <div className="grid">
@@ -643,23 +670,40 @@ export default function NewTenantPage() {
                     <Field label="Phone" error={le.phone}><PhoneInput id={`f-locations.${i}.phone`} className="input" value={loc.phone ?? ""} onChange={(v) => upd("phone")({ target: { value: v } })} /></Field>
                     <Field label="Email" error={le.email}><input id={`f-locations.${i}.email`} className="input" value={loc.email} onChange={upd("email")} /></Field>
                   </div>
-                  <button type="button" className="btn btn--ghost btn--small" onClick={() => setLocations(locations.filter((_, j) => j !== i))}>Remove</button>
+                  <button type="button" className="btn btn--ghost btn--small" onClick={() => changeLocations(locations.filter((_, j) => j !== i))}>Remove</button>
                 </div>
               );
             })}
             {locations.length === 0 && <p className="muted small">No locations yet.</p>}
             <button id="f-locations" type="button" className="btn btn--ghost btn--small step__add" disabled={locations.length >= maxLocations}
-                    onClick={() => setLocations([...locations, emptyLocation()])}>+ Add location</button>
+                    onClick={() => changeLocations([...locations, emptyLocation()])}>+ Add location</button>
           </fieldset>
         </StepCard>
       )}
 
-      {reached >= 5 && (
-        <StepCard {...stepProps(5)} summary={<Summary items={summaries.notes} />}>
-          <Field label="Notes (only visible here)" error={errs.notes} wide>
-            <textarea id="f-notes" className="input" rows={3} value={f.notes} onChange={set("notes")} placeholder="Contract, contact person, agreed price…" />
-          </Field>
-        </StepCard>
+      {reached >= 3 && (
+        <Disclosure title="More details" meta="Contact, notes" className="new-more">
+          <div className="grid">
+            <Field label="Contact email" error={errs.contactEmail}>
+              <input id="f-contactEmail" className="input" type="email" value={f.contactEmail} onChange={set("contactEmail")} onBlur={checkMore} />
+            </Field>
+            <Field label="Contact phone" error={errs.contactPhone}>
+              <PhoneInput id="f-contactPhone" className="input" value={f.contactPhone} onChange={(v) => set("contactPhone")({ target: { value: v } })} />
+            </Field>
+            <Field label="Billing email" error={errs.billingEmail} tip="Where your invoices to them go">
+              <input id="f-billingEmail" className="input" type="email" value={f.billingEmail} onChange={set("billingEmail")} onBlur={checkMore} />
+            </Field>
+            <Field label="Sender name" error={errs.senderName} tip="Email From name and SMS sender, max 11 chars">
+              <input id="f-senderName" className="input" maxLength={11} value={f.senderName} onChange={set("senderName")} placeholder="Roma" />
+            </Field>
+            <Field label="Reply-to email" error={errs.replyToEmail} tip="Where guests' replies go">
+              <input id="f-replyToEmail" className="input" type="email" value={f.replyToEmail} onChange={set("replyToEmail")} onBlur={checkMore} />
+            </Field>
+            <Field label="Notes (only visible here)" error={errs.notes} wide>
+              <textarea id="f-notes" className="input" rows={3} value={f.notes} onChange={set("notes")} placeholder="Contract, contact person, agreed price…" />
+            </Field>
+          </div>
+        </Disclosure>
       )}
 
       {saved && tenantId && selfGrant && selfGrant !== "ok" && <SelfGrantNotice tenantId={tenantId} result={selfGrant} />}
@@ -670,12 +714,12 @@ export default function NewTenantPage() {
         </label>
       )}
 
-      {(allDone || saved) && (
+      {(allDone || saved || Object.keys(fields).length > 0) && (
         <div className="submit-bar submit-bar--enter">
           <div className="submit-bar__info">
             {Object.keys(fields).length > 0 ? (
               <div className="notice notice--error" role="alert">
-                <strong>{saved ? "Setup stopped" : "Not created"} - {Object.keys(fields).length === 1 ? "1 field needs" : `${Object.keys(fields).length} fields need`} fixing:</strong>
+                <strong>{saved ? "Setup stopped. " : ""}Fix {Object.keys(fields).length === 1 ? "1 field" : `${Object.keys(fields).length} fields`}</strong>
                 <FieldErrors fields={fields} />
               </div>
             ) : saved && setupError ? (
@@ -687,8 +731,9 @@ export default function NewTenantPage() {
             ) : !canSubmit ? (
               <div className="small muted">
                 {missing.length > 0 ? `Fill in ${missing.join(", ")} to create the customer.` : ""}
+                {slugTaken && !saved ? " The slug is taken: change it in step 1." : ""}
                 {freeMissing ? " Pick the plan and price after Free." : ""}
-                {tooManyLocations ? ` ${maxLocations} location${maxLocations > 1 ? "s" : ""} allowed: remove one or raise Locations in step 4.` : ""}
+                {tooManyLocations ? ` ${maxLocations} location${maxLocations > 1 ? "s" : ""} allowed: remove one or raise Locations in step 3.` : ""}
               </div>
             ) : (
               <div className="submit-ready">

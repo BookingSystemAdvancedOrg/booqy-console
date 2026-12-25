@@ -139,6 +139,8 @@ export const api = {
   plans: () => request<{ plans: Plan[] }>("GET", "/platform/plans").then((r) => r.plans),
   tenants: () => request<{ tenants: TenantSummary[] }>("GET", "/platform/tenants").then((r) => r.tenants),
   tenant: (id: string) => request<TenantDetail>("GET", t(id)),
+  tenantAudit: (id: string, before: string) =>
+    request<Pick<TenantDetail, "audit" | "auditNext">>("GET", `${t(id)}?auditBefore=${encodeURIComponent(before)}`),
   createTenant: (input: NewTenantInput) =>
     request<{ tenantId: string; status: string }>("POST", "/platform/tenants", input),
   updateTenant: (id: string, patch: Record<string, unknown>) =>
@@ -316,7 +318,7 @@ export const api = {
   costDriveUpload: (month: string) => request<DriveStatus>("POST", "/platform/cost-report/drive/upload", { month }),
 
   operators: () => request<OperatorList>("GET", "/platform/operators")
-    .then((r) => ({ operators: r.operators, canChangeEmail: r.canChangeEmail === true })),
+    .then((r) => ({ operators: r.operators, canChangeEmail: r.canChangeEmail === true, audit: r.audit ?? [] })),
   // Your profile picture (avatar.ts): only your own can be changed.
   myAvatar: () => request<{ url: string | null }>("GET", "/platform/me/avatar"),
   avatarUpload: (body: { contentType: string; size: number }) =>

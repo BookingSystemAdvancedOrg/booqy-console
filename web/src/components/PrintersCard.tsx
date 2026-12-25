@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { api } from "../api";
-import { Card, ErrorNotice, Field, Modal, Notice, useAction, useLoad } from "./ui";
+import { Card, ErrorNotice, Field, Modal, ModalActions, Notice, useAction, useLoad } from "./ui";
 import { Select } from "./Select";
 import { CopyButton } from "./CopyButton";
 import { SaveBar, SaveButton, useDirty, useFlash } from "./save";
@@ -163,7 +163,7 @@ function AddPrinterModal({ tenant, location, onClose, onAdded }: { tenant: Tenan
           </dl>
         </>
       ) : <Notice kind="ok">Simulated: nothing to set up. Its tickets show in the admin app.</Notice>}
-      <div className="row"><button className="btn btn--primary" onClick={onClose}>Done</button></div>
+      <ModalActions><button className="btn btn--primary" onClick={onClose}>Done</button></ModalActions>
     </Modal>
   );
 
@@ -234,11 +234,11 @@ function RemovePrinterModal({ tenant, location, printer, onClose, onDone }: {
     <Modal title={`Remove ${printer.name}?`} onClose={onClose}>
       <p>It stops printing at once at {location.name}. To use it again, add it again and enter the new details on the printer.</p>
       <ErrorNotice error={a.error} />
-      <div className="row">
+      <ModalActions>
+        <button className="btn btn--ghost" onClick={onClose}>Cancel</button>
         <SaveButton kind="danger" type="button" label="Remove printer" busy={a.busy} busyLabel="Removing…" allowClean hint={false}
                     onClick={async () => { if (await a.run(() => api.removePrinter(tenant.tenantId, location.locationId, printer.deviceId))) onDone(); }} />
-        <button className="btn btn--ghost" onClick={onClose}>Cancel</button>
-      </div>
+      </ModalActions>
     </Modal>
   );
 }
