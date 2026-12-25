@@ -182,7 +182,7 @@ export default function TenantPage() {
       {tab === "Domains" && <Domains detail={data} onChanged={reload} />}
       {tab === "Website" && <WebsiteTab tenant={t} refreshed={refreshed} />}
       {tab === "Integrations" && hasIntegrations(t) && <Integrations tenant={t} />}
-      {tab === "Activity" && <Activity detail={data} />}
+      {tab === "Activity" && <Activity key={t.tenantId} detail={data} />}
       {tab === DANGER && <>
         <div className="back-row"><BackButton onClick={() => goTab("Overview")}>Overview</BackButton></div>
         <Danger tenant={t} onChanged={reload} />

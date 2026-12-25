@@ -1137,7 +1137,7 @@ def offboard_tenant(tenant_id: str, profile: dict, actor: str, reason: str | Non
         _keep_for_booqy("tenant_offboarding_requested", tenant_id, profile, actor)
     # A running subscription ends now with a final prorated invoice; a Stripe
     # failure is reported and does not stop the offboarding (the Billing tab
-    # keeps its Cancel button until the webhook or a retry says canceled).
+    # then has End agreement today).
     from .billing import cancel_for_offboarding       # billing imports this module
     subscription = cancel_for_offboarding(tenant_id, profile, actor)
     # Own domains: the 301s, dev.<domain> and the primary domain go first

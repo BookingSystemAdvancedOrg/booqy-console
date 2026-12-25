@@ -468,6 +468,10 @@ def test_an_offboarded_customers_agreement_never_starts_again(finance, stripe, a
     assert call(patch, {"tenantId": tenant}, body={"action": "use_card"})[0] == 200
     assert call(patch, {"tenantId": tenant}, body={"action": "cancel_now"})[0] == 200
     assert _profile(aws, tenant)["billing"]["endsAt"] == today
+    _set_billing(aws, tenant, endsAt="2026-01-31")          # an end that has passed never moves forward
+    assert call(patch, {"tenantId": tenant}, body={"action": "cancel_now"})[0] == 200
+    assert _profile(aws, tenant)["billing"]["endsAt"] == "2026-01-31"
+    _set_billing(aws, tenant, endsAt=today)
     made = len(stripe["oneoff"])
     next_month, _end = next_period(period_of(_today())[1])
     assert run_invoicing("invoicing", today=next_month)["invoices"] == [] and len(stripe["oneoff"]) == made
