@@ -56,7 +56,7 @@ for (const vp of SIZES) {
       const issues: Issue[] = []
       // The Overview tab has no dialog: the old /Edit|Suspend/ match picked the
       // "Suspend or offboard" tab or the inline Company edit. Locations has one.
-      const locations = page.getByRole('button', { name: /^Locations/ }).first()
+      const locations = page.getByRole('tab', { name: /^Locations/ }).first()
       if (await locations.count()) { await locations.click(); await page.waitForTimeout(300) }
       const btn = page.getByRole('button', { name: /Add location/i }).first()
       if (await btn.count()) {
@@ -95,7 +95,10 @@ for (const vp of SIZES) {
     test(`help assistant ${vp.name} ${theme}`, async ({ page }, info) => {
       await open(page, '/', vp, theme)
       const issues: Issue[] = []
-      await page.locator('.help-launcher').click()
+      // Phones: the button is in the top bar and the floating one is gone.
+      const bar = page.locator('.topbar').getByRole('button', { name: 'Ask Booqy' })
+      if (phone) await expect(page.locator('.help-launcher')).toBeHidden()
+      await (phone ? bar : page.locator('.help-launcher')).click()
       const panel = page.locator('.help-panel')
       await expect(panel).toBeVisible()
       await page.waitForTimeout(400)
@@ -186,7 +189,7 @@ for (const vp of VIEWPORTS.filter((v) => ['390', '820p', '1440'].includes(v.name
     const phone = vp.kind === 'phone'
     test(`accounts on the Users tab ${vp.name} ${theme}`, async ({ page }, info) => {
       await open(page, '/tenants/t1', vp as (typeof SIZES)[number], theme)
-      await page.getByRole('button', { name: 'Users', exact: true }).first().click()
+      await page.getByRole('tab', { name: 'Users', exact: true }).first().click()
       await page.getByText('Sara Servis').first().waitFor()
       await page.waitForTimeout(300)
       const issues: Issue[] = [...(await fullAudit(page, opts(phone))).filter((i) => i.kind !== 'tap-target')]

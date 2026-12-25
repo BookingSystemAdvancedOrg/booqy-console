@@ -1332,7 +1332,7 @@
         "jump to page",
         "go to page"
       ],
-      "answer": "Cmd K (Ctrl K on Windows and Linux) or the Search field opens the command palette: actions, every page and your recent pages. Arrows choose, Enter opens, Esc closes.",
+      "answer": "Cmd K (Ctrl K on Windows and Linux) or the Search field finds customers (by name, address, email or organisation number), actions, pages and settings. On a phone it is the magnifier at the top. Arrows choose, Enter opens, Esc closes.",
       "steps": []
     }
   ]

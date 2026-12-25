@@ -24,6 +24,12 @@ describe("solid save bars", () => {
     expect(read("styles.css")).toContain(".submit-bar { border-top: 0; border-radius: var(--r-lg); margin-top: 12px; background: var(--bq-surface);");
   });
 
+  it("keeps Unsaved, Discard and Save plan on one row in a card on a phone", () => {
+    const phone = read("components/saveBar.css").split("@media (max-width: 600px)")[1];
+    expect(phone).toContain(".card .save-bar--dirty { margin-inline: -10px; }");
+    expect(phone).toMatch(/\.save-bar__status \{[^}]*letter-spacing: 0; text-transform: none;/);
+  });
+
   it("leaves room below a focused field", () => {
     expect(read("components/saveBar.css")).toContain("scroll-padding-bottom: calc(var(--savebar-room) + var(--tabbar-room, 0px));");
     expect(read("components/saveBar.css")).toContain("scroll-margin-bottom: calc(var(--savebar-room) + var(--tabbar-room, 0px));");
