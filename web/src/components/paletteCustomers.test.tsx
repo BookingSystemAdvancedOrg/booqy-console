@@ -48,6 +48,26 @@ describe("search finds customers", () => {
     expect(screen.queryByRole("group", { name: "Customers" })).toBeNull();
   });
 
+  it("keeps the option the operator moved to when the customers arrive", async () => {
+    let arrive: (rows: unknown) => void = () => {};
+    tenants.mockReturnValue(new Promise((r) => { arrive = r; }));
+    const items = (): PaletteItem[] => ["Finance", "Finnish"].map((label) => ({ id: label, group: "Go to", label, icon: "chart", run: () => go(label) }));
+    function Two() {
+      const customers = useCustomers(go);
+      return <CommandPalette items={() => [...customers.items(), ...items()]} onOpen={customers.load} />;
+    }
+    render(<Two />);
+    await open();
+    type("fin");
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Finnish");
+    await act(async () => arrive([row("t9", "Finn Bistro")]));
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Finnish");
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    expect(go).toHaveBeenCalledWith("Finnish");
+  });
+
   it("offers the last four opened customers first on an empty field", async () => {
     for (const id of ["t1", "t3", "k0", "k1", "k2"]) customerOpened(`/tenants/${id}`);
     customerOpened("/tenants/new");

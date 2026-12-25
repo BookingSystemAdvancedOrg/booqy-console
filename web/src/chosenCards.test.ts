@@ -14,11 +14,19 @@ describe("chosen plan and choice cards", () => {
     expect(styles).toContain(".plan--on::before, .choice--on::before { content: \"\\2713\";");
   });
 
+  it("show as cards at rest, on a sheet that is nearly solid", () => {
+    expect(styles).toContain(".plan, .choice { background: color-mix(in srgb, var(--print) 6%, transparent); }");
+  });
+
   it("lays plans out 1, 2, then 4 across", () => {
     expect(styles).toContain(".plans { display: grid; grid-template-columns: minmax(0, 1fr);");
     expect(styles).toContain("@media (min-width: 600px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }");
     expect(styles).toContain("@media (min-width: 900px) { .plans { grid-template-columns: repeat(4, minmax(0, 1fr)); } }");
     expect(styles).toMatch(/\.plan \{[^}]*min-height: 72px;/);
+  });
+
+  it("keeps a label with an info icon on the same 20 px line", () => {
+    expect(styles).toContain(".field__label { line-height: 20px; }\n.field__label .info-tip { vertical-align: top; }");
   });
 
   it("counts up in 450 ms, the pop and the chip following", () => {

@@ -1128,6 +1128,9 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 :root[data-theme="dark"] .chip--on, :root[data-theme="dark"] .chip--on:hover { background: #f6f1ea; border-color: #f6f1ea; color: #1a120e; }
 .plan, .choice, .logo-option { border-radius: var(--r-md); }
 .plan:hover, .choice:hover, .logo-option:hover { border-color: var(--print); background: var(--glass-fill); }
+/* a card at rest is a shade off the sheet it lies on, or it does not show as something to pick */
+.plan, .choice { background: color-mix(in srgb, var(--print) 6%, transparent); }
+.plan:hover, .choice:hover { background: color-mix(in srgb, var(--print) 10%, transparent); }
 /* the chosen card: solid, with a tick, also while the pointer rests on it */
 .plan--on, .plan--on:hover, .choice--on, .choice--on:hover { background: #1a120e; border-color: #1a120e; color: var(--bq-snow); }
 :root[data-theme="dark"] .plan--on, :root[data-theme="dark"] .plan--on:hover, :root[data-theme="dark"] .choice--on,
@@ -1841,6 +1844,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 
 /* A label with an (i) keeps the same 20 px line as one without, so fields side by side line up. */
 .field__label { line-height: 20px; }
+.field__label .info-tip { vertical-align: top; }   /* middle hangs 2 px below the line */
 :root .field__label .info-tip__btn { margin-block: -4px; }
 @media (max-width: 640px) { :root .field__label .info-tip__btn { margin-block: -12px; } }
 
@@ -1865,3 +1869,6 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 
 /* a long email in "Type ... to confirm" wraps inside the dialog */
 .modal__panel .field__label { overflow-wrap: anywhere; }
+
+/* DEV on the dark top bar: 4.5:1 */
+:root[data-theme="dark"] .topbar .env { color: var(--on-ox-2); }
