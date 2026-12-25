@@ -763,18 +763,14 @@ input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], 
 
 /* Background: Colour (glassBackdrop.ts). A field in the chosen colour, mixed
    towards the theme (light: paper, dark: espresso) so text on the glass stays
-   AA whatever colour is picked. It sets --wallpaper (styles.css), the one
+   AA whatever colour is picked, as the same faint diagonal as Booqy's own
+   background. It sets --wallpaper (styles.css), the one
    source for the page behind the glass and the lens's own copy of it. */
 html[data-glass-backdrop="colour"] {
   --uc-base: color-mix(in srgb, var(--user-colour) 55%, #f6f1ea);
   --uc-hi: color-mix(in srgb, var(--uc-base) 65%, #fbfaf6);
-  --uc-lo: color-mix(in srgb, var(--uc-base) 78%, #1a120e);
-  --wallpaper:
-    radial-gradient(42% 50% at 8% 12%, var(--uc-hi), transparent 72%),
-    radial-gradient(38% 46% at 92% 88%, var(--uc-lo), transparent 72%),
-    radial-gradient(30% 36% at 82% 8%, color-mix(in srgb, var(--user-colour) 55%, transparent), transparent 70%),
-    radial-gradient(34% 40% at 30% 92%, color-mix(in srgb, var(--uc-base) 55%, var(--user-colour)), transparent 70%),
-    linear-gradient(155deg, var(--uc-hi), var(--uc-base) 50%, var(--uc-lo));
+  --uc-lo: color-mix(in srgb, var(--uc-base) 90%, #1a120e);
+  --wallpaper: linear-gradient(135deg, var(--uc-hi), var(--uc-base) 55%, var(--uc-lo));
 }
 html[data-glass-backdrop="colour"][data-theme="dark"] {
   --uc-base: color-mix(in srgb, var(--user-colour) 50%, #1a120e);
