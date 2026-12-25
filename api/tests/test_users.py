@@ -146,7 +146,9 @@ def test_promote_staff_to_owner_and_back_keeps_one_owner(fns, tenant):
     assert status == 409 and body["error"] == "last_owner"
     _owner(tenant, "anna@roma.se", "Anna")
     assert call(f"PATCH {U}", p, {"role": "staff_user", "locationId": LOC})[0] == 200
-    assert _audit(tenant)[0]["details"]["roleTo"] == "staff_user"
+    entry = _audit(tenant)[0]
+    assert entry["action"] == "user_role_changed"
+    assert entry["details"] == {"target": sub, "email": "kim@roma.se", "from": "owner_user", "to": "staff_user"}
 
 
 def test_disable_enable_and_the_last_owner(fns, tenant):
@@ -455,3 +457,51 @@ def test_a_name_change_keeps_the_sessions(fns, tenant, aws):
     sub = _staff(tenant)
     assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"name": "Kim Berg"})[0] == 200
     assert _revoked(aws, tenant) == {}
+
+
+# ------------------------------------------------- a change that stops halfway
+def _fail_on(fns, function, method, path, answer):
+    real = fns.answer
+    fns.answer = lambda fn, c: answer if (fn, c["method"], c["path"]) == (function, method, path) else real(fn, c)
+
+
+def _actions(tenant):
+    return [a["action"] for a in _audit(tenant)]
+
+
+def test_a_role_change_is_logged_when_the_email_after_it_is_taken(fns, tenant):
+    sub = _staff(tenant)
+    _fail_on(fns, "manage-user", "PUT", f"/users/{sub}", (409, {"error": "user already exists"}))
+    status, body = call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"role": "owner_user", "email": "anna@roma.se"})
+    assert status == 409 and body["error"] == "user_exists"
+    entry = _audit(tenant)[0]
+    assert entry["action"] == "user_role_changed" and "user_updated" not in _actions(tenant)
+    assert entry["details"] == {"target": sub, "email": "kim@roma.se", "from": "staff_user", "to": "owner_user"}
+
+
+def test_a_change_is_logged_when_the_permissions_fail(fns, tenant):
+    _fail_on(fns, "tenant-account", "PATCH", "/tenant", (500, {"error": "boom"}))
+    access = {"add": ["personal"], "remove": [], "version": 3}
+    status, _ = call("POST /platform/tenants/{tenantId}/users", {"tenantId": tenant},
+                     {"role": "staff_user", "email": "kim@roma.se", "name": "Kim", "phone": "070-123 45 67",
+                      "locationId": LOC, "access": access})
+    assert status == 502 and _audit(tenant)[0]["action"] == "user_invited"
+    sub = _audit(tenant)[0]["details"]["target"]
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"name": "Kim Berg", "access": access})[0] == 502
+    entry = _audit(tenant)[0]
+    assert entry["action"] == "user_updated" and entry["details"]["fields"] == ["name"]
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"access": access})[0] == 502
+    assert _audit(tenant)[0] == entry                                   # nothing changed, nothing logged
+
+
+def test_every_change_is_logged_once(fns, tenant):
+    sub = _staff(tenant)
+    p = {"tenantId": tenant, "userId": sub}
+    assert call(f"PATCH {U}", p, {"role": "owner_user"})[0] == 200
+    assert _actions(tenant)[:2] == ["user_role_changed", "user_invited"]          # the role only: no user_updated
+    _owner(tenant, "anna@roma.se", "Anna")
+    assert call(f"PATCH {U}", p, {"role": "staff_user", "locationId": LOC, "name": "Kim Berg",
+                                  "access": {"add": ["personal"], "remove": [], "version": 3}})[0] == 200
+    assert _actions(tenant)[:3] == ["user_updated", "user_role_changed", "owner_invited"]
+    details = _audit(tenant)[0]["details"]
+    assert details["fields"] == ["name", "access"] and not {"roleFrom", "roleTo"} & set(details)

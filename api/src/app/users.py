@@ -18,7 +18,7 @@ from dataclasses import replace
 from botocore.exceptions import ClientError
 
 from . import validation as v
-from .core import (LOCKED_STATUSES, ApiError, client, env, from_ddb, log, not_found, not_while, now_iso, tenant_table, to_ddb,
+from .core import (LOCKED_STATUSES, ApiError, add_to_audit, client, env, from_ddb, log, not_found, not_while, now_iso, tenant_table, to_ddb,
                    user_table, write_audit)
 from .tenants import get_profile, tenant_users, tkey
 
@@ -407,10 +407,10 @@ def create_user(req) -> tuple[int, dict]:
     user = _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "POST", "/users/invite",
                  {"name": name, "email": email, "phone": phone, "group": STAFF, "locationId": location_id})
     sub = user["cognitoSub"]
-    if access and (access["add"] or access["remove"]):
-        _set_access(tenant_id, req.actor, sub, access)
     write_audit(tenant_id, "user_invited", req.actor, {"target": sub, "email": email, "role": STAFF,
                                                         "locationId": location_id})
+    if access and (access["add"] or access["remove"]):
+        _set_access(tenant_id, req.actor, sub, access)
     return 201, {"user": _row(sub, tenant_id)}
 
 
@@ -432,7 +432,6 @@ def update_user(req) -> tuple[int, dict]:
     account = _account(tenant_id, sub)
     old_role, old_email, old_name = _role(account), (account.get("email") or "").lower(), account.get("name") or ""
     new_role = role if role and role != old_role else None
-    changed: list[str] = []
 
     if new_role:
         others = _guard_last_owner(tenant_id, account, "make staff of") if new_role == STAFF else []
@@ -442,7 +441,8 @@ def update_user(req) -> tuple[int, dict]:
         _revoke_tokens(tenant_id, sub)
         _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "PUT", f"/users/{sub}/group",
               {"group": new_role, "locationId": (location_id or account.get("locationId") or "") if new_role == STAFF else ""})
-        changed.append("role")
+        write_audit(tenant_id, "user_role_changed", req.actor,
+                    {"target": sub, "email": old_email, "from": old_role, "to": new_role})
         if new_role == OWNER:
             _set_access(tenant_id, req.actor, sub, None)       # an owner has every area
         else:
@@ -460,15 +460,22 @@ def update_user(req) -> tuple[int, dict]:
         profile_patch["locationId"] = location_id
     if profile_patch:
         _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "PUT", f"/users/{sub}", profile_patch)
-        changed += sorted(profile_patch)
+    final_email = profile_patch.get("email", old_email)
+    details = {"target": sub, "email": final_email, "fields": sorted(profile_patch)}
+    if "email" in profile_patch:
+        details.update({"from": old_email, "to": final_email})
+    audit = write_audit(tenant_id, "user_updated", req.actor, details) if profile_patch else None
 
     if access is not None and final_role == STAFF:
         _set_access(tenant_id, req.actor, sub, access)
-        changed.append("access")
-    if not changed:
+        fields = [*sorted(profile_patch), "access"]
+        if audit:
+            add_to_audit(audit, fields=fields)
+        else:
+            audit = write_audit(tenant_id, "user_updated", req.actor, {**details, "fields": fields})
+    if not new_role and not audit:
         raise ApiError(400, "validation_failed", "Nothing was changed. Change a field, then save.")
 
-    final_email = profile_patch.get("email", old_email)
     if final_role == OWNER and {"email", "name", "phone"} & set(profile_patch) \
             and (profile.get("ownerEmail") or "").lower() == old_email:
         _set_primary(tenant_id, req.actor, final_email, profile_patch.get("name", old_name),
@@ -477,14 +484,8 @@ def update_user(req) -> tuple[int, dict]:
     if "email" in profile_patch and _invited(sub):
         # The temporary password went to the old address: send it to the new one.
         resent = _resend(sub)
-    details = {"target": sub, "email": final_email, "fields": changed}
-    if "email" in profile_patch:
-        details.update({"from": old_email, "to": final_email})
-    if new_role:
-        details.update({"roleFrom": old_role, "roleTo": new_role})
     if resent:
-        details["inviteResent"] = True
-    write_audit(tenant_id, "user_updated", req.actor, details)
+        add_to_audit(audit, inviteResent=True)
     return 200, {"user": _row(sub, tenant_id), "inviteResent": resent}
 
 

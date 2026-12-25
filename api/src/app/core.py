@@ -270,9 +270,21 @@ def audit_put(tenant_id: str, action: str, actor: str, details: dict | None = No
     }
 
 
-def write_audit(tenant_id: str, action: str, actor: str, details: dict | None = None) -> None:
+def write_audit(tenant_id: str, action: str, actor: str, details: dict | None = None) -> dict:
+    """Appends the row; the answer is its key, for add_to_audit."""
     put = audit_put(tenant_id, action, actor, details)["Put"]
     client("dynamodb").put_item(TableName=put["TableName"], Item=put["Item"])
+    return {k: put["Item"][k] for k in ("PK", "SK")}
+
+
+def add_to_audit(key: dict, **details) -> None:
+    """What a later step of the same request adds to its own row. The row is
+    written right after the change itself, so a step that fails never hides it."""
+    client("dynamodb").update_item(
+        TableName=tenant_table(), Key=key,
+        UpdateExpression="SET " + ", ".join(f"details.#k{i} = :v{i}" for i in range(len(details))),
+        ExpressionAttributeNames={f"#k{i}": k for i, k in enumerate(details)},
+        ExpressionAttributeValues=to_ddb({f":v{i}": val for i, val in enumerate(details.values())}))
 
 
 def is_safe_sub(sub) -> bool:
