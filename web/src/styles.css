@@ -427,13 +427,14 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 
 /* --- form page -------------------------------------------------------------------- */
 .form-page .card__head h2 { font: 760 12px/1.3 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
-.plans { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
-.plan { border: 1.5px solid var(--paper-line); border-radius: var(--r-md); padding: 12px 16px; display: grid; gap: 2px; min-width: 190px; cursor: default; background: var(--glass-surface); transition: border-color 160ms var(--ease); }
+.plans { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 8px; }
+@media (min-width: 600px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) { .plans { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.plan { border: 1.5px solid var(--paper-line); border-radius: var(--r-md); padding: 12px 36px 12px 16px; display: grid; align-content: start; gap: 2px; min-width: 0; min-height: 72px; cursor: default; background: var(--glass-surface); transition: border-color 160ms var(--ease); }
 .plan:hover { border-color: var(--print); }
 .plan, .choice { position: relative; }
 .plan input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .plan:has(input:focus-visible) { outline: 2px solid var(--print); outline-offset: 2px; }
-.plan--on { border-color: var(--print); box-shadow: inset 0 0 0 1px transparent; background: color-mix(in srgb, var(--print) 13%, var(--glass-surface)); }
 .loc-row { display: flex; gap: 12px; align-items: flex-end; padding: 6px 0 12px; border-bottom: 1.5px dashed var(--paper-line); }
 .loc-row .grid { flex: 1; margin: 0; }
 .submit-bar { position: sticky; bottom: 0; z-index: 4; display: flex; gap: 16px; justify-content: space-between; align-items: center; border-top: 4px solid var(--steel); padding: 12px 18px; }
@@ -573,7 +574,7 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 
 /* --- add-domain wizard ------------------------------------------------------------------- */
 .choices { display: grid; gap: 10px; }
-.choice { display: grid; gap: 4px; text-align: left; border: 1.5px solid var(--paper-line); background: var(--glass-surface); border-radius: var(--r-md); padding: 12px 14px; cursor: default; font: inherit; color: inherit; transition: border-color 160ms var(--ease), transform 160ms var(--ease); }
+.choice { display: grid; gap: 4px; text-align: left; border: 1.5px solid var(--paper-line); background: var(--glass-surface); border-radius: var(--r-md); padding: 12px 36px 12px 14px; cursor: default; font: inherit; color: inherit; transition: border-color 160ms var(--ease), transform 160ms var(--ease); }
 .choice:hover { border-color: var(--print); }
 .inline-form { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 12px; }
 .inline-form > .btn { margin-top: 22px; }
@@ -761,7 +762,6 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 .table-wrap--inner::before, .table-wrap--inner::after { display: none; }
 .table-wrap--inner .table th:first-child, .table-wrap--inner .table td:first-child { padding-left: 0; }
 .table-wrap--inner .table th:last-child, .table-wrap--inner .table td:last-child { padding-right: 0; }
-.choice--on { border-color: var(--print); box-shadow: inset 0 0 0 1px transparent; background: color-mix(in srgb, var(--print) 13%, var(--glass-surface)); }
 .choice input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .choice:has(input:focus-visible) { outline: 2px solid var(--print); outline-offset: 2px; }
 .dd-mono { font-family: var(--mono); }
@@ -958,7 +958,7 @@ html.is-busy .btn:disabled { opacity: .85; }
   content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; background: var(--ink-red); vertical-align: 1px;
 }
 .plan--changed { position: relative; }
-.plan--changed::after { position: absolute; top: 10px; right: 10px; margin: 0; }
+.plan--changed::after { position: absolute; top: 14px; right: 36px; margin: 0; }
 .saved-stamp { display: inline-flex; align-items: center; gap: 5px; font: 600 11px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ok); animation: save-pop 420ms var(--ease) both; }
 /* drop stays first in the list, so adding and removing the flash never replays it */
 .card--saved { animation: drop-in 240ms var(--ease-out) both, save-flash 1.4s var(--ease) both; }
@@ -1128,6 +1128,13 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 :root[data-theme="dark"] .chip--on, :root[data-theme="dark"] .chip--on:hover { background: #f6f1ea; border-color: #f6f1ea; color: #1a120e; }
 .plan, .choice, .logo-option { border-radius: var(--r-md); }
 .plan:hover, .choice:hover, .logo-option:hover { border-color: var(--print); background: var(--glass-fill); }
+/* the chosen card: solid, with a tick, also while the pointer rests on it */
+.plan--on, .plan--on:hover, .choice--on, .choice--on:hover { background: #1a120e; border-color: #1a120e; color: var(--bq-snow); }
+:root[data-theme="dark"] .plan--on, :root[data-theme="dark"] .plan--on:hover, :root[data-theme="dark"] .choice--on,
+:root[data-theme="dark"] .choice--on:hover { background: #f6f1ea; border-color: #f6f1ea; color: #1a120e; }
+.plan--on :is(span, strong), .choice--on :is(span, strong) { color: inherit; }
+.plan--on::before, .choice--on::before { content: "\2713"; position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; border-radius: 50%; background: var(--bq-snow); color: #1a120e; font: 700 12px/20px var(--sans); text-align: center; }
+:root[data-theme="dark"] .plan--on::before, :root[data-theme="dark"] .choice--on::before { background: #1a120e; color: #f6f1ea; }
 .colour-field input[type="color"], .logo-box, .auth__qr, .outbox-html, .outbox-text, .newsletter-body, .next-invoice, .code, .auth__secret code { border-radius: var(--r-md); }
 .switch input { accent-color: var(--print); }
 .suggestions { border-radius: var(--r-md); }
@@ -1297,6 +1304,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   --rim-gloss: var(--liquid-edge);
   --card-shadow: 0 1px 2px rgb(58 36 24 / 0.06), 0 14px 34px -22px rgb(58 36 24 / 0.45);
   --card-shadow-hi: 0 1px 2px rgb(58 36 24 / 0.08), 0 22px 44px -24px rgb(58 36 24 / 0.55);
+  /* solid floating bars: a lit top edge and a soft shadow */
+  --bar-lift: inset 0 1.5px 0 0 rgb(255 255 255 / 0.9), 0 14px 30px -18px rgb(26 18 14 / 0.45), 0 3px 10px -4px rgb(26 18 14 / 0.2);
   --lacquer: linear-gradient(180deg, #4a3226 0%, #241812 48%, #120c09 100%);
   --lacquer-hi: linear-gradient(180deg, #5c3f30 0%, #2e1f17 48%, #1a120e 100%);
   --lacquer-rim: inset 0 1px 0 transparent;
@@ -1306,6 +1315,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 :root[data-theme="dark"] {
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 34px -22px rgb(0 0 0 / 0.8);
   --card-shadow-hi: 0 1px 2px rgb(0 0 0 / 0.35), 0 22px 44px -24px rgb(0 0 0 / 0.85);
+  --bar-lift: inset 0 1.5px 0 0 rgb(255 240 225 / 0.3), 0 14px 30px -16px rgb(0 0 0 / 0.75), 0 3px 10px -4px rgb(0 0 0 / 0.45);
   --lacquer: linear-gradient(180deg, var(--bq-snow) 0%, #f3ede5 100%);
   --lacquer-hi: linear-gradient(180deg, var(--bq-snow) 0%, #f8f4ee 100%);
   --lacquer-rim: inset 0 1px 0 transparent;
@@ -1390,7 +1400,7 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 /* --- cards: tinted sheets on the panel's glass (no blur), no rail, no torn edge --- */
 .card, .table-wrap, .kpi {
   border-radius: var(--r-lg);
-  background: var(--glass-text-bg) var(--liquid-sheen);
+  background: var(--liquid-sheen), color-mix(in srgb, var(--bq-surface) 94%, transparent);
   box-shadow: var(--liquid-edge), var(--card-shadow);
 }
 .modal__panel { border-radius: var(--r-lg); }
@@ -1828,3 +1838,30 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 @media (prefers-reduced-motion: reduce) {
   .refresh-compact .save-btn--busy::before, .refresh-icon .save-btn--busy::before { animation: none; opacity: 0.5; }
 }
+
+/* A label with an (i) keeps the same 20 px line as one without, so fields side by side line up. */
+.field__label { line-height: 20px; }
+:root .field__label .info-tip__btn { margin-block: -4px; }
+@media (max-width: 640px) { :root .field__label .info-tip__btn { margin-block: -12px; } }
+
+/* A dialog's buttons (ui.tsx ModalActions, and a SaveBar in a dialog): Cancel then
+   the action at the right; below 600 px the action on top. */
+.modal-actions, .modal__panel .save-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.modal-actions { margin-top: 16px; }
+.modal-actions .btn { min-height: 44px; }
+.modal-actions .save > .btn { width: 100%; justify-content: center; }
+@media (max-width: 599px) {
+  .modal-actions, .modal__panel .save-bar { flex-direction: column-reverse; flex-wrap: nowrap; align-items: stretch; }
+  .modal__panel .save-bar > .save:last-child { margin-left: 0; }
+  .modal__panel .save-bar > :is(.btn, .save), .modal__panel .save-bar .save > .btn, .modal-actions > :is(.btn, .save) { flex: none; width: 100%; justify-content: center; }
+  .modal__panel .save-bar__status { order: 1; margin-right: 0; }
+}
+
+/* Below the side menu's width the top bar floats over scrolling content: solid. */
+@media (max-width: 1023px) {
+  :root .topbar { background: var(--bq-surface); box-shadow: var(--bar-lift); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root .topbar > .lg-lens { display: none; }
+}
+
+/* a long email in "Type ... to confirm" wraps inside the dialog */
+.modal__panel .field__label { overflow-wrap: anywhere; }

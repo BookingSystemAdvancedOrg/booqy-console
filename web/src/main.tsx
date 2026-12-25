@@ -7,7 +7,7 @@ import { currentOperator, onAuthChange, refreshOperator, retryUntilReachable, si
 import { firstName } from "./avatar";
 import LoginPage, { RESET_PATH } from "./pages/LoginPage";
 import { Logo } from "./components/Logo";
-import { Modal } from "./components/ui";
+import { useConfirm } from "./components/ui";
 import { installPress } from "./press";
 import { BusyBar } from "./components/BusyBar";
 import { confirmLeave, discardUnsaved, hasUnsaved, restoreUnsaved } from "./components/save";
@@ -44,6 +44,8 @@ import { CommandPalette, Icon, PaletteTrigger, type IconName, type PaletteItem }
 import { SkelCard, SkelKpis, SkelPage, SkelShell } from "./components/Skeleton";
 import { HelpChat } from "./features/help/HelpChat";
 import { TabBar } from "./components/TabBar";
+import { TopActions } from "./components/TopActions";
+import { customerOpened, useCustomers } from "./components/paletteCustomers";
 import { badgeText, useUnseenNotices } from "./notices";
 import { CostReportPopup } from "./components/CostReportPopup";
 import { helpChatEnabled, openHelpChat } from "./features/help/chatState";
@@ -149,23 +151,28 @@ const ALL_NAV: NavItem[] = [
 const PROFILE_PATH = "/profile";
 const navFor = (path: string) => ALL_NAV.find((n) => (n.end ? path === n.to : path === n.to || path.startsWith(`${n.to}/`)));
 
+const NEW_CUSTOMER = "/tenants/new";
+
 // Pages visited in this tab (memory only): the palette's "Recent".
 let recent: string[] = [];
 
 function ConsolePalette({ onSignOut }: { onSignOut: () => void }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  useEffect(() => { recent = [pathname, ...recent.filter((p) => p !== pathname)].slice(0, 6); }, [pathname]);
+  useEffect(() => { recent = [pathname, ...recent.filter((p) => p !== pathname)].slice(0, 6); customerOpened(pathname); }, [pathname]);
   const go = useCallback((to: string) => { if (confirmLeave()) navigate(to); }, [navigate]);
+  const customers = useCustomers(go);
   const items = useCallback((): PaletteItem[] => {
     const here = window.location.pathname;
     const seen = new Set<string>();
     return [
+      ...customers.items(),
       { id: "a-new", group: "Actions", label: "New customer", icon: "plus", keywords: "tenant restaurant onboard", run: () => go("/tenants/new") },
       { id: "a-outbox", group: "Actions", label: "Outbox", hint: "Mail", icon: "mail", keywords: "sent email", run: () => go("/outbox") },
       ...(helpChatEnabled() ? [{ id: "a-help", group: "Actions" as const, label: "Ask the help assistant", icon: "search" as const, keywords: "help assistant question how ask booqy", run: openHelpChat }] : []),
       { id: "a-signout", group: "Actions", label: "Sign out", icon: "logout", run: onSignOut },
-      ...ALL_NAV.map((n): PaletteItem => ({ id: `n-${n.to}`, group: "Go to", label: n.label, icon: n.icon, run: () => go(n.to) })),
+      // "New customer" is an action above, once.
+      ...ALL_NAV.filter((n) => n.to !== NEW_CUSTOMER).map((n): PaletteItem => ({ id: `n-${n.to}`, group: "Go to", label: n.label, icon: n.icon, run: () => go(n.to) })),
       // Settings, branch by branch and leaf by leaf: found by typing, opened in place.
       ...BRANCHES.filter(branchVisible).flatMap((b): PaletteItem[] => [
         { id: `s-${b}`, group: "Settings", label: BRANCH_LABEL[b], hint: treeOf(b).label, icon: "gear", searchOnly: true,
@@ -185,19 +192,23 @@ function ConsolePalette({ onSignOut }: { onSignOut: () => void }) {
       ...recent
         .filter((p) => p !== here)
         .map(navFor)
-        .filter((n): n is NavItem => !!n && !seen.has(n.to) && !!seen.add(n.to))
+        .filter((n): n is NavItem => !!n && n.to !== NEW_CUSTOMER && !seen.has(n.to) && !!seen.add(n.to))
         .slice(0, 4)
         .map((n): PaletteItem => ({ id: `r-${n.to}`, group: "Recent", label: n.label, icon: n.icon, run: () => go(n.to) })),
     ];
-  }, [go, navigate, onSignOut]);
-  return <CommandPalette items={items} />;
+  }, [go, navigate, onSignOut, customers.items]);
+  return <CommandPalette items={items} onOpen={customers.load} loading={customers.loading} failure={customers.failure} />;
 }
 
 function Shell() {
   const location = useLocation();
   const navigate = useNavigate();
   const [user, setUser] = useState<Operator | null | undefined>(undefined);
-  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
+  const askSignOut = useCallback(async () => {
+    const body = "Are you sure you want to sign out of Booqy Console? You'll need your password and authenticator code to sign in again.";
+    if (await confirm({ title: "Sign out?", body, action: "Sign out" })) await signOut();
+  }, [confirm]);
   const [appHint, closeAppHint] = useDesktopHint();
   // Unseen notifications: the badge on Notifications in the side menu.
   const unseen = useUnseenNotices(Boolean(user));
@@ -252,6 +263,7 @@ function Shell() {
         <div className="topbar__scroll">
         <Link to="/" className="brand" aria-label="Booqy Console - customers"><Logo className="brand__logo" /><span className="brand__app">Console</span></Link>
         {IS_DEV && <span className="env">dev</span>}
+        <TopActions />
         <PaletteTrigger />
         {/* Tablets (761 to 1023 px): you, Settings, Download app and Sign out fold into the avatar (owner plan 2026-12-14). */}
         <span className="topbar__account">
@@ -261,7 +273,7 @@ function Shell() {
             { key: "settings", label: "Settings", onSelect: () => { if (confirmLeave()) navigate("/settings"); } },
             ...(SHOW_DOWNLOAD ? [{ key: "download", label: "Download app", onSelect: () => { if (confirmLeave()) navigate("/settings#desktop-app"); } }] : []),
             ...(SHOW_INSTALL ? [{ key: "install", label: "Install app", onSelect: () => { if (confirmLeave()) navigate("/settings#desktop-app"); } }] : []),
-            { key: "signout", label: "Sign out", onSelect: () => setConfirmSignOut(true) },
+            { key: "signout", label: "Sign out", onSelect: askSignOut },
           ]} />
         </span>
         <nav className="topbar__nav">
@@ -292,7 +304,7 @@ function Shell() {
           {/* To the Desktop app card in Settings; a plain Link so only Settings shows as active. */}
           {SHOW_DOWNLOAD && <Link to="/settings#desktop-app" className="btn btn--ghost topbar__settings" data-help="nav:/settings#desktop-app"><Icon name="download" />Download app</Link>}
           {SHOW_INSTALL && <Link to="/settings#desktop-app" className="btn btn--ghost topbar__settings" data-help="nav:/settings#desktop-app"><Icon name="download" />Install app</Link>}
-          <button className="btn btn--ghost" title={user.email ? `Signed in as ${user.email}` : undefined} onClick={() => setConfirmSignOut(true)}><Icon name="logout" />Sign out</button>
+          <button className="btn btn--ghost" title={user.email ? `Signed in as ${user.email}` : undefined} onClick={askSignOut}><Icon name="logout" />Sign out</button>
         </div>
         </div>
       </header>
@@ -303,23 +315,13 @@ function Shell() {
         profilePath={PROFILE_PATH}
         showInstall={SHOW_INSTALL}
         showDownload={SHOW_DOWNLOAD}
-        onSignOut={() => setConfirmSignOut(true)}
+        onSignOut={askSignOut}
       />
-      <ConsolePalette onSignOut={() => setConfirmSignOut(true)} />
+      <ConsolePalette onSignOut={askSignOut} />
       <HelpChat />
       {/* From the 1st: last month's AWS cost report, first thing (only once signed in). */}
       <CostReportPopup />
-      {confirmSignOut && (
-        <Modal title="Sign out?" onClose={() => setConfirmSignOut(false)}>
-          <div className="stack">
-            <p>Are you sure you want to sign out of Booqy Console? You'll need your password and authenticator code to sign in again.</p>
-            <div className="row">
-              <button className="btn btn--primary" autoFocus onClick={() => signOut()}>Sign out</button>
-              <button className="btn btn--ghost" onClick={() => setConfirmSignOut(false)}>Cancel</button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      {confirmDialog}
       <main className="main">
         {appHint && <DesktopHint where="flow" onClose={closeAppHint} />}
         <div className="page" key={location.pathname}>

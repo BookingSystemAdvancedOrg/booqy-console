@@ -233,12 +233,11 @@ export function Reason({ text, fallback, className }: { text?: string | null; fa
   );
 }
 
-/** After a save the API refused field by field: the first marked field gets focus, so the
- * operator fixes it and presses Save again. */
-function focusFirstInvalid() {
+/** After a save refused field by field (by the form or the API): the first marked field gets
+ * focus, so the operator fixes it and presses Save again. */
+export function focusFirstError(within: ParentNode | null = document) {
   requestAnimationFrame(() => {
-    const el = document.querySelector<HTMLElement>('.field--error input, .field--error select, .field--error textarea');
-    el?.focus();
+    within?.querySelector<HTMLElement>('.field--error input, .field--error select, .field--error textarea, .field--error [role="combobox"]')?.focus();
   });
 }
 
@@ -318,6 +317,31 @@ function useModalFocus(panel: RefObject<HTMLDivElement>, opener: Element | null)
       back?.focus({ preventScroll: true });
     };
   }, [panel, before, opener]);
+}
+
+/** A dialog's buttons, written Cancel first and the action last: that order at the right from
+ * 600 px, the action on top below it (styles.css, the same for a dialog's SaveBar). */
+export function ModalActions({ children }: { children: ReactNode }) {
+  return <div className="modal-actions">{children}</div>;
+}
+
+export interface Question { title: string; body: ReactNode; action: string; danger?: boolean }
+
+/** A yes or no dialog: `await confirm(question)`; render `dialog` somewhere. */
+export function useConfirm(): [(question: Question) => Promise<boolean>, ReactNode] {
+  const [asked, setAsked] = useState<(Question & { resolve: (ok: boolean) => void }) | null>(null);
+  const confirm = useCallback((question: Question) => new Promise<boolean>((resolve) => setAsked({ ...question, resolve })), []);
+  const answer = (ok: boolean) => { asked?.resolve(ok); setAsked(null); };
+  const dialog = asked && (
+    <Modal title={asked.title} onClose={() => answer(false)}>
+      <p>{asked.body}</p>
+      <ModalActions>
+        <button type="button" className="btn btn--ghost" autoFocus={asked.danger} onClick={() => answer(false)}>Cancel</button>
+        <button type="button" className={`btn btn--${asked.danger ? "danger" : "primary"}`} autoFocus={!asked.danger} onClick={() => answer(true)}>{asked.action}</button>
+      </ModalActions>
+    </Modal>
+  );
+  return [confirm, dialog];
 }
 
 /**
@@ -404,7 +428,7 @@ export function useAction() {
       setError(e);
       if (e instanceof ApiError) {
         setFields(fieldTexts(e.fields));
-        if (Object.keys(e.fields ?? {}).length) focusFirstInvalid();
+        if (Object.keys(e.fields ?? {}).length) focusFirstError();
       }
       return undefined;
     } finally {

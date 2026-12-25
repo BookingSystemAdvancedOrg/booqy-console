@@ -427,9 +427,9 @@
   width: min(620px, 100%);
   max-height: min(560px, 76vh);
   border-radius: var(--radius-card);
-  /* real glass over the scrim (glass/consoleGlass.ts: pop), dense enough
-     that the page behind never reads through the list */
-  --lg-veil-center: 0.9; --lg-veil-rim: 0.5;
+  /* solid: typed in and read, never glass */
+  background: var(--bq-surface);
+  box-shadow: var(--bar-lift);
   overflow: hidden;
   animation: palette-in 120ms var(--ease-out);
 }
@@ -553,6 +553,16 @@
 
 .palette-option[aria-selected='true'] .palette-option-go {
   opacity: 1;
+}
+
+.palette-fail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  color: var(--danger);
+  font-size: var(--fs-sm);
 }
 
 .palette-empty {
@@ -737,14 +747,8 @@ input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], 
 .row-action--danger { color: var(--danger); }
 .row-menu { display: none; }
 .row-menu__toggle { min-width: 36px; font-size: 18px; letter-spacing: 0.05em; }
-.row-menu__list {
-  display: grid; justify-items: stretch; margin-top: 4px; padding: 4px; min-width: 150px;
-  border-radius: var(--r-md); background: var(--glass-surface); box-shadow: var(--liquid-edge);
-  /* from its "…" toggle, quick, closes at once (ux-motion #11, #20) */
-  transform-origin: 100% 0; animation: row-menu-in 120ms var(--ease-out) both;
-}
-@keyframes row-menu-in { from { opacity: 0; transform: scale(0.96); } }
-.row-menu__list .row-action { justify-content: flex-start; width: 100%; }
+.menu-pop.row-menu__list { min-width: 170px; }
+.menu-pop.row-menu__list .row-action { min-height: 44px; }
 /* Four actions (Operators) need about 1180 px of table beside the other
    columns; narrower tables fold them into the menu instead of clipping them. */
 @container (max-width: 1180px) {

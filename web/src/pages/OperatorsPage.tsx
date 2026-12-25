@@ -5,9 +5,9 @@ import { AvatarLightbox } from "../components/AvatarLightbox";
 import { rowAction } from "../components/rowLink";
 import { RowButton } from "../components/RowButton";
 import { RowActions } from "../components/RowActions";
-import { FormEvent, useState, useSyncExternalStore } from "react";
+import { FormEvent, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
-import { Card, ErrorNotice, Field, Modal, Notice, fmtDate, useAction, useLoad } from "../components/ui";
+import { Card, ErrorNotice, Field, Modal, ModalActions, Notice, fmtDate, useAction, useLoad, focusFirstError } from "../components/ui";
 import type { OperatorAccount } from "../types";
 import { RefreshButton, SaveBar, useDirty } from "../components/save";
 import { SkelPage, SkelTable } from "../components/Skeleton";
@@ -172,14 +172,23 @@ function AddOperator({ onClose, onAdded }: { onClose: () => void; onAdded: (emai
   const [name, setName] = useState("");
   const a = useAction();
   const dirty = useDirty({ email, name }, { email: "", name: "" });
+  const [tried, setTried] = useState(false);
+  const missing = { name: name.trim() ? undefined : "Enter a name", email: email.trim() ? undefined : "Enter an email" };
+  const shown = tried ? missing : {} as Partial<typeof missing>;
+  const form = useRef<HTMLFormElement>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (missing.name || missing.email) {
+      setTried(true);
+      focusFirstError(form.current);
+      return;
+    }
     const r = await a.run(() => api.createOperator(email.trim(), name.trim()));
     if (r) onAdded(r.operator.email);
   };
   return (
     <Modal title="Add operator" onClose={onClose}>
-      <form onSubmit={submit} className="stack">
+      <form ref={form} noValidate onSubmit={submit} className="stack">
         <p className="muted small" style={{ margin: 0 }}>
           Invite by email.{" "}
           <InfoTip label="About the invite">
@@ -189,13 +198,13 @@ function AddOperator({ onClose, onAdded }: { onClose: () => void; onAdded: (emai
           </InfoTip>
         </p>
         <ErrorNotice error={a.error && !Object.keys(a.fields).length ? a.error : null} />
-        <Field label="Name" required error={a.fields.name}>
+        <Field label="Name" required error={shown.name ?? a.fields.name}>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={100} />
         </Field>
-        <Field label="Email" required error={a.fields.email}>
+        <Field label="Email" required error={shown.email ?? a.fields.email}>
           <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
-        <SaveBar label="Send invite" busy={a.busy} busyLabel="Sending invite…" dirty={dirty.dirty} failed={!!a.error}>
+        <SaveBar label="Send invite" busy={a.busy} busyLabel="Sending invite…" dirty={dirty.dirty} allowClean failed={!!a.error}>
           <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
         </SaveBar>
       </form>
@@ -251,12 +260,12 @@ function DeleteOperator({ op, onClose, onDeleted }: { op: OperatorAccount; onClo
         <Field label={`Type ${op.email} to confirm`}>
           <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoFocus />
         </Field>
-        <div className="row">
+        <ModalActions>
+          <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn--danger" disabled={a.busy || confirm.trim().toLowerCase() !== op.email}>
             {a.busy ? "Deleting…" : "Delete operator"}
           </button>
-          <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
-        </div>
+        </ModalActions>
       </form>
     </Modal>
   );

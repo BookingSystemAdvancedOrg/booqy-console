@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Card, ErrorNotice, Field, Modal, Notice, fmtDateOnly, useAction, useLoad } from "./ui";
+import { Card, ErrorNotice, Field, Modal, ModalActions, Notice, focusFirstError, fmtDateOnly, useAction, useLoad } from "./ui";
 import type { Location, StaffAccess, Tenant, TenantUser, UserRole } from "../types";
 import { RowActions } from "./RowActions";
 import { SaveBar, useDirty } from "./save";
@@ -225,15 +225,28 @@ function InviteUser({ tenant, locations, access, onClose, onInvited }: {
   const chosen = areas ?? defaults;
   // The ticked areas count too (as a set): ticking one back is clean again.
   const dirty = useDirty({ f, areas: [...chosen].sort() }, { f: empty, areas: [...defaults].sort() });
+  const [tried, setTried] = useState(false);
+  // Send invite stays pressable and names what is missing.
+  const missing = {
+    name: f.name.trim() ? undefined : "Enter a name",
+    email: f.email.trim() ? undefined : "Enter the business email",
+    phone: staff && !f.phone ? "Enter a mobile number" : undefined,
+    locationId: staff && !f.locationId ? "Choose a location" : undefined,
+  };
+  const shown = tried ? missing : {} as Partial<typeof missing>;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (Object.values(missing).some(Boolean)) {
+      setTried(true);
+      focusFirstError(formRef.current);
+      return;
+    }
     const body = staff
       ? { role: f.role, name: f.name.trim(), email: f.email.trim(), phone: f.phone, locationId: f.locationId,
           ...(access && areas ? { access: accessInput(access, areas) } : {}) }
       : { role: f.role, name: f.name.trim(), email: f.email.trim(), ...(f.phone ? { phone: f.phone } : {}) };
     if (await a.run(() => api.createUser(tenant.tenantId, body))) onInvited(`Invite sent to ${f.email.trim()}.`);
   };
-  const ready = f.name.trim() && f.email.trim() && (!staff || (f.phone && f.locationId));
   return (
     <Modal title="Invite user" onClose={onClose}>
       <form ref={formRef} noValidate onSubmit={submit} className="stack users-invite-form">
@@ -241,24 +254,24 @@ function InviteUser({ tenant, locations, access, onClose, onInvited }: {
         <Field label="Role" required error={a.fields.role}>
           <Select value={f.role} onChange={(v) => setF({ ...f, role: v as UserRole })} options={ROLE_OPTIONS} aria-label="Role" />
         </Field>
-        <Field label="Name" required error={a.fields.name}>
+        <Field label="Name" required error={shown.name ?? a.fields.name}>
           <input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={100} />
         </Field>
-        <Field label="Business email" required error={a.fields.email} hint="Gets a temporary password by email">
+        <Field label="Business email" required error={shown.email ?? a.fields.email} hint="Gets a temporary password by email">
           <input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} maxLength={254} />
         </Field>
-        <Field label="Mobile number" required={staff} error={a.fields.phone}>
+        <Field label="Mobile number" required={staff} error={shown.phone ?? a.fields.phone}>
           <PhoneInput className="input" value={f.phone} onChange={(v) => setF({ ...f, phone: v })} />
         </Field>
         {staff && <>
-          <Field label="Location" required error={a.fields.locationId}>
+          <Field label="Location" required error={shown.locationId ?? a.fields.locationId}>
             <Select value={f.locationId} onChange={(v) => setF({ ...f, locationId: v })} options={locationOptions(locations)}
                     placeholder="Choose a location" aria-label="Location" />
           </Field>
           <Permissions tenant={tenant} access={access} value={chosen} onChange={setAreas} />
         </>}
         <SaveBar label="Send invite" busy={a.busy} busyLabel="Inviting…" done={a.done} doneLabel="Invite sent"
-                 dirty={dirty.dirty} disabled={!ready} failed={!!a.error}
+                 dirty={dirty.dirty} allowClean failed={!!a.error}
                  onDiscard={() => { setF(dirty.base.f); setAreas(null); a.setError(null); }}>
           <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
         </SaveBar>
@@ -348,12 +361,12 @@ function RemoveUser({ tenantId, user, onClose, onRemoved }: { tenantId: string; 
         <Field label={`Type ${user.email} to confirm`}>
           <input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoFocus />
         </Field>
-        <div className="row">
-          <button className="btn btn--danger" disabled={a.busy || confirm.trim().toLowerCase() !== user.email.toLowerCase()}>
-            {a.busy ? "Removing…" : "Remove"}
-          </button>
+        <ModalActions>
           <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
-        </div>
+          <button className="btn btn--danger" disabled={a.busy || confirm.trim().toLowerCase() !== user.email.toLowerCase()}>
+            {a.busy ? "Removing…" : user.role === "owner_user" ? "Remove owner" : "Remove staff"}
+          </button>
+        </ModalActions>
       </form>
     </Modal>
   );
