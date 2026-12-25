@@ -13,7 +13,7 @@ export function SetupCell({ setup, tenantId }: { setup?: SetupSummary | null; te
     ? `Kom igång finished${setup.completedAt ? ` ${fmtDate(setup.completedAt)}` : ""}`
     : `${setup.finished} of ${setup.total} Kom igång steps done or skipped`;
   return (
-    <Link to={`/tenants/${tenantId}`} className={`cell-link setup-cell${setup.complete ? " ok" : ""}`} title={title} aria-label={title}>
+    <Link to={`/tenants/${tenantId}`} className={`cell-link setup-cell${setup.complete ? " ok" : ""}`} title={title} aria-label={`${label}: ${title}`}>
       <span className="ring-text">{label}</span>
     </Link>
   );

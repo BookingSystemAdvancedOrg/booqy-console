@@ -1085,6 +1085,10 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 .topbar__user { gap: 6px; }
 .topbar__user .btn { white-space: nowrap; }
 .topbar__nav a:hover { background: rgb(58 36 24 / 0.08); color: var(--on-ox); }
+/* tablets in portrait: every page on one row, none alone on a second */
+@media (max-width: 960px) {
+  .topbar__nav a { padding-inline: 9px; font-size: 14px; }
+}
 .topbar__nav a.active, .topbar__nav a.active:hover { background: #1a120e; color: var(--bq-snow); }
 :root[data-theme="dark"] .topbar__nav a.active, :root[data-theme="dark"] .topbar__nav a.active:hover { background: #f6f1ea; color: #1a120e; }
 :root[data-theme="dark"] .topbar__nav a:hover { background: rgb(213 196 174 / 0.12); }
