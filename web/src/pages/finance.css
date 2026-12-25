@@ -13,8 +13,15 @@
 /* 760 px and below: the toolbar lives in the Filters sheet (FilterSheet.tsx),
    so MRR and AWS cost are in the first screen; the range chips never wrap. */
 @media (max-width: 760px) {
-  .page > .finance-toolbar { display: none; }
+  /* Payments has no sheet: its month, status and search stay on the page */
+  .page > .finance-toolbar:not(.payments-toolbar) { display: none; }
   .finance-toolbar .chips { display: grid; grid-template-columns: repeat(3, 1fr); flex-wrap: nowrap; }
+  .payments-toolbar .chips { grid-template-columns: repeat(4, auto); }
+  .payments-toolbar .chips .chip { justify-content: center; padding-inline: 6px; white-space: nowrap; }
+}
+/* narrower than 390: two by two */
+@media (max-width: 389px) {
+  .payments-toolbar .chips[role="group"] { grid-template-columns: 1fr 1fr; height: auto; border-radius: var(--r-md); }
 }
 
 /* the margin's percent on its own line under the amount */

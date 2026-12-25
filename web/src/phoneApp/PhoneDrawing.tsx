@@ -92,7 +92,7 @@ function AddSheet({ toggle }: { toggle: boolean }) {
       <rect x={146} y={34} width={48} height={36} rx={18} className="pd-target" />
       <Label x={170} y={52} anchor="middle" on>Add</Label>
       <rect x={26} y={88} width={168} height={52} rx={12} className="pd-screen" />
-      <rect x={36} y={98} width={32} height={32} rx={8} className="pd-ink" />
+      <image href="/pwa/icon-180.v1.png" x={34} y={96} width={36} height={36} />
       <Label x={78} y={114}>Booqy Console</Label>
       {toggle && (
         <>
@@ -125,7 +125,8 @@ function Dialog({ title, buttons, target }: { title: string; buttons: string[]; 
 function Home() {
   return (
     <>
-      {[0, 1, 2, 3, 5, 6, 7, 8].map((i) => <rect key={i} x={34 + (i % 3) * 58} y={44 + Math.floor(i / 3) * 70} width={36} height={36} rx={9} className="pd-line" />)}
+      {/* the tile under the app stays out: its name is written there */}
+      {[0, 1, 2, 3, 6, 7].map((i) => <rect key={i} x={34 + (i % 3) * 58} y={44 + Math.floor(i / 3) * 70} width={36} height={36} rx={9} className="pd-line" />)}
       <circle cx={168} cy={132} r={32} className="pd-ring" />
       <image href="/pwa/icon-180.v1.png" x={148} y={112} width={40} height={40} />
       <Label x={168} y={180} anchor="middle">Console</Label>

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { watch } from '../lib/watch'
+import { openDanger } from '../lib/customer'
 import { env, optEnv, saveEnv } from '../lib/env'
 import { TENANT_NAME, mail } from '../lib/data'
 
@@ -15,7 +16,7 @@ test.describe('Console: customers', () => {
     }
     await search.fill('zzzz-no-such-restaurant')
     await expect(page.getByRole('link', { name: TENANT_NAME })).toHaveCount(0)
-    await expect(page.getByText(/No (customers|restaurants|match)/i).first()).toBeVisible()
+    await expect(page.getByText(/No customer matches/i).first()).toBeVisible()
     await w.attach(info)
   })
 
@@ -39,7 +40,11 @@ test.describe('Console: customers', () => {
     await page.goto(`/tenants/${env('E2E_TENANT_ID')}`)
     await expect(page.getByRole('heading', { level: 1, name: new RegExp(TENANT_NAME) })).toBeVisible()
     for (const tab of ['Locations', 'Users', 'Plan', 'Billing', 'Payments', 'Domains', 'Website', 'Integrations', 'Activity', 'Suspend or offboard', 'Overview']) {
-      await page.locator('main nav').getByRole('button', { name: new RegExp(`^${tab}`) }).click()
+      if (tab === 'Suspend or offboard') await openDanger(page)
+      else {
+        await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).click()
+        await expect(page.getByRole('tab', { name: new RegExp(`^${tab}`) })).toHaveAttribute('aria-selected', 'true')
+      }
       await page.waitForTimeout(800)
       await expect.soft(page.locator('.notice--error'), `tab ${tab} shows an error`).toHaveCount(0)
     }
@@ -62,7 +67,7 @@ test.describe('Console: customers', () => {
     await page.goto('/')
     await page.getByLabel('Search customers').fill('test-pizza')
     await page.getByRole('link', { name: 'Test Pizza' }).click()
-    await page.locator('main nav').getByRole('button', { name: /^Users/ }).click()
+    await page.getByRole('tab', { name: 'Users' }).click()
     await page.getByLabel('Name').fill('E2E Pizza Ägare')
     await page.getByLabel('Business email').fill(mail('pizza-owner'))
     await page.getByRole('button', { name: 'Send invite' }).click()

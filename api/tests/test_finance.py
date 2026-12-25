@@ -295,3 +295,30 @@ def test_rows_from_before_the_usd_migration_read_back_in_usd(two_tenants, financ
     finance.put_item(Item={"PK": "PLATFORM", "SK": "COST#2026-11-17", "usdSek": Decimal("10.11"), "usdSekDate": "2026-11-17"})
     status, body = call("GET /platform/finance/overview", query={"from": "2026-09-15", "to": "2026-09-15"})
     assert body["kpis"]["marginSek"] == round(-3 * 10.11, 2) and body["fx"]["latestDate"] == "2026-11-17"
+
+
+def test_today_before_the_nightly_job_shows_todays_mrr_not_zero(two_tenants, finance):  # noqa: F811
+    """A sender writes today's row (SMS parts) long before the nightly job adds the MRR."""
+    tenant, other = two_tenants
+    today = datetime.now(timezone.utc).date()
+    before = today - timedelta(days=2)
+    for t, mrr in ((tenant, "990"), (other, "1990")):
+        _day(finance, t, before.isoformat(), mrrSek=Decimal(mrr))
+    finance.put_item(Item={"PK": f"TENANT#{tenant}", "SK": f"DAY#{today.isoformat()}", "smsParts": 52})
+    status, body = call("GET /platform/finance/overview", query={"from": before.isoformat(), "to": today.isoformat()})
+    assert status == 200, body
+    points = {p["day"]: p for p in body["series"]}
+    assert points[before.isoformat()]["mrrSek"] == 2980
+    assert points[today.isoformat()]["mrrSek"] == body["kpis"]["mrrSek"] == 2980 and points[today.isoformat()]["smsParts"] == 52
+    # a day the job did count keeps its own figure, also when it is 0
+    for t in (tenant, other):
+        _day(finance, t, today.isoformat(), mrrSek=Decimal("0"))
+    status, body = call("GET /platform/finance/overview", query={"from": before.isoformat(), "to": today.isoformat()})
+    assert body["series"][-1]["mrrSek"] == 0
+
+
+def test_an_earlier_month_counts_its_last_snapshot_not_a_later_row_without_one(two_tenants, finance):  # noqa: F811
+    tenant, other = two_tenants
+    finance.put_item(Item={"PK": f"TENANT#{tenant}", "SK": "DAY#2026-10-31", "smsParts": 3})
+    status, body = call("GET /platform/finance/overview", query={"from": "2026-10-01", "to": "2026-10-31"})
+    assert body["kpis"]["recurringSek"] == 2980
