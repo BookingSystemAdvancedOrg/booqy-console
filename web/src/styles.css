@@ -1458,9 +1458,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
 }
 .scroll-edges::before { left: 0; border-radius: var(--r-lg) 0 0 var(--r-lg); background: linear-gradient(to right, rgb(26 18 14 / 0.16), transparent); }
 .scroll-edges::after { right: 0; border-radius: 0 var(--r-lg) var(--r-lg) 0; background: linear-gradient(to left, rgb(26 18 14 / 0.16), transparent); }
-/* inside a card the table has no ticket of its own: straight edges, the card's spacing */
+/* inside a card: the card has its own end space */
 .scroll-edges:has(> .table-wrap--inner) { margin-bottom: 0; }
-.scroll-edges:has(> .table-wrap--inner)::before, .scroll-edges:has(> .table-wrap--inner)::after { border-radius: 0; }
 :root[data-theme="dark"] .scroll-edges::before { background: linear-gradient(to right, rgb(0 0 0 / 0.45), transparent); }
 :root[data-theme="dark"] .scroll-edges::after { background: linear-gradient(to left, rgb(0 0 0 / 0.45), transparent); }
 .scroll-edges[data-more~="left"]::before, .scroll-edges[data-more~="right"]::after { opacity: 1; }
