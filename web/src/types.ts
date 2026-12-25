@@ -378,6 +378,8 @@ export interface TenantUser {
   createdAt?: string;
   /** Never signed in yet (temporary password unused). */
   invited?: boolean;
+  /** Signs in with a code from an authenticator app too. */
+  twoStep?: boolean;
   /** A feature's own account (the phone assistant): no sign-in, nothing to change. */
   system?: boolean;
 }

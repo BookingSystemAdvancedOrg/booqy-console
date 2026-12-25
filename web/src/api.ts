@@ -192,6 +192,8 @@ export const api = {
   enableUser: (id: string, userId: string) => request("POST", `${t(id)}/users/${encodeURIComponent(userId)}/enable`, {}),
   resendUserInvite: (id: string, userId: string) =>
     request("POST", `${t(id)}/users/${encodeURIComponent(userId)}/resend-invite`, {}),
+  resetTwoStep: (id: string, userId: string) =>
+    request("POST", `${t(id)}/users/${encodeURIComponent(userId)}/reset-two-step`, {}),
   createLocation: (id: string, loc: LocationInput) =>
     request<{ location: Location }>("POST", `${t(id)}/locations`, loc),
   updateLocation: (id: string, locationId: string, patch: Partial<LocationInput>) =>
