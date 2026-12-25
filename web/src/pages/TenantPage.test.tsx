@@ -229,16 +229,30 @@ describe("Customer page Activity", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Show more" }));
-    expect(await screen.findByText("step 6")).toBeInTheDocument();
+    expect(await screen.findByText("Step 6")).toBeInTheDocument();
     expect(mocks.tenantAudit).toHaveBeenLastCalledWith("t1", "AUDIT#8");
     // a refresh adds what is new above, without a gap or a double
     mocks.tenant.mockResolvedValue({ ...detail, audit: [row(10), row(9)], auditNext: "AUDIT#9" });
     await userEvent.click(screen.getByRole("button", { name: /Refresh/ }));
-    expect(await screen.findByText("step 10")).toBeInTheDocument();
+    expect(await screen.findByText("Step 10")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show more" }));
-    expect(await screen.findByText("step 5")).toBeInTheDocument();
+    expect(await screen.findByText("Step 5")).toBeInTheDocument();
     expect(mocks.tenantAudit).toHaveBeenLastCalledWith("t1", "AUDIT#6");
-    expect(screen.getAllByText(/^step /).map((el) => el.textContent)).toEqual([10, 9, 8, 7, 6, 5].map((n) => `step ${n}`));
+    expect(screen.getAllByText(/^Step /).map((el) => el.textContent)).toEqual([10, 9, 8, 7, 6, 5].map((n) => `Step ${n}`));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Show more" })).toBeNull());
+  });
+
+  it("names the operator and the location, never an id or raw data", async () => {
+    mocks.operators.mockReset().mockResolvedValue({ operators: [{ username: "id-1", name: "Anna A", email: "anna@booqy.test" }], canChangeEmail: false });
+    mocks.tenant.mockReset().mockResolvedValue({ ...detail, locations: [{ locationId: "l1", name: "Huvudkrogen" }], audit: [
+      { action: "printer_added", by: "id-1", at: "2026-12-01T10:00:00Z", details: { locationId: "l1", deviceId: "dev-9", name: "Kitchen", kind: "star" } },
+      { action: "resumed", by: "id-gone", at: "2026-11-01T10:00:00Z", details: { usersEnabled: 2, failed: [] } },
+    ] } as unknown as TenantDetail);
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Activity" }));
+    const card = screen.getByRole("heading", { name: "Activity" }).closest("section")!;
+    await waitFor(() => expect(card).toHaveTextContent(/Printer added\s*Anna A\s*Kitchen, Huvudkrogen/));
+    expect(card).toHaveTextContent(/Customer resumed\s*A former operator\s*2 users/);
+    expect(card).not.toHaveTextContent(/dev-9|id-gone|id-1|l1|[{}"]/);
   });
 });

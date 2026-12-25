@@ -8,7 +8,7 @@ import { CountUp, Delta, deltaPct, useTrendPop } from "../components/motion";
 import PaymentsView from "../components/PaymentsView";
 import { AttentionList, type AttentionRow } from "../components/AttentionList";
 import { Card, ErrorNotice, Modal, Notice, Status, fmtDate, useAction, useLoad } from "../components/ui";
-import { SPANS, Span, SortKey, addDays, bucketSeries, costSplitTotals, daysBetween, fmtDay, fmtInt, fmtPct, fmtRate, fmtSek, fmtUsd, grainFor, insightTitle, isoDay, matchesCustomer, periodChoices, periodLabel, previousSpanRange, sortRows, spanRange, topAndBottom, customersCsv, dailyCsv, csvName } from "../finance";
+import { SPANS, Span, SortKey, addDays, bucketSeries, costPoints, costSplitTotals, daysBetween, fmtDay, fmtInt, fmtPct, fmtRate, fmtSek, fmtUsd, grainFor, insightTitle, isoDay, matchesCustomer, periodChoices, periodLabel, previousSpanRange, sortRows, spanRange, topAndBottom, customersCsv, dailyCsv, csvName } from "../finance";
 import { NO_TREND, toneClass, trendOf } from "../trend";
 import type { Trend, TrendTone } from "../trend";
 import type { FinanceFx, FinanceOverview, FinanceTenantRow, TenantSummary } from "../types";
@@ -63,6 +63,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
   const days = daysBetween(range.from, range.to);
   const grain = grainFor(days);
   const buckets = useMemo(() => bucketSeries(data?.series ?? [], grain), [data, grain]);
+  const costs = useMemo(() => (data && data.kpis.costLoaded !== false ? costPoints(data.series, grain, { costAsOf: data.costAsOf, wholeBill: data.kpis.costScope === "platform" }) : []), [data, grain]);
   const rows = useMemo(() => sortRows(data?.tenants ?? [], sort.key, sort.dir), [data, sort]);
   const { top, bottom } = useMemo(() => topAndBottom(data?.tenants ?? [], 5), [data]);
   const suggestions = useMemo(
@@ -323,7 +324,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
           </div>
           <div className="charts">
             <Card title={insightTitle("AWS cost", deltaPct(k.costUsd ?? NaN, before?.costUsd ?? NaN))}>
-              <LineChart points={buckets.map((b) => ({ key: b.key, value: b.cost }))} label="AWS cost (USD)" tone="red"
+              <LineChart points={costs} label="AWS cost (USD)" tone="red"
                          format={(n) => fmtUsd(n)} tick={usdTick} ariaLabel={`AWS cost in USD per ${grain}`} />
             </Card>
             {!data.period.locationId && (

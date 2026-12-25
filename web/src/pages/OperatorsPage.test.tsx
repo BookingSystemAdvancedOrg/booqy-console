@@ -111,8 +111,9 @@ describe("Operators rows", () => {
     render(<OperatorsPage me="me" />);
     const card = (await screen.findByRole("heading", { name: "Activity" })).closest("section")!;
     const [purge, deleted] = within(card).getAllByRole("listitem");
-    expect(purge).toHaveTextContent(/tenant purge requested\s*Zach/);
-    expect(deleted).toHaveTextContent("gone");
+    expect(purge).toHaveTextContent(/Customer deletion requested\s*Zach\s*roma/);
+    expect(deleted).toHaveTextContent(/Operator deleted\s*A former operator$/);
+    expect(card).not.toHaveTextContent(/[{}"]/);
   });
 
   it("only lets an owner enable a disabled owner", async () => {

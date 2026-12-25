@@ -7,6 +7,7 @@ import type { InvoicingRun, PaymentRow } from "../types";
 import { ErrorNotice, Modal, Notice, Reason, Status, useAction, useLoad } from "./ui";
 import { SaveButton } from "./save";
 import { SkelKpis, SkelPage, SkelRows, SkelTable } from "./Skeleton";
+import { ScrollEdges } from "./ScrollEdges";
 import { useRowOpen } from "./rowLink";
 import { helpSlug } from "../features/help/helpId";
 import { InfoTip } from "./StepFlow";
@@ -86,14 +87,16 @@ export default function PaymentsView({ reloadRef }: { reloadRef?: MutableRefObje
                 : "No invoice matches that customer."}
             </Notice>
           ) : (
+            <ScrollEdges>
             <div className="table-wrap">
               <table className="table finance-table payments-table">
                 <thead>
-                  <tr><th>Customer</th><th>Invoice</th><th>Status</th><th className="num" data-col="exvat">Ex VAT</th><th className="num">Total</th><th>Due</th><th>Paid</th><th>Late</th><th className="num">Fees</th><th></th></tr>
+                  <tr><th>Customer</th><th>Invoice</th><th>Status</th><th className="num" data-col="exvat">Ex VAT</th><th className="num">Total</th><th>Due</th><th>Paid</th><th>Late</th><th className="num">Fees</th></tr>
                 </thead>
                 <tbody>{rows.map((r) => <Row key={r.invoiceId} r={r} month={range} onChanged={reload} />)}</tbody>
               </table>
             </div>
+            </ScrollEdges>
           )}
         </>
       )}
@@ -175,7 +178,17 @@ function Row({ r, month, onChanged }: { r: PaymentRow; month: { from: string; to
         {r.hostedInvoiceUrl ? <a href={r.hostedInvoiceUrl} target="_blank" rel="noreferrer">{r.number ?? r.invoiceId}</a> : r.number ?? r.invoiceId}
         {period && <div className="muted">{period}</div>}
       </td>
-      <td className="cell-badge"><span className={`status status--invoice-${invoiceStatus(r)}`}>{INVOICE_STATUS_TEXT[invoiceStatus(r)] ?? r.status}</span></td>
+      <td className="cell-badge">
+        {/* beside the status: in view on a tablet too, where the last columns scroll */}
+        <div className="payments-status">
+          <span className={`status status--invoice-${invoiceStatus(r)}`}>{INVOICE_STATUS_TEXT[invoiceStatus(r)] ?? r.status}</span>
+          {overdue && r.status === "open" && r.collectionMethod !== "charge_automatically" && (
+            <SaveButton kind="plain" small type="button" label="Send reminder" busy={remind.busy} busyLabel="Sending…" done={remind.done} doneLabel="Sent"
+                        onClick={async () => { if (await remind.run(() => api.remindInvoice(r.tenantId, r.invoiceId))) onChanged(); }} />
+          )}
+        </div>
+        <ErrorNotice error={remind.error} />
+      </td>
       <td className="num" data-label="Ex VAT" data-col="exvat">{fmtSek(r.subtotalSek)}</td>
       <td className="num" data-label="Total">
         {fmtSek(r.totalSek)}
@@ -188,13 +201,6 @@ function Row({ r, month, onChanged }: { r: PaymentRow; month: { from: string; to
         {r.lastReminderAt && <div className="muted">last {fmtDay(r.lastReminderAt)}</div>}
       </td>
       <td className="num" data-label="Fees">{fees > 0 ? fmtSek(fees, { decimals: true }) : "-"}</td>
-      <td>
-        {overdue && r.status === "open" && r.collectionMethod !== "charge_automatically" && (
-          <SaveButton kind="plain" small type="button" label="Send reminder" busy={remind.busy} busyLabel="Sending…" done={remind.done} doneLabel="Sent"
-                      onClick={async () => { if (await remind.run(() => api.remindInvoice(r.tenantId, r.invoiceId))) onChanged(); }} />
-        )}
-        <ErrorNotice error={remind.error} />
-      </td>
     </tr>
   );
 }

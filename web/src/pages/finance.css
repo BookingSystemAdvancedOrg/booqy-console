@@ -27,6 +27,10 @@
 /* the margin's percent on its own line under the amount */
 .kpi .kpi__pct { display: block; margin: 2px 0 0; font-size: 13px; line-height: 1.4; }
 
+/* the status and its action: side by side where there is room, else the action under it */
+.payments-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.payments-status > * { flex: none; }
+
 /* Payments: numbers and dates on one line, amounts to the right, rows of 56 to 72 px. */
 @media (min-width: 641px) {
   .payments-table > tbody > tr { height: 56px; }

@@ -5,7 +5,7 @@ import type { Billing, BillingView, Invoice, Tenant } from "../types";
 import { endDateFor, monthOf, isoDay, addDays, fmtDay } from "../finance";
 
 const mocks = vi.hoisted(() => ({
-  billing: vi.fn(), startSubscription: vi.fn(), updateSubscription: vi.fn(), cardLink: vi.fn(), remindInvoice: vi.fn(), invoiceNow: vi.fn(), creditNotes: vi.fn(),
+  billing: vi.fn(), startSubscription: vi.fn(), updateSubscription: vi.fn(), cardLink: vi.fn(), remindInvoice: vi.fn(), invoiceNow: vi.fn(), creditNotes: vi.fn(), operators: vi.fn(),
 }));
 vi.mock("../api", async (importOriginal) => ({ api: mocks, ApiError: (await importOriginal<typeof import("../api")>()).ApiError }));
 
@@ -60,6 +60,16 @@ describe("BillingTab", () => {
     await waitFor(() => expect(mocks.startSubscription).toHaveBeenCalledWith("t1", {
       collectionPreference: "card", startDate: today, terms: "subscription", priceSek: 790 }));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it.each([
+    ["the operator's name", "id-1", "Anna A"], ["a former operator", "id-gone", "a former operator"], ["the nightly job", "dunning", "Booqy (automatic)"],
+  ])("says who started the agreement: %s", async (_what, startedBy, shown) => {
+    mocks.billing.mockResolvedValue(running({ startedAt: "2026-09-10T10:00:00Z", startedBy }));
+    mocks.operators.mockResolvedValue({ operators: [{ username: "id-1", name: "Anna A", email: "anna@booqy.test" }], canChangeEmail: false });
+    render(<BillingTab tenant={tenant} cardParam={null} onChanged={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/^10 Sept 2026/)).toHaveTextContent(`by ${shown}`));
+    expect(screen.queryByText(/id-/)).toBeNull();
   });
 
   it("shows a running try-out with the next invoice and converts it", async () => {

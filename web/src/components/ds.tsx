@@ -201,7 +201,7 @@ export function CommandPalette({ items, onOpen, loading = false, failure }: {
           <Icon name="search" size={18} />
           <input ref={inputRef} className="palette-input" type="text" role="combobox" aria-expanded="true"
                  aria-controls={`${baseId}-list`} aria-activedescendant={results.length ? optionId(current) : undefined}
-                 aria-autocomplete="list" autoComplete="off" spellCheck={false} placeholder="Search customers, pages, settings"
+                 aria-autocomplete="list" autoComplete="off" spellCheck={false} placeholder="Search Booqy"
                  value={query} onChange={(e) => { setQuery(e.target.value); setActive(null); }} />
           <kbd className="palette-kbd">Esc</kbd>
         </div>
