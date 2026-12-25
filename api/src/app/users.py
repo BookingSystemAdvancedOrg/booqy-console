@@ -636,10 +636,11 @@ def reset_two_step(req) -> tuple[int, dict]:
     if not _sign_in(sub)["twoStep"]:
         raise ApiError(409, "two_step_off", "Two-step login isn't on for this account. Reload the page.")
     _revoke_tokens(tenant_id, sub)
-    client("cognito-idp").admin_set_user_mfa_preference(
-        UserPoolId=env("TENANT_USER_POOL_ID"), Username=sub,
-        SoftwareTokenMfaSettings={"Enabled": False, "PreferredMfa": False})
-    _sign_out(sub)
+    # Signed out first, and a failure stops here: two-step login is then still
+    # on, the button still there, and nothing was turned off without a trace.
+    idp, who = client("cognito-idp"), {"UserPoolId": env("TENANT_USER_POOL_ID"), "Username": sub}
+    idp.admin_user_global_sign_out(**who)
+    idp.admin_set_user_mfa_preference(**who, SoftwareTokenMfaSettings={"Enabled": False, "PreferredMfa": False})
     email = (account.get("email") or "").lower()
     audit = write_audit(tenant_id, "user_two_step_reset", req.actor,
                         {"target": sub, "email": account.get("email"), "role": _role(account)})

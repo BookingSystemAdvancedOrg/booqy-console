@@ -622,9 +622,9 @@ def test_reset_two_step_signs_out_logs_and_tells(fns, tenant, cognito, sent):
     assert status == 200 and body["user"]["twoStep"] is False
     pool = core.env("TENANT_USER_POOL_ID")
     assert cognito.calls == [
+        ("sign_out", {"UserPoolId": pool, "Username": sub}),
         ("mfa", {"UserPoolId": pool, "Username": sub,
-                 "SoftwareTokenMfaSettings": {"Enabled": False, "PreferredMfa": False}}),
-        ("sign_out", {"UserPoolId": pool, "Username": sub})]
+                 "SoftwareTokenMfaSettings": {"Enabled": False, "PreferredMfa": False}})]
     entry = _audit(tenant)[0]
     assert entry["action"] == "user_two_step_reset"
     assert entry["details"] == {"target": sub, "email": "owner@roma.se", "role": "owner_user", "told": True}
@@ -658,6 +658,20 @@ def test_reset_two_step_is_refused(fns, tenant, cognito, sent, why, error):
     status, body = call(f"POST {U}/reset-two-step", p)
     assert (status, body["error"]) == (409, error)
     assert cognito.calls == [] and sent == [] and _audit(tenant)[0]["action"] != "user_two_step_reset"
+
+
+def test_a_failed_sign_out_leaves_two_step_login_on_to_try_again(fns, tenant, cognito, sent, monkeypatch):
+    sub = _owner(tenant, "owner@roma.se", "Maria")
+    works = cognito.admin_user_global_sign_out
+
+    def throttled(**kw):
+        raise ClientError({"Error": {"Code": "TooManyRequestsException", "Message": "x"}}, "AdminUserGlobalSignOut")
+    monkeypatch.setattr(cognito, "admin_user_global_sign_out", throttled, raising=False)
+    assert call(f"POST {U}/reset-two-step", {"tenantId": tenant, "userId": sub})[0] >= 429
+    assert cognito.on and cognito.calls == [] and sent == []
+    monkeypatch.setattr(cognito, "admin_user_global_sign_out", works, raising=False)
+    assert call(f"POST {U}/reset-two-step", {"tenantId": tenant, "userId": sub})[0] == 200
+    assert not cognito.on
 
 
 def test_reset_two_step_never_reaches_another_customers_account(fns, tenant, cognito):
