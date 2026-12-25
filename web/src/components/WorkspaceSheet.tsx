@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type Poi
 import { createPortal } from "react-dom";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { firstName } from "../avatar";
-import { Icon, openPalette, type IconName } from "./ds";
+import { Icon, type IconName } from "./ds";
 import { MyAvatar } from "./MyAvatar";
 import { exitMs } from "./motion";
 import { confirmLeave } from "./save";
@@ -22,7 +22,7 @@ const guard = (e: MouseEvent) => { if (!confirmLeave()) e.preventDefault(); };
 /**
  * Workspace: the avatar's bottom sheet on phones. Everything the old menu
  * drawer had that is not in the bar: your profile, AWS costs, Operators, Website,
- * Settings, Search, Install or Download app, and Sign out last. Closes on
+ * Settings, Install or Download app, and Sign out last. Closes on
  * Escape, a tap on the scrim, a swipe down and any page change; focus stays
  * inside while it is open and goes back to the avatar.
  */
@@ -165,25 +165,23 @@ export function WorkspaceSheet(props: {
           {!props.hidden.has("website") && row("/website", "Website", "globe", "nav:/website")}
           {!props.hidden.has("settings") && row("/settings", "Settings", "gear", "nav:/settings")}
         </div>
-        <div className="ws-group">
-          <button type="button" className="ws-row" onClick={() => { onClose(); openPalette(); }}>
-            <Icon name="search" size={22} className="ws-row__icon" />
-            <span className="ws-row__label">Search</span>
-          </button>
-          {/* To the Desktop app card in Settings, as the side menu does. */}
-          {props.showInstall && (
-            <Link to="/settings#desktop-app" className="ws-row" data-help="nav:/settings#desktop-app" onClick={guard}>
-              <Icon name="download" size={22} className="ws-row__icon" />
-              <span className="ws-row__label">Install app</span>
-            </Link>
-          )}
-          {props.showDownload && (
-            <Link to="/settings#desktop-app" className="ws-row" data-help="nav:/settings#desktop-app" onClick={guard}>
-              <Icon name="download" size={22} className="ws-row__icon" />
-              <span className="ws-row__label">Download app</span>
-            </Link>
-          )}
-        </div>
+        {(props.showInstall || props.showDownload) && (
+          <div className="ws-group">
+            {/* To the Desktop app card in Settings, as the side menu does. */}
+            {props.showInstall && (
+              <Link to="/settings#desktop-app" className="ws-row" data-help="nav:/settings#desktop-app" onClick={guard}>
+                <Icon name="download" size={22} className="ws-row__icon" />
+                <span className="ws-row__label">Install app</span>
+              </Link>
+            )}
+            {props.showDownload && (
+              <Link to="/settings#desktop-app" className="ws-row" data-help="nav:/settings#desktop-app" onClick={guard}>
+                <Icon name="download" size={22} className="ws-row__icon" />
+                <span className="ws-row__label">Download app</span>
+              </Link>
+            )}
+          </div>
+        )}
         <div className="ws-group">
           <button type="button" className="ws-row ws-row--out" onClick={() => { onClose(); props.onSignOut(); }}>
             <Icon name="logout" size={22} className="ws-row__icon" />

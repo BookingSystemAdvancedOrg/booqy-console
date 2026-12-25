@@ -170,7 +170,7 @@ describe("Customer page Users tab: every account", () => {
     await userEvent.click(inline("Resend invite")[0]);
     expect(mocks.resendUserInvite).toHaveBeenCalledWith("t1", "u2");
     await userEvent.click(inline("Remove")[2]);
-    const go = within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" });
+    const go = within(screen.getByRole("dialog")).getByRole("button", { name: "Remove staff" });
     expect(go).toBeDisabled();
     await userEvent.type(screen.getByRole("textbox", { name: /Type kim@roma.se/ }), "kim@roma.se");
     await userEvent.click(go);

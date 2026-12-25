@@ -5,7 +5,7 @@ import { CountUp, prefersReducedMotion } from "../components/motion";
 import { morphTo, plainClick } from "../viewTransition";
 import { api, ApiError } from "../api";
 import {
-  Card, ChangedNote, ErrorNotice, Field, Modal, Notice, Reason, Status, compact, errorMessage, fmtDate, useAction, useLoad } from "../components/ui";
+  Card, ChangedNote, ErrorNotice, Field, Modal, ModalActions, Notice, Reason, Status, compact, errorMessage, fmtDate, useAction, useLoad } from "../components/ui";
 import type { Location, LocationInput, SimulateEvent, Tenant, TenantDetail, Zone } from "../types";
 import { UsersTab } from "../components/UsersTab";
 import { BooqyAccessCard, SelfGrantNotice, type SelfGrant } from "../components/BooqyAccessCard";
@@ -538,11 +538,11 @@ function DeleteLocationModal({ tenant, location, onClose, onDone }: { tenant: Te
       <p>The location disappears from the admin app and the website, and frees a slot in the plan. Its menu, reservations and orders stay stored but are no longer reachable. This can't be undone.</p>
       <Field label={`Type "${location.name}" to confirm`}><input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
       <ErrorNotice error={a.error} />
-      <div className="row">
+      <ModalActions>
+        <button className="btn btn--ghost" onClick={onClose}>Cancel</button>
         <SaveButton kind="danger" type="button" label="Delete location" busy={a.busy} busyLabel="Deleting…" disabled={typed !== location.name}
                     onClick={async () => { if (await a.run(() => api.deleteLocation(tenant.tenantId, location.locationId))) onDone(); }} />
-        <button className="btn btn--ghost" onClick={onClose}>Cancel</button>
-      </div>
+      </ModalActions>
     </Modal>
   );
 }
