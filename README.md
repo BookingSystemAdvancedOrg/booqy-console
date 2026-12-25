@@ -270,7 +270,7 @@ terraform output -json booqy_console_deploy      # run once with the dev state, 
 | Value | What it is |
 |---|---|
 | `AWS_REGION` | `eu-north-1` (one for both) |
-| `OIDC_ROLE_ARN` | `[dev-]platform-admin-front-end-deploy-role` |
+| `OIDC_ROLE_ARN` | `[dev-]platform-admin-front-end-deploy-role` (`AWS_ROLE_ARN` in the output) |
 | `CODEDEPLOY_APP`, `ALERT_TOPIC_ARN` | the blue/green release, and where its result is e-mailed |
 | `WEB_BUCKET` | the operator app's S3 bucket |
 | `CLOUDFRONT_DISTRIBUTION_ID` | its CloudFront distribution |
