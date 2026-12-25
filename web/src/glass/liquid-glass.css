@@ -30,7 +30,6 @@
   --lg-flat: rgb(253 250 246 / 0.72);   /* no lens: over content in WebKit, before JS */
   --lg-solid: #fbf8f3;                  /* reduced transparency */
   --lg-rim:
-    inset 0 0 0 1px rgb(255 255 255 / 0.6),
     inset 0 1.5px 0 0 rgb(255 255 255 / 1),
     inset 1.5px 1.5px 10px 0 rgb(255 255 255 / 0.75),
     inset -10px -12px 22px -16px rgb(59 36 24 / 0.16);
