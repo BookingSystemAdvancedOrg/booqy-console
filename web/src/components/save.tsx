@@ -181,8 +181,8 @@ export function RefreshButton({ reload }: { reload: () => Promise<boolean> }) {
  * the admin app's SaveBar):
  *
  * - Clean: rests in place at the end of the form, Save disabled.
- * - Dirty: follows the screen at the bottom of its form or card (sticky glass
- *   pill, above the phone's bottom bar; Ask Booqy lifts itself above it,
+ * - Dirty: follows the screen at the bottom of its form or card (sticky, solid,
+ *   above the phone's bottom bar; Ask Booqy lifts itself above it,
  *   features/help/dodge.ts) with "Unsaved changes" and "Discard changes".
  *   Changing everything back makes it clean again.
  * - Failed (`failed`): the changes stay, the page goes to the field marked
@@ -227,11 +227,11 @@ export function SaveBar(props: {
   return (
     <div ref={ref} className={`save-bar${dirty ? " save-bar--dirty" : ""}`} data-testid="save-bar">
       <span className="save-bar__status" role="status" aria-live="polite">
-        {dirty && !busy && <><i className="save-bar__dot" aria-hidden="true" />Unsaved changes</>}
+        {dirty && !busy && <><i className="save-bar__dot" aria-hidden="true" />Unsaved<span className="save-bar__more"> changes</span></>}
       </span>
       {props.children}
       {dirty && props.onDiscard && (
-        <button type="button" className="btn btn--ghost" disabled={busy} onClick={props.onDiscard}>Discard changes</button>
+        <button type="button" className="btn btn--ghost" disabled={busy} onClick={props.onDiscard}>Discard<span className="save-bar__more"> changes</span></button>
       )}
       {!dirty && props.onCancel && (
         <button type="button" className="btn btn--ghost" disabled={busy} onClick={props.onCancel}>Cancel</button>

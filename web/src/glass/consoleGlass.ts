@@ -6,7 +6,7 @@ import { installLiquidGlass, type GlassRegistry, type LiquidGlass } from './liqu
  * that used a CSS blur is real glass now (liquidGlass.ts).
  *
  * - panel: big text surfaces over the wallpaper (sliced when tall).
- * - bar: the floating top bar, the phone tab bar, sticky save and progress bars.
+ * - bar: the floating top bar, the phone tab bar, the progress bar.
  * - pop: menus, lists, the date picker, tooltips, toasts, sheets, dialogs.
  * - control: pick-one tracks, the month picker, glass chips, the help button.
  *
@@ -17,7 +17,7 @@ import { installLiquidGlass, type GlassRegistry, type LiquidGlass } from './liqu
  */
 export const CONSOLE_GLASS: GlassRegistry = {
   panel: { selector: '.main, .auth__main, .auth__brand' },
-  bar: { selector: '.topbar, .tabbar, .submit-bar, .save-bar--dirty, .flow-progress', over: 'content' },
+  bar: { selector: '.topbar, .tabbar, .flow-progress', over: 'content' },
   pop: [
     { selector: '.palette, .lightbox', on: 'scrim' },
     {
