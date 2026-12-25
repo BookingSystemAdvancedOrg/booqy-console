@@ -1,5 +1,5 @@
 /* Booqy Console: the same room as booqy.se, built for daily work.
-   A warm off-white room (a sharp ribbon wallpaper) with the work on one large
+   A warm off-white room (one faint diagonal) with the work on one large
    clear glass panel (real glass: the lens bends the wallpaper); every record is still a thermal-paper receipt hanging from a
    short brown rail with a torn edge. Navigation is a floating glass pill, the
    active item and every primary button a dark espresso pill. Six browns:
@@ -1035,18 +1035,18 @@ html.is-busy .btn:disabled { opacity: .85; }
 :root:not([data-theme="dark"]) .modal__panel, :root:not([data-theme="dark"]) .submit-bar, :root:not([data-theme="dark"]) .auth__card,
 :root:not([data-theme="dark"]) .notice, :root:not([data-theme="dark"]) .printing { color-scheme: light; }
 
-/* the room behind everything: a sharp wallpaper of brown and wine ribbons
-   (owner 2026-11-29: real glass needs something sharp to bend). --wallpaper is
+/* the room behind everything: plain off-white with a faint diagonal from one
+   shade to another (owner 2026-12-25, was sharp ribbons). --wallpaper is
    the one source for the page behind the glass and the lens's own copy of it
    (glass/liquid-glass.css .lg-wall); Background (glassBackdrop.ts) sets it.
    A fixed layer one large viewport tall (100lvh, not inset: 0), so the copy
    never drifts while the iPhone toolbar moves. */
 body { background: transparent; font-family: var(--sans); }
 :root {
-  --wallpaper: url("./assets/wallpaper-light.svg") center / cover no-repeat, #efe6da;
+  --wallpaper: linear-gradient(135deg, #fbf8f2, #ece4d8) #f4eee5;
 }
 :root[data-theme="dark"] {
-  --wallpaper: url("./assets/wallpaper-dark.svg") center / cover no-repeat, #1a120e;
+  --wallpaper: linear-gradient(135deg, #241a14, #16100c) #1d1410;
 }
 body::before {
   content: ""; position: fixed; left: 0; top: 0; width: 100%; height: 100lvh; z-index: -1; pointer-events: none;
@@ -1176,8 +1176,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   border-radius: var(--r-panel); color: #f6f1ea;
   --on-ox: #f6f1ea; --on-ox-2: #d5c4ae; --on-ox-3: #a88462;
   /* smoked glass in both themes: the lens with an espresso veil */
-  --lg-veil: #1a120e; --lg-veil-center: 0.74; --lg-veil-rim: 0.36;
-  --lg-flat: rgb(26 18 14 / 0.8); --lg-solid: #1a120e; --lg-base: rgb(26 18 14 / 0.04);
+  --lg-veil: #1a120e; --lg-veil-center: 0.96; --lg-veil-rim: 0.9;
+  --lg-flat: rgb(26 18 14 / 0.96); --lg-solid: #1a120e; --lg-base: rgb(26 18 14 / 0.04);
   --lg-rim: inset 0 1.5px 0 0 rgb(255 240 225 / 0.42), inset 0 -1.5px 0 0 rgb(255 240 225 / 0.1), inset 1.5px 0 0 0 rgb(255 240 225 / 0.12), inset -1.5px 0 0 0 rgb(255 240 225 / 0.12);
 }
 .auth__lead em { color: #d5c4ae; }
