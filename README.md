@@ -222,7 +222,7 @@ python -m pytest -n 0 tests/test_users.py -k invite   # one test: no workers to 
 
 # Web - against the dev API
 cd web
-cp .env.example .env.local  # fill in from `tofu output` (dev)
+cp .env.example .env.local  # fill in from `terraform output` (dev)
 npm install
 npm run dev                 # http://localhost:5173 (an allowed sign-in callback outside production)
 npm test                    # vitest: the Finance page, the Billing tab and the date/number helpers
@@ -239,10 +239,18 @@ new version is available" notice lists what is newer than the running build
 
 ## Deploy
 
-`.github/workflows/deploy.yml`: PRs run the tests; a push to `dev` deploys
-to dev, a push to `main` to production. The pipeline assumes
-`[dev-]platform-admin-front-end-deploy-role` via GitHub OIDC (no AWS keys),
-which can only update this repo's bucket, distribution, ECR repo and Lambda.
+| Workflow (`.github/workflows/`) | Runs on | What |
+|---|---|---|
+| `dev.yml` | push or PR to `dev` | `reusable_deploy.yml` for dev |
+| `prod.yml` | push or PR to `main` | `reusable_deploy.yml` for production |
+| `reusable_deploy.yml` | called by the two above and by `redeploy.yml` | a PR: API tests, web tests and build, no AWS access. A push: the same, then the web app (S3, CloudFront), the API image (ECR) and its blue/green release, and the smoke test (`scripts/smoke-test.sh`) |
+| `redeploy.yml` | by hand: environment, full commit SHA | rebuilds and deploys an older commit, web and API; the commit must be on the environment's branch |
+| `rollback.yml` | by hand: environment, Lambda version (empty: the one live before) | points the API's `live` alias back without a rebuild; the web app is not touched |
+| `desktop-installers.yml` | push to `dev` or `main` that changes `desktop/`, or by hand: environment | builds the desktop installers on macOS, Windows and Linux and publishes them to `/downloads/` on booqy.se (dev: dev.booqy.se) through `desktop-release-role` ([desktop/README.md](desktop/README.md)) |
+
+The deploy assumes `[dev-]platform-admin-front-end-deploy-role` via GitHub
+OIDC (no AWS keys), which can only update this repo's bucket, distribution,
+ECR repo and Lambda.
 
 One-time: the repo must be named **`booqy-console`** in the org the
 infrastructure trusts, and it needs two GitHub **environments** named exactly
@@ -250,24 +258,28 @@ infrastructure trusts, and it needs two GitHub **environments** named exactly
 environment with its own name, so PR runs and other branches can never
 deploy, and dev can never touch production.
 
-Each environment gets these **variables** (none are secrets). The
-infrastructure repo prints all of them for its account:
+The values are in `.github/config/project.env` (none are secrets), one per
+environment with the suffix `_DEV` or `_PROD`; a deploy stops before touching
+AWS when a required one is empty. The infrastructure repo prints most of them
+for its account:
 
 ```bash
-tofu output -json booqy_console_deploy      # run once with the dev state, once with production
+terraform output -json booqy_console_deploy      # run once with the dev state, once with production
 ```
 
-| Variable | What it is |
+| Value | What it is |
 |---|---|
-| `AWS_REGION` | `eu-north-1` |
-| `AWS_ROLE_ARN` | `[dev-]platform-admin-front-end-deploy-role` |
+| `AWS_REGION` | `eu-north-1` (one for both) |
+| `OIDC_ROLE_ARN` | `[dev-]platform-admin-front-end-deploy-role` |
+| `CODEDEPLOY_APP`, `ALERT_TOPIC_ARN` | the blue/green release, and where its result is e-mailed |
 | `WEB_BUCKET` | the operator app's S3 bucket |
 | `CLOUDFRONT_DISTRIBUTION_ID` | its CloudFront distribution |
 | `ECR_REPOSITORY` | `[dev-]platform-tenants` |
 | `LAMBDA_FUNCTION_NAME` | `[dev-]platform-tenants` |
 | `VITE_API_URL` | the HTTP API |
 | `VITE_COGNITO_AUTHORITY` / `VITE_COGNITO_CLIENT_ID` / `VITE_COGNITO_DOMAIN` | operator pool sign-in |
-| `VITE_PLATFORM_DOMAIN` | `var.platform_domain` (empty until decided) |
+| `VITE_PLATFORM_DOMAIN` | `var.platform_domain` (optional) |
+| `SMOKE_HOST`, `SMOKE_SITES` | what the smoke test opens (optional) |
 
 What the deploy role may do - and nothing else:
 
@@ -276,7 +288,8 @@ What the deploy role may do - and nothing else:
 | web app | `s3:ListBucket`, `s3:PutObject`, `s3:DeleteObject` | the operator app bucket only |
 | cache refresh | `cloudfront:CreateInvalidation` | the operator app distribution only |
 | API image | ECR login + push (`BatchCheckLayerAvailability`, `BatchGetImage`, layer upload, `PutImage`) | the `platform-tenants` repo only (keeps the last 30 images) |
-| API release | `lambda:UpdateFunctionCode`, `GetFunction`, `GetFunctionConfiguration` | the `platform-tenants` function only - its config, env vars, IAM and routes stay in Terraform |
+| API release | `lambda:UpdateFunctionCode`, `PublishVersion`, `GetFunction`, `GetFunctionConfiguration`, `GetAlias`, `ListVersionsByFunction`, and `UpdateAlias` on `live` (rollback) | the `platform-tenants` function only - its config, env vars, IAM and routes stay in Terraform |
+| blue/green | CodeDeploy create, read and stop deployments; `sns:Publish` of the result | its own deployment group; the alert topic |
 
 Give the `prod` environment a required reviewer if production deploys should need
 an approval.
