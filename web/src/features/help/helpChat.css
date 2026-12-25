@@ -1,6 +1,9 @@
 /* Ask Booqy (HelpChat.tsx): a glass button (glass/consoleGlass.ts: control) and a solid panel, tokens for everything, so light and dark follow data-theme. */
 
 .help-launcher {
+  /* floats over tables and the white mail preview: solid, or their text shows through */
+  --lg-veil-center: 1;
+  --lg-veil-rim: 0.92;
   position: fixed;
   right: calc(var(--shell-gap) + var(--space-4));
   bottom: calc(var(--shell-gap) + var(--space-4) + env(safe-area-inset-bottom, 0px));
