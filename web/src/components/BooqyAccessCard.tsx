@@ -265,9 +265,9 @@ function OpenAdmin({ tenantId, blocked, setBlocked, onOpened, dialog = false, on
     <form noValidate onSubmit={submit} className="booqy__open">
       <ErrorNotice error={a.error && !Object.keys(a.fields).length ? a.error : null} />
       {dialog && (
-        <div className="chips" role="group" aria-label="Common reasons">
+        <div className="booqy__reasons" role="group" aria-label="Common reasons">
           {REASONS.map((r) => (
-            <button key={r} type="button" className={`chip${reason === r ? " chip--on" : ""}`} aria-pressed={reason === r}
+            <button key={r} type="button" className="btn btn--ghost booqy__reason" aria-pressed={reason === r}
                     onClick={() => { setReason(r); setMissing(false); }}>{r}</button>
           ))}
         </div>

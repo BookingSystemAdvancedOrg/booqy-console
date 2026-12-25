@@ -28,4 +28,16 @@
   .payments-table :is(th.num, td.num) { text-align: right; }
   .table-wrap .payments-table :is(th, td) { padding-inline: 9px; }
   .table-wrap .payments-table :is(th, td):first-child { padding-left: 18px; }
+  .payments-table .payments-late, .payments-table td[data-label="Late"] .muted { white-space: nowrap; }
+}
+/* too narrow for both amounts side by side (a 1280 laptop): ex VAT goes under the total */
+.payments-exvat { display: none; }
+@media (min-width: 641px) {
+  .table-wrap:has(> .payments-table) { container-type: inline-size; }
+  @container (max-width: 1099px) {
+    .payments-table [data-col="exvat"] { display: none; }
+    .payments-exvat { display: block; white-space: nowrap; }
+    .table-wrap .payments-table :is(th, td) { padding-inline: 6px; }
+    .table-wrap .payments-table :is(th, td):first-child { padding-left: 14px; }
+  }
 }

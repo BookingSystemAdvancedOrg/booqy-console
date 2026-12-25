@@ -89,7 +89,7 @@ export default function PaymentsView({ reloadRef }: { reloadRef?: MutableRefObje
             <div className="table-wrap">
               <table className="table finance-table payments-table">
                 <thead>
-                  <tr><th>Customer</th><th>Invoice</th><th>Status</th><th className="num">Ex VAT</th><th className="num">Total</th><th>Due</th><th>Paid</th><th>Late</th><th className="num">Fees</th><th></th></tr>
+                  <tr><th>Customer</th><th>Invoice</th><th>Status</th><th className="num" data-col="exvat">Ex VAT</th><th className="num">Total</th><th>Due</th><th>Paid</th><th>Late</th><th className="num">Fees</th><th></th></tr>
                 </thead>
                 <tbody>{rows.map((r) => <Row key={r.invoiceId} r={r} month={range} onChanged={reload} />)}</tbody>
               </table>
@@ -176,12 +176,15 @@ function Row({ r, month, onChanged }: { r: PaymentRow; month: { from: string; to
         {period && <div className="muted">{period}</div>}
       </td>
       <td className="cell-badge"><span className={`status status--invoice-${invoiceStatus(r)}`}>{INVOICE_STATUS_TEXT[invoiceStatus(r)] ?? r.status}</span></td>
-      <td className="num" data-label="Ex VAT">{fmtSek(r.subtotalSek)}</td>
-      <td className="num" data-label="Total">{fmtSek(r.totalSek)}</td>
+      <td className="num" data-label="Ex VAT" data-col="exvat">{fmtSek(r.subtotalSek)}</td>
+      <td className="num" data-label="Total">
+        {fmtSek(r.totalSek)}
+        <div className="small muted payments-exvat">{fmtSek(r.subtotalSek)} ex VAT</div>
+      </td>
       <td className="small cell-fact" data-label="Due">{fmtDay(r.dueDate)}</td>
       <td className="small cell-fact" data-label="Paid">{r.paidAt ? `${fmtDay(r.paidAt)}${r.paidOutOfBand ? " (bankgiro)" : ""}` : "-"}</td>
       <td className={`small cell-fact${overdue ? " bad" : ""}`} data-label="Late">
-        {late || "-"}
+        <span className="payments-late">{late || "-"}</span>
         {r.lastReminderAt && <div className="muted">last {fmtDay(r.lastReminderAt)}</div>}
       </td>
       <td className="num" data-label="Fees">{fees > 0 ? fmtSek(fees, { decimals: true }) : "-"}</td>

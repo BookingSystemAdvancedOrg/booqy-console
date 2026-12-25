@@ -84,6 +84,7 @@ describe("Customer page Refresh and tabs that loaded fine (finding 180)", () => 
     await userEvent.click(await screen.findByRole("tab", { name: "Users" }));
     expect(await screen.findByText("Anna")).toBeInTheDocument();
     expect(mocks.users).toHaveBeenCalledTimes(1);
+    mocks.billing.mockClear();   // Overview's "At a glance" reads it too
     await userEvent.click(screen.getByRole("tab", { name: "Billing" }));
     expect(await screen.findByLabelText("Loading billing")).toBeInTheDocument();
     expect(mocks.billing).toHaveBeenCalledTimes(1);

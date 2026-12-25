@@ -205,7 +205,8 @@ tbody > tr:nth-child(7) { --row-i: 6; }
 .attention__row:hover .attention__name { text-decoration: underline; }
 .attention__name { flex: 1; min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attention__row .status { flex: none; animation: none; }
-.attention__chev { flex: none; width: 8px; height: 8px; margin-right: 4px; border: solid var(--print-2); border-width: 1.75px 1.75px 0 0; rotate: 45deg; }
+.attention__chev { flex: none; margin-right: 4px; font-size: 20px; line-height: 1; opacity: 0.55; }
+.attention__chev::before { content: "\203A"; }
 .attention__more { margin-top: 8px; min-height: 44px; }
 
 /* --- empty facts: a quiet dash, many fold into one row (TenantPage CompanyRows) --- */

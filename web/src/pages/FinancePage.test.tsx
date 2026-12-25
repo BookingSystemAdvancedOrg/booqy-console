@@ -393,8 +393,7 @@ describe("FinancePage", () => {
     expect(mocks.financeInvoices).toHaveBeenLastCalledWith(expect.objectContaining({ status: "all" }));
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText("9 d")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("2 sent")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("9 days, 2 sent")).toBeInTheDocument();
     expect(within(rows[1]).getByText(/bankgiro/)).toBeInTheDocument();
     await user.click(within(rows[0]).getByRole("button", { name: "Send reminder" }));
     await waitFor(() => expect(mocks.remindInvoice).toHaveBeenCalledWith("t1", "in_x"));
@@ -419,7 +418,7 @@ describe("FinancePage", () => {
     await screen.findAllByText("2 980 kr");
     await user.click(screen.getByRole("tab", { name: "Payments" }));
     await user.click(await screen.findByRole("button", { name: "Run invoicing" }));
-    expect(await screen.findByText("25 aug till 24 sep 2026 (15 of 31 days)")).toBeInTheDocument();
+    expect(await screen.findByText("25 Aug to 24 Sept 2026 (15 of 31 days)")).toBeInTheDocument();
     expect(mocks.financeInvoicing).toHaveBeenCalledWith(true);
     await user.click(screen.getByRole("button", { name: "Create these invoices" }));
     await waitFor(() => expect(mocks.financeInvoicing).toHaveBeenCalledWith(false));

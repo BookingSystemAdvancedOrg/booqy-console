@@ -37,7 +37,8 @@ beforeEach(() => {
   mocks.printerSummary.mockResolvedValue({ t1: { status: "offline", printers: 2, offline: 1, locations: 1 } });
 });
 
-const cardOf = async (name: string) => (await screen.findByText(name)).closest("tr") as HTMLTableRowElement;
+// by link: the name also stands in "Needs attention", with the problem after it
+const cardOf = async (name: string) => (await screen.findByRole("link", { name })).closest("tr") as HTMLTableRowElement;
 
 describe("Customers when the list fails", () => {
   it("shows the error with Try again, not an empty list", async () => {
@@ -47,7 +48,7 @@ describe("Customers when the list fails", () => {
     expect(screen.queryByText(/No customers match/)).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Pizzeria Roma")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Pizzeria Roma" })).toBeInTheDocument();
   });
 });
 
@@ -87,7 +88,7 @@ describe("Customers list as phone cards", () => {
 
   it("keeps a short, centred empty state when the search finds nothing", async () => {
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     await userEvent.type(screen.getByLabelText("Search customers"), "zzz");
     const empty = document.querySelector("td.empty");
     expect(empty).toHaveTextContent('No customer matches "zzz" Clear search');
@@ -98,7 +99,7 @@ describe("Customers list as phone cards", () => {
 
   it("shows every status filter with its count", async () => {
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     const chips = [...document.querySelectorAll(".chips .chip")];
     expect(chips).toHaveLength(7);
     expect(chips.find((c) => c.textContent?.includes("Setup failed"))).toHaveTextContent("1");
@@ -108,7 +109,7 @@ describe("Customers list as phone cards", () => {
 describe("Status filter (one pill beside the search where the chips do not fit)", () => {
   it("shows the chosen status with its count and lists every status with its count", async () => {
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     const pill = screen.getByRole("combobox", { name: "Status filter" });
     expect(pill).toHaveTextContent("Active1");
     await userEvent.click(pill);
@@ -118,7 +119,7 @@ describe("Status filter (one pill beside the search where the chips do not fit)"
 
   it("filters the list by the chosen status", async () => {
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     await userEvent.click(screen.getByRole("combobox", { name: "Status filter" }));
     await userEvent.click(screen.getByRole("option", { name: /^Setup failed/ }));
     expect(screen.getByRole("combobox", { name: "Status filter" })).toHaveTextContent("Setup failed1");
@@ -154,7 +155,7 @@ describe("Search", () => {
   });
   it("finds a customer by org. number in the list", async () => {
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     await userEvent.type(screen.getByLabelText("Search customers"), "5591234567");
     expect(screen.getByRole("link", { name: "Pizzeria Roma" })).toBeInTheDocument();
     await userEvent.clear(screen.getByLabelText("Search customers"));
@@ -201,7 +202,7 @@ describe("Customers when the invoices fail (finding 191)", () => {
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(card.querySelector('td[data-label="Invoices"]')).toHaveTextContent("?");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Pizzeria Roma")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Pizzeria Roma" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect((await cardOf("Pizzeria Roma")).querySelector('td[data-label="Invoices"]')).toHaveTextContent("-");
   });
@@ -274,7 +275,7 @@ describe("Needs attention", () => {
     unmount();
     mocks.tenants.mockResolvedValue([tenants[0]]);
     renderPage();
-    await screen.findByText("Pizzeria Roma");
+    await screen.findByRole("link", { name: "Pizzeria Roma" });
     expect(card()).toBeNull();
   });
 
