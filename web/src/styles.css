@@ -476,6 +476,7 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
   .cols { grid-template-columns: minmax(0, 1fr); }
   .main { padding: 34px 16px 72px; }
   .card__head { margin: 0 16px; }
+  .card__head .btn { flex: none; white-space: nowrap; }
   .card__body { padding: 14px 16px 18px; }
   .table-wrap .table th:first-child, .table-wrap .table td:first-child { padding-left: 16px; }
   .loc-row { flex-direction: column; align-items: stretch; }
@@ -554,6 +555,10 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 .outbox .table td { white-space: nowrap; }
 .outbox-tools { margin-top: 0; flex: none; }
 .outbox .table td:last-child { white-space: normal; overflow-wrap: anywhere; max-width: 60ch; min-width: 18ch; }
+/* tablets: a long address wraps, so the subject stays on the card and the rows stay low */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .outbox .table td.cell-stack { white-space: normal; overflow-wrap: anywhere; }
+}
 .outbox .table tr.clickable { cursor: default; }
 .outbox .table tr.clickable:hover td { background: var(--glass-fill); }
 .outbox .table tr.selected td { background: var(--selected-row); }
@@ -802,7 +807,7 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 .kpi--hero .kpi__value { font-size: 46px; line-height: 1; letter-spacing: -0.03em; }
 /* A tile shows only its label and number; a trend is a small chip beside the label. */
 .kpi__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-.kpi__head { flex-wrap: wrap; row-gap: 4px; }
+.kpi__head { flex-wrap: wrap; row-gap: 4px; min-height: 24px; }   /* labels line up with and without an (i) or a trend beside them */
 /* the label keeps its words whole: when it and the chip do not fit, the chip moves under it */
 .kpi__head .kpi__label { min-width: 0; flex: 0 1 auto; max-width: 100%; overflow-wrap: break-word; }
 .kpi__head .delta, .kpi__head .info-tip { flex: none; }
