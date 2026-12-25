@@ -44,55 +44,68 @@ export type Drawing =
   | { kind: "list"; from: "bottom" | "top"; rows: string[]; target: number }
   | { kind: "addsheet"; toggle: boolean }
   | { kind: "dialog"; title: string; buttons: string[]; target: number }
-  | { kind: "home" };
+  | { kind: "home"; label: string };
 
-export type Step = { text: string; hint?: string; drawing: Drawing; action?: "install" | "copy" };
+export type Step = { text: string; hint?: string | string[]; drawing: Drawing; action?: "install" | "copy" };
 
 const bar = (spot: Spot, glyph: Glyph): Drawing => ({ kind: "bar", spot, glyph });
 const list = (from: "bottom" | "top", rows: string[], target: number): Drawing => ({ kind: "list", from, rows, target });
 
-/** Said on the step where the button is in the browser's own bar, outside this page. */
-const keep = (where: "below" | "above") => `Keep this open. The button is ${where}, in the browser's own bar.`;
+/** Said last on the step where the button is in the browser's own bar, outside this page. */
+const keep = (where: string) => `Keep this open. The button is in the browser's own bar, ${where}.`;
+const EITHER = "above, or below if your address bar is there";
+/** The menu that opens covers this guide, so the whole way is said before it does. */
+const then = (...taps: string[]) => `Then tap ${taps.join(", ")}.`;
 
 const ADD_ROW = "Add to Home Screen";
-const FINAL: Step = { text: "Open Booqy Console from your home screen and sign in once.", hint: "The app keeps its own sign-in.", drawing: { kind: "home" } };
+/** Under the icon: iOS uses the page's app title, Android the manifest's short name. */
+const final = (label: string): Step => ({ text: "Open Booqy Console from your home screen and sign in once.", hint: "The app keeps its own sign-in.", drawing: { kind: "home", label } });
 
 function iosSteps({ tablet, browser, version }: Phone): Step[] {
-  const spot: Spot = tablet ? "top-right" : "bottom-center";
+  const FINAL = final("Booqy Console");
   const from = tablet ? "top" : "bottom";
   const where = tablet ? "above" : "below";
+  const toggle = browser === "safari" && !(version !== null && version < 26);
   const add: Step = {
-    text: version !== null && version < 26 || browser !== "safari" ? "Tap Add." : "Leave Open as Web App on, then tap Add.",
-    drawing: { kind: "addsheet", toggle: browser === "safari" && !(version !== null && version < 26) },
+    text: toggle ? "Leave Open as Web App on, then tap Add." : "Tap Add.",
+    hint: "Add is at the top right.",
+    drawing: { kind: "addsheet", toggle },
   };
   const scroll: Step = { text: `Scroll down and tap ${ADD_ROW}.`, hint: "Not there? Tap View More first.", drawing: list(from, ["Copy", "Add Bookmark", ADD_ROW, "View More"], 2) };
-  const fallback = "Can't find it? Open this page in Safari instead.";
   if (browser === "chrome") {
-    return [{ text: "Tap Share, to the right of the address bar.", hint: keep("above"), drawing: bar("top-right", "share") }, scroll, { ...add, text: "Check the name and tap Add." }, FINAL];
-  }
-  if (browser === "edge") {
     return [
-      { text: "Open the Edge menu, usually at the bottom right.", hint: keep("below"), drawing: bar("bottom-right", "lines") },
-      { text: "Tap Share.", drawing: list("bottom", ["Settings", "Share", "Downloads"], 1) },
-      { ...scroll, hint: fallback }, add, FINAL,
+      { text: "Tap Share, to the right of the address bar.", hint: [then(ADD_ROW, "Add"), keep(EITHER)], drawing: bar("top-right", "share") },
+      scroll, { ...add, text: "Check the name and tap Add." }, FINAL,
     ];
   }
-  if (browser === "firefox") {
+  if (browser === "edge" || browser === "firefox") {
+    const name = browser === "edge" ? "Edge" : "Firefox";
     return [
-      { text: "Tap the share icon by the address bar, or open the menu and tap Share.", hint: keep(where), drawing: bar(tablet ? "top-right" : "bottom-right", "share") },
-      { ...scroll, hint: fallback }, add, FINAL,
+      {
+        text: `Open the ${name} menu, usually at the ${tablet ? "top" : "bottom"} right.`,
+        hint: [then("Share", ADD_ROW, "Add"), "See a share icon by the address bar? Tap it and skip step 2.", keep(`usually ${where}`)],
+        drawing: bar(tablet ? "top-right" : "bottom-right", "lines"),
+      },
+      { text: "Tap Share.", drawing: list(from, ["Settings", "Share", "Downloads"], 1) },
+      { ...scroll, hint: "Not there? Open this page in Safari instead." }, add, FINAL,
     ];
   }
   if (version !== null && version >= 26 && !tablet) {
+    const hint = [then("Share", ADD_ROW, "Add"), "See a Share button instead? Tap it and skip step 2.", `${keep("below")} Not there? Tap the address.`];
     const first: Step = version >= 27
-      ? { text: "Tap the Page Menu button by the address bar.", hint: `A Share button in the bar instead? Tap that. ${keep("below")}`, drawing: bar("bottom-left", "page") }
-      : { text: "Tap the ••• button at the bottom right.", hint: `A Share button in the bar instead? Tap that. ${keep("below")}`, drawing: bar("bottom-right", "more") };
+      ? { text: "Tap the Page Menu button by the address bar.", hint, drawing: bar("bottom-left", "page") }
+      : { text: "Tap the ••• button at the bottom right.", hint, drawing: bar("bottom-right", "more") };
     return [first, { text: "Tap Share.", drawing: list("bottom", ["Share", "Bookmarks", "New Tab"], 0) }, scroll, add, FINAL];
   }
-  const share: Step = { text: tablet ? "Tap the Share button at the top right." : "Tap the Share button at the bottom.", hint: keep(where), drawing: bar(spot, "share") };
-  if (tablet && version !== null && version >= 26) {
-    const moreRow = version >= 27 ? "View More" : "More";
-    return [share, { text: `Tap ${moreRow}.`, drawing: list("top", ["Copy", "Add Bookmark", moreRow], 2) },
+  const newPad = tablet && version !== null && version >= 26;
+  const moreRow = version !== null && version >= 27 ? "View More" : "More";
+  const share: Step = {
+    text: tablet ? "Tap the Share button at the top right." : "Tap the Share button at the bottom.",
+    hint: [newPad ? then(moreRow, ADD_ROW, "Add") : then(ADD_ROW, "Add"), keep(where)],
+    drawing: bar(tablet ? "top-right" : "bottom-center", "share"),
+  };
+  if (newPad) {
+    return [share, { text: `Tap ${moreRow}.`, hint: `Already see ${ADD_ROW}? Tap that.`, drawing: list("top", ["Copy", "Add Bookmark", moreRow], 2) },
       { text: `Tap ${ADD_ROW}.`, drawing: list("top", ["Print", ADD_ROW, "Markup"], 1) }, add, FINAL];
   }
   const last: Step = version === null ? scroll : {
@@ -104,45 +117,56 @@ function iosSteps({ tablet, browser, version }: Phone): Step[] {
 }
 
 function androidSteps({ tablet, browser, version }: Phone, canPrompt: boolean): Step[] {
+  const FINAL = final("Console");
+  // Tablets keep the bar at the top; the menu opens from there.
+  const spot: Spot = tablet ? "top-right" : "bottom-right";
+  const from = tablet ? "top" : "bottom";
+  const where = tablet ? "above" : "below";
   if (canPrompt) {
     return [{ text: "Tap Install app, then tap Install.", drawing: { kind: "dialog", title: "Install app?", buttons: ["Cancel", "Install"], target: 1 }, action: "install" }, FINAL];
   }
   if (browser === "samsung") {
     return [
-      { text: `Tap the menu with three lines, ${tablet ? "usually at the top right" : "at the bottom right"}.`, hint: keep(tablet ? "above" : "below"), drawing: bar(tablet ? "top-right" : "bottom-right", "lines") },
-      { text: "Tap Add page to.", drawing: list("bottom", ["Downloads", "Add page to", "Share"], 1) },
-      { text: "Tap Home screen.", drawing: list("bottom", ["Bookmarks", "Quick access", "Home screen"], 2) },
+      { text: `Tap the menu with three lines, ${tablet ? "usually at the top right" : "at the bottom right"}.`, hint: [then("Add page to", "Home screen", "Add"), keep(where)], drawing: bar(spot, "lines") },
+      { text: "Tap Add page to.", drawing: list(from, ["Downloads", "Add page to", "Share"], 1) },
+      { text: "Tap Home screen.", drawing: list(from, ["Bookmarks", "Quick access", "Home screen"], 2) },
       { text: "Tap Add.", drawing: { kind: "dialog", title: "Home screen", buttons: ["Cancel", "Add"], target: 1 } },
       FINAL,
     ];
   }
   if (browser === "firefox") {
     return [
-      { text: "Tap the ⋮ menu next to the address bar.", hint: keep("above"), drawing: bar("top-right", "dots") },
+      { text: "Tap the ⋮ menu next to the address bar.", hint: [then("More", "Add app to Home screen", "Add"), keep(EITHER)], drawing: bar("top-right", "dots") },
       { text: "Tap More.", drawing: list("top", ["Bookmarks", "Settings", "More"], 2) },
       { text: "Tap Add app to Home screen.", hint: "It may say Add to Home screen.", drawing: list("top", ["Save as PDF", "Add app to Home screen"], 1) },
-      { text: "Tap Add.", drawing: { kind: "dialog", title: "Add to Home screen", buttons: ["Cancel", "Add"], target: 1 } },
+      { text: "Tap Add.", hint: "It may say Add automatically.", drawing: { kind: "dialog", title: "Add to Home screen", buttons: ["Cancel", "Add"], target: 1 } },
       FINAL,
     ];
   }
   if (browser === "edge") {
     return [
-      { text: "Open the menu at the bottom of the screen.", hint: keep("below"), drawing: bar("bottom-right", "lines") },
-      { text: "Tap Add to phone.", hint: "It may say Install app or Add to Home screen.", drawing: list("bottom", ["Downloads", "Add to phone", "Share"], 1) },
+      { text: "Open the Edge menu: three dots or three lines.", hint: [then("Add to phone", "Install"), keep(`usually ${where}`)], drawing: bar(spot, "lines") },
+      { text: "Tap Add to phone.", hint: "It may say Install app or Add to Home screen.", drawing: list(from, ["Downloads", "Add to phone", "Share"], 1) },
       { text: "Tap Install or Add.", drawing: { kind: "dialog", title: "Add to phone", buttons: ["Cancel", "Install"], target: 1 } },
       FINAL,
     ];
   }
   if (browser === "opera") {
     return [
-      { text: "Tap the three dot menu at the bottom right.", hint: keep("below"), drawing: bar("bottom-right", "dots") },
-      { text: "Tap Add to, then Home screen.", drawing: list("bottom", ["Share", "Add to", "Home screen"], 2) },
+      { text: "Tap the three dot menu, usually at the bottom right.", hint: [then("Add to", "Home screen", "Add"), "Not there? Look at the top right.", keep("usually below")], drawing: bar("bottom-right", "dots") },
+      { text: "Tap Add to.", drawing: list("bottom", ["Downloads", "Add to", "Share"], 1) },
+      { text: "Tap Home screen.", drawing: list("bottom", ["Bookmarks", "Home screen"], 1) },
       { text: "Tap Add.", hint: "If the phone asks, tap Add automatically.", drawing: { kind: "dialog", title: "Home screen", buttons: ["Cancel", "Add"], target: 1 } },
       FINAL,
     ];
   }
-  const menu: Step = { text: "Tap the ⋮ menu next to the address bar.", hint: `At the bottom if your address bar is there. ${keep("above")}`, drawing: bar("top-right", "dots") };
-  if (version !== null && version < 150) {
+  const old = version !== null && version < 150;
+  const menu: Step = {
+    text: "Tap the ⋮ menu next to the address bar.",
+    hint: [old ? then("Install app or Add to Home screen", "Install") : then("Install and create shortcut", "Install"), keep(EITHER)],
+    drawing: bar("top-right", "dots"),
+  };
+  if (old) {
     return [
       menu,
       { text: "Tap Install app or Add to Home screen.", drawing: list("top", ["New tab", "Downloads", "Install app"], 2) },
@@ -152,7 +176,7 @@ function androidSteps({ tablet, browser, version }: Phone, canPrompt: boolean): 
   }
   return [
     menu,
-    { text: "Tap Install and create shortcut.", drawing: list("top", ["New tab", "Downloads", "Install and create shortcut"], 2) },
+    { text: "Tap Install and create shortcut.", hint: "It may say Install app or Add to Home screen.", drawing: list("top", ["New tab", "Downloads", "Install and create shortcut"], 2) },
     { text: "Tap Install, not Create shortcut.", hint: "Tap Install again if asked.", drawing: { kind: "dialog", title: "Add to Home screen", buttons: ["Create shortcut", "Install"], target: 1 } },
     FINAL,
   ];
@@ -160,15 +184,21 @@ function androidSteps({ tablet, browser, version }: Phone, canPrompt: boolean): 
 
 export function stepsFor(phone: Phone, canPrompt = false): Step[] {
   if (phone.browser === "inapp") {
-    const target = phone.os === "ios" ? "Safari" : "Chrome";
+    const ios = phone.os === "ios";
+    const target = ios ? "Safari" : "Chrome";
     return [
       {
-        text: "Tap ••• or ⋮ at the top right, then Open in browser.",
-        hint: `This app can't add Booqy. No such choice? Copy the link and paste it into ${target}.`,
-        drawing: bar("top-right", phone.os === "ios" ? "more" : "dots"),
+        text: `Open this page in ${target}: tap ${ios ? "•••" : "⋮"} at the top right.`,
+        hint: [
+          `Then tap ${ios ? "Open in external browser" : "Open in Chrome browser"}, or Open in browser.`,
+          ...(ios ? ["See a compass icon? Tap that instead."] : []),
+          `No such choice? Copy the link and paste it into ${target}.`,
+        ],
+        drawing: bar("top-right", ios ? "more" : "dots"),
         action: "copy",
       },
-      { text: `In ${target}, sign in and tap Show me how.`, drawing: { kind: "dialog", title: target, buttons: ["Show me how"], target: 0 } },
+      // Chrome's card says Install when it can do it by itself.
+      { text: `In ${target}, sign in and tap ${ios ? "" : "Install or "}Show me how.`, drawing: { kind: "dialog", title: target, buttons: [ios ? "Show me how" : "Install"], target: 0 } },
     ];
   }
   return phone.os === "ios" ? iosSteps(phone) : androidSteps(phone, canPrompt);
@@ -186,11 +216,14 @@ export const CHOICES: { label: string; phone: Phone }[] = [
   { label: "iPhone, Edge", phone: ios("edge", null) },
   { label: "iPhone, Firefox", phone: ios("firefox", null) },
   { label: "iPad, Safari", phone: ios("safari", 27, true) },
+  { label: "iPad, Safari (iPadOS 18 or older)", phone: ios("safari", 18, true) },
+  { label: "iPhone, opened from another app", phone: ios("inapp", null) },
   { label: "Android, Chrome", phone: android("chrome") },
   { label: "Samsung Internet", phone: android("samsung") },
   { label: "Android, Firefox", phone: android("firefox") },
   { label: "Android, Edge", phone: android("edge") },
   { label: "Android, Opera", phone: android("opera") },
+  { label: "Android, opened from another app", phone: android("inapp") },
 ];
 
 // --- when to stop asking ----------------------------------------------------
@@ -206,22 +239,23 @@ function write(key: string, value: string | null) {
   changed();
 }
 
-/** The app is known to be on this device (installed here, or the operator says so). */
-export const knownInstalled = () => read(INSTALL_KNOWN_KEY) === "1";
-export const setKnownInstalled = (on = true) => write(INSTALL_KNOWN_KEY, on ? "1" : null);
+/** The app is known to be on this device: "1" the browser told us, "said" the operator did. */
+export const knownInstalled = () => read(INSTALL_KNOWN_KEY) !== null;
+export const setKnownInstalled = (by: "1" | "said" = "1") => { if (!knownInstalled()) write(INSTALL_KNOWN_KEY, by); };
 export const hideForAWeek = () => write(INSTALL_LATER_KEY, String(Date.now() + LATER_MS));
 export const hiddenForNow = () => Number(read(INSTALL_LATER_KEY)) > Date.now();
 
 /** A phone or tablet running the installed app: nothing about installing shows. */
 export function inPhoneApp(): boolean {
-  const app = isStandalone() || !!window.matchMedia?.("(display-mode: minimal-ui)").matches;
+  const app = isStandalone() || ["minimal-ui", "fullscreen"].some((m) => !!window.matchMedia?.(`(display-mode: ${m})`).matches);
   return app && isPhoneOrTablet({ ua: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints });
 }
 
 if (typeof window !== "undefined") {
   window.addEventListener("appinstalled", () => setKnownInstalled());
-  // Chrome only offers to install what is not installed: the app was removed.
-  window.addEventListener("beforeinstallprompt", () => { if (knownInstalled()) setKnownInstalled(false); else changed(); });
+  // Chrome only offers what it has not installed itself, so its own word is
+  // taken back. The operator's stands: the app may come from another browser.
+  window.addEventListener("beforeinstallprompt", () => { if (read(INSTALL_KNOWN_KEY) === "1") write(INSTALL_KNOWN_KEY, null); else changed(); });
 }
 
 /** Re-renders on every change; also asks Android whether the app is already there. */
@@ -237,7 +271,7 @@ export function useInstallState(): void {
 /** The menu's "Install app": phones in the browser, until the app is known to be there. */
 export function useInstallOffered(): boolean {
   useInstallState();
-  return showPhoneInstallNav() && !knownInstalled();
+  return isOffered();
 }
 
 export const isOffered = () => showPhoneInstallNav() && !inPhoneApp() && !knownInstalled();
