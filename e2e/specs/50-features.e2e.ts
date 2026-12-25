@@ -20,7 +20,7 @@ test.describe('Console: Plan features list', () => {
     test(`one-line descriptions, About popover never ticks the box, ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: width < 800 ? 812 : 900 })
       await page.goto(`/tenants/${env('E2E_TENANT_ID')}`)
-      await page.locator('main nav').getByRole('button', { name: /^Plan/ }).click()
+      await page.getByRole('tab', { name: 'Plan' }).click()
       const rows = page.locator('.feats .feat')
       await expect(rows.first()).toBeVisible()
       expect(await rows.count()).toBeGreaterThan(8)
@@ -96,7 +96,7 @@ test.describe('Console: no Site builder, DEV badge', () => {
       expect(text, `${path} mentions Site builder`).not.toMatch(/site builder|webbplatsbyggare|bordsbest|QR (code )?at the table/i)
     }
     await page.goto(`/tenants/${env('E2E_TENANT_ID')}`)
-    await page.locator('main nav').getByRole('button', { name: /^Plan/ }).click()
+    await page.getByRole('tab', { name: 'Plan' }).click()
     await expect(page.locator('.feats')).not.toContainText(/site builder/i)
   })
 

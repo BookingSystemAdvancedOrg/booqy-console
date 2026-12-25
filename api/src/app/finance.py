@@ -316,8 +316,8 @@ def _recurring(first: str, last: str, month_mrr: dict, mrr_now: Decimal) -> Deci
 
 
 def _tenant_totals(profile: dict, first: str, last: str, series: dict, location_id: str | None = None,
-                   plans: dict | None = None, rates: Rates | None = None) -> dict:
-    """One customer's sums over the range. With a location: that location's
+                   plans: dict | None = None, rates: Rates | None = None, snapshots: set | None = None) -> dict:
+    """One customer's sums over the range. `snapshots` collects the days that have an MRR snapshot. With a location: that location's
     usage and allocated cost (its LOC rows); revenue stays the customer's.
     Cost in USD; the margin in SEK at each day's rate."""
     tenant_id = profile["tenantId"]
@@ -353,8 +353,11 @@ def _tenant_totals(profile: dict, first: str, last: str, series: dict, location_
         point["paidSek"] += Decimal(row.get("paidSek") or 0) - Decimal(row.get("refundedSek") or 0)
         point["costUsd"] += day_usd
         point["mrrSek"] += Decimal(row.get("mrrSek") or 0)
-        if day >= month_mrr.get(day[:7], ("", 0))[0]:
-            month_mrr[day[:7]] = (day, Decimal(row.get("mrrSek") or 0))
+        if row.get("mrrSek") is not None:   # a day the nightly job has not reached has none: unknown, not 0
+            if snapshots is not None:
+                snapshots.add(day)
+            if day >= month_mrr.get(day[:7], ("", 0))[0]:
+                month_mrr[day[:7]] = (day, Decimal(row["mrrSek"]))
         point["bookings"] += int(row.get("bookings") or 0)
         point["orders"] += int(row.get("orders") or 0)
         point["requests"] += int(row.get("requests") or 0)
@@ -416,7 +419,8 @@ def overview(req) -> tuple[int, dict]:
     plans = _plans()
     platform_rows = _platform_days(first, last)
     rates = Rates(platform_rows)
-    tenants = [_tenant_totals(p, first, last, series, location_id, plans, rates) for p in counted]
+    snapshots: set = set()
+    tenants = [_tenant_totals(p, first, last, series, location_id, plans, rates, snapshots) for p in counted]
     tenants.sort(key=lambda t: (t["marginSek"] if t["marginSek"] is not None else Decimal("-Infinity"),
                                 t["name"] or ""), reverse=True)
 
@@ -460,6 +464,12 @@ def overview(req) -> tuple[int, dict]:
         for t in tenants:
             t.update(_NO_COST)
     mrr = _q(sum((t["mrrSek"] for t in tenants), Decimal(0)))
+    # The senders write today's row before the nightly job adds the MRR: until then the MRR is
+    # today's, or the chart falls to 0 and reads "100 % down" (yesterday too, just after midnight).
+    yesterday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+    for day, point in series.items():
+        if day >= yesterday and day not in snapshots:
+            point["mrrSek"] = mrr
     paying = sum(1 for t in tenants if t["mrrSek"] > 0)
     active_now = sum(1 for t in tenants if t["status"] == "active")
     new_customers = sum(1 for p in profiles if _in_range(p.get("createdAt"), first, last)

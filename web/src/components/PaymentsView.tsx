@@ -48,7 +48,7 @@ export default function PaymentsView({ reloadRef }: { reloadRef?: MutableRefObje
         <button className="btn btn--primary" onClick={() => setInvoicing(true)}>Run invoicing</button>
       </div>
       {invoicing && <InvoicingModal onClose={() => setInvoicing(false)} onDone={() => { setInvoicing(false); void reload(); }} />}
-      <div className="toolbar finance-toolbar">
+      <div className="toolbar finance-toolbar payments-toolbar">
         {/* One sand pill like the status bar beside it: arrows either side and
             the month as words, which open the Booqy month calendar. */}
         <div className="month-pick" role="group" aria-label="Month">

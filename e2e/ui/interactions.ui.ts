@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
-import { VIEWPORTS, CROSS_BROWSER, layoutAudit, fullAudit, axeIssues, assertNoIssues, record, setTheme, STABLE_CSS, type Issue } from '../lib/ui-audit'
+import { VIEWPORTS, CROSS_BROWSER, layoutAudit, fullAudit, assertNoIssues, record, setTheme, STABLE_CSS, type Issue } from '../lib/ui-audit'
+import { axeIssues } from '../lib/painted-contrast'
 import { fakeSession, stubApi } from '../lib/ui-fixtures'
 
 /** Key console interactions at phone (390) and desktop (1440), light and dark. */
@@ -121,6 +122,12 @@ for (const vp of VIEWPORTS.filter((v) => ['390', '820p', '1440'].includes(v.name
       await open(page, '/finance', vp, theme)
       const issues: Issue[] = []
       const trigger = page.getByRole('combobox', { name: 'Billing period' })
+      // Phones: the filters are behind one chip, in a bottom sheet (FilterSheet).
+      const filters = page.getByRole('dialog', { name: 'Filters' })
+      if (phone) {
+        await page.getByRole('button', { name: /^Filters/ }).click()
+        await expect(filters).toBeVisible()
+      }
       await trigger.scrollIntoViewIfNeeded()
       await trigger.click()
       const list = page.getByRole('listbox')
@@ -155,6 +162,14 @@ for (const vp of VIEWPORTS.filter((v) => ['390', '820p', '1440'].includes(v.name
       await page.keyboard.press('Enter')
       await expect(list).toBeHidden()
       if ((await trigger.textContent()) === was) issues.push({ kind: 'dropdown-keys', severity: 'high', message: 'Enter did not pick the next period' })
+      if (phone) {
+        // Escape closed the list only; Done closes the sheet and the chip says the pick
+        await expect(filters).toBeVisible()
+        const picked = ((await trigger.textContent()) ?? '').replace(' (now)', '').trim()
+        await filters.getByRole('button', { name: 'Done' }).click()
+        await expect(filters).toHaveCount(0)
+        await expect(page.getByRole('button', { name: /^Filters/ })).toContainText(picked)
+      }
       record(info, 'console', 'interaction:dropdown', vp.name, theme, issues)
       assertNoIssues(issues)
     })

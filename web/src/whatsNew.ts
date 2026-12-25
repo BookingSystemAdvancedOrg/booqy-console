@@ -129,6 +129,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 117, text: "Phone top bar" },
   { n: 118, text: "Add to phone" },
   { n: 119, text: "Reset two-step login" },
+  { n: 120, text: "Finance inactive customers switch" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;
