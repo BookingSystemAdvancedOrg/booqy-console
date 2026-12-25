@@ -102,4 +102,17 @@ describe("Operators rows", () => {
     for (const b of within(row).getAllByRole("button", { name: "Disable" })) expect(b).toBeDisabled();
     for (const b of within(row).getAllByRole("button", { name: "Delete" })) expect(b).toBeDisabled();
   });
+
+  it("only lets an owner enable a disabled owner", async () => {
+    const off = { ...ops[1], role: "owner" as const, enabled: false };
+    mocks.operators.mockResolvedValue({ operators: [ops[0], off], canChangeEmail: false });
+    const { unmount } = render(<OperatorsPage me="me" />);
+    const enable = within(await rowOf("Zach")).getByRole("button", { name: "Enable" });
+    expect(enable).toBeDisabled();
+    expect(enable).toHaveAttribute("title", "Only an owner can enable an owner");
+    unmount();
+    mocks.operators.mockResolvedValue({ operators: [ops[0], off], canChangeEmail: true });
+    render(<OperatorsPage me="me" />);
+    expect(within(await rowOf("Zach")).getByRole("button", { name: "Enable" })).toBeEnabled();
+  });
 });

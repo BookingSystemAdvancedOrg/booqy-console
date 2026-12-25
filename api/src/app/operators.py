@@ -6,7 +6,7 @@ Every operator is in platform_admin. Two roles:
   other operators (but not owners), and editing their own name and picture.
 - owner (also in the platform_owner group, set in the infrastructure
   tfvars): in addition changes the e-mail of any operator, and is the only
-  one who can disable or delete an owner.
+  one who can disable, enable or delete an owner.
 
 The e-mail is the sign-in name (the pool's username_attributes=email; the
 real Cognito username is the sub and never changes). An e-mail change sets
@@ -209,6 +209,9 @@ def update_operator(req) -> tuple[int, dict]:
     enabled = f.boolean("enabled")
     f.done()
     current = _get(username)
+    enabling = enabled is True and not current["enabled"]
+    if enabling and username in _owners():
+        _owner_only(req, "Only an owner can enable an owner. Ask an owner to do it.")
     idp, pool = client("cognito-idp"), _pool()
     attributes = []
     if name is not None and name != current["name"]:
@@ -238,7 +241,7 @@ def update_operator(req) -> tuple[int, dict]:
         idp.admin_disable_user(UserPoolId=pool, Username=username)
         idp.admin_user_global_sign_out(UserPoolId=pool, Username=username)   # end open sessions now
         write_audit(AUDIT_TENANT, "operator_disabled", req.actor, {"target": username})
-    elif enabled is True and not current["enabled"]:
+    elif enabling:
         idp.admin_enable_user(UserPoolId=pool, Username=username)
         write_audit(AUDIT_TENANT, "operator_enabled", req.actor, {"target": username})
     log.info("operator %s updated by %s", username, req.actor)

@@ -74,7 +74,7 @@ export default function OperatorsPage({ me }: { me: string }) {
                 const s = state(o);
                 const self = o.username === me;
                 const lastActive = o.enabled && activeCount <= 1;
-                // Only an owner disables or deletes an owner (the API checks it too).
+                // Only an owner disables, enables or deletes an owner (the API checks it too).
                 const ownerOnly = o.role === "owner" && !canChangeEmail;
                 return (
                   // Every operator may edit every operator: the whole row opens Edit
@@ -118,7 +118,8 @@ export default function OperatorsPage({ me }: { me: string }) {
                             Disable
                           </button>
                         ) : (
-                          <button className="row-action" disabled={row.busy}
+                          <button className="row-action" disabled={row.busy || ownerOnly}
+                                  title={ownerOnly ? "Only an owner can enable an owner" : undefined}
                                   onClick={() => act(() => api.updateOperator(o.username, { enabled: true }),
                                                      `${o.email} can sign in again.`)}>
                             Enable
