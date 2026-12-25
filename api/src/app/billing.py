@@ -48,7 +48,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from botocore.exceptions import BotoCoreError, ClientError
 
 from . import validation as v
-from .core import (CENTS, SAFE_MESSAGES, STOCKHOLM, ApiError, client, env, error_body, from_ddb, log, now_iso, not_while, query_all,
+from .core import (CENTS, LOCKED_STATUSES, SAFE_MESSAGES, STOCKHOLM, ApiError, client, env, error_body, from_ddb, log, now_iso, not_while, query_all,
                    tenant_table, to_ddb, to_ddb_value, write_audit)
 from .stripe_connect import stripe_request
 from .tenants import (FREE_NOTICE_DAYS, FREE_PLAN_ID, add_months, apply_plan, ensure_billing_map, get_plan, get_profile, offboard_tenant, reapply_catalogue,
@@ -1199,7 +1199,8 @@ def update_subscription(req) -> tuple[int, dict]:
     so the days left are not refunded), keep (undo a cancellation), convert
     (try-out -> subscription), use_card (charge the card the restaurant
     added), collection (`collectionPreference` card or invoice; also
-    without a running agreement)."""
+    without a running agreement). A customer that is offboarding or gone can
+    only end the agreement now: never move or remove its end date."""
     tenant_id = req.path["tenantId"]
     f = v.Fields(req.body)
     action = f.text("action", required=True, max_len=20)
@@ -1209,6 +1210,9 @@ def update_subscription(req) -> tuple[int, dict]:
         f.fail("collectionPreference", "Pick card or invoice.")
     f.done()
     profile = get_profile(tenant_id)
+    status = profile.get("status")
+    if status in LOCKED_STATUSES and action in ("keep", "convert", "cancel"):
+        raise ApiError(409, "invalid_status", not_while(status), currentStatus=status)
     billing = _billing(profile)
     customer_id = billing.get("customerId")
     today = _today()
