@@ -412,3 +412,46 @@ def test_contact_owners_number_follows_onto_the_overview(fns, tenant, aws):
     assert status == 200, body
     row = _tenant_row(aws, tenant)
     assert row["ownerEmail"] == {"S": "anna@roma.se"} and row["ownerPhone"] == {"S": "+46701740610"}
+
+
+# --------------------------------------------- tokens a person already holds
+def _revoked(aws, tenant):
+    from app.core import from_ddb
+    return (from_ddb(_tenant_row(aws, tenant)).get("revokedSubs") or {})
+
+
+@pytest.mark.parametrize("route,body", [(f"POST {U}/disable", None), (f"DELETE {U}", None),
+                                        (f"PATCH {U}", {"role": "owner_user"})])
+def test_tokens_are_refused_before_the_account_changes(fns, tenant, aws, route, body):
+    import time
+    sub, seen = _staff(tenant), []
+    real = fns.answer
+
+    def answer(fn, c):
+        if fn == "manage-user":
+            seen.append(_revoked(aws, tenant).get(sub))
+        return real(fn, c)
+
+    fns.answer = answer
+    before = int(time.time())
+    assert call(route, {"tenantId": tenant, "userId": sub}, body)[0] == 200
+    assert len(seen) == 1 and before <= seen[0] <= time.time()
+    assert "revokedSubs" not in call("GET /platform/tenants/{tenantId}", {"tenantId": tenant})[1]["tenant"]
+
+
+def test_a_failed_change_leaves_access_closed_and_old_entries_go(fns, tenant, aws):
+    import time
+    now = int(time.time())
+    aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
+                           UpdateExpression="SET revokedSubs = :r", ExpressionAttributeValues={
+                               ":r": {"M": {"old": {"N": str(now - 3 * 3600)}, "recent": {"N": str(now - 3600)}}}})
+    sub = _staff(tenant)
+    fns.fail = (500, {"error": "boom"})
+    assert call(f"POST {U}/disable", {"tenantId": tenant, "userId": sub})[0] == 502
+    assert set(_revoked(aws, tenant)) == {"recent", sub}
+
+
+def test_a_name_change_keeps_the_sessions(fns, tenant, aws):
+    sub = _staff(tenant)
+    assert call(f"PATCH {U}", {"tenantId": tenant, "userId": sub}, {"name": "Kim Berg"})[0] == 200
+    assert _revoked(aws, tenant) == {}

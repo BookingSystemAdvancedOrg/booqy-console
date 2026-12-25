@@ -19,6 +19,8 @@ and the last active operator can't be deleted or disabled by anyone.
 Every change is a permanent AUDIT# row under TENANT#PLATFORM (write_audit),
 not only a log line: the log group keeps 30 days and gets no e-mails."""
 
+import time
+
 from botocore.exceptions import BotoCoreError, ClientError
 
 from . import avatar, backdrop, validation as v
@@ -111,10 +113,22 @@ def _email_taken(email: str) -> bool:
     return True
 
 
+ACTIVE_SECONDS = 60
+_active_at: dict[str, float] = {}      # username -> when the pool last said yes (this container)
+
+
+def require_recently_active(username: str) -> None:
+    """What reading needs: the pool's yes at most a minute old, so a page of
+    several requests asks once."""
+    if time.monotonic() - _active_at.get(username, -ACTIVE_SECONDS) >= ACTIVE_SECONDS:
+        require_active(username)
+
+
 def require_active(username: str) -> None:
     """An access token outlives a disabled or removed account by up to an hour
     (API Gateway checks it offline), so every change asks the pool first."""
-    idp = client("cognito-idp")
+    idp, asked = client("cognito-idp"), time.monotonic()
+    _active_at.pop(username, None)
     try:
         try:
             enabled = idp.admin_get_user(UserPoolId=_pool(), Username=username).get("Enabled", True)
@@ -124,10 +138,11 @@ def require_active(username: str) -> None:
     except (ClientError, BotoCoreError) as e:
         log.exception("operator check failed for %s", username)
         raise ApiError(503, "operator_check_failed",
-                       "Booqy couldn't check your operator account, so nothing was changed. "
+                       "Booqy couldn't check your operator account, so nothing was done. "
                        "Try again in a minute.") from e
     if not member:
         raise ApiError(403, "forbidden", FORBIDDEN_OPERATOR)
+    _active_at[username] = asked
 
 
 def _get(username: str) -> dict:

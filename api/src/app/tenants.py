@@ -23,7 +23,8 @@ EDITABLE = ("name", "legalName", "orgNumber", "vatNumber", "contactEmail", "cont
 # The owner is invited by onboarding, so these change only while setup has
 # failed (a wrong or taken address); afterwards the Users tab manages people.
 OWNER_EDITABLE = ("ownerName", "ownerEmail", "ownerPhone")
-HIDDEN = ("PK", "SK", "GSI1PK", "GSI1SK", "ownerPhoneSyncClaim", "ownerPhoneSyncTries", "booqyAccess")   # users._sync_owner_phone
+HIDDEN = ("PK", "SK", "GSI1PK", "GSI1SK", "ownerPhoneSyncClaim", "ownerPhoneSyncTries", "booqyAccess",
+          "revokedSubs")   # users._sync_owner_phone, booqy_access, users._revoke_tokens
 
 
 def tkey(tenant_id: str) -> dict:

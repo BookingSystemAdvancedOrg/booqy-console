@@ -157,7 +157,7 @@ def test_an_enabled_operator_can_change(aws):
 
 @pytest.mark.real_operator_check
 @pytest.mark.parametrize("how", ["disabled", "deleted", "out of the group"])
-def test_a_disabled_or_removed_operator_can_only_read(aws, how):
+def test_a_disabled_or_removed_operator_can_neither_change_nor_read(aws, how):
     actor = _operator(aws, group=how != "out of the group")
     if how == "disabled":
         aws["idp"].admin_disable_user(UserPoolId=aws["ops_pool"], Username=actor)
@@ -165,7 +165,30 @@ def test_a_disabled_or_removed_operator_can_only_read(aws, how):
         aws["idp"].admin_delete_user(UserPoolId=aws["ops_pool"], Username=actor)
     status, body = _write(actor)
     assert (status, body["error"]) == (403, "forbidden")
-    assert call("GET /platform/operators", actor=actor)[0] == 200          # reads stay with the token
+    status, body = call("GET /platform/operators", actor=actor)
+    assert (status, body["error"]) == (403, "forbidden")
+
+
+@pytest.mark.real_operator_check
+def test_reading_asks_the_pool_once_a_minute(aws, monkeypatch):
+    from app import operators
+    actor, clock, asked = _operator(aws), [1000.0], []
+    monkeypatch.setattr(operators.time, "monotonic", lambda: clock[0])
+    idp = operators.client("cognito-idp")
+    real = idp.admin_get_user
+    monkeypatch.setattr(idp, "admin_get_user", lambda **kw: (asked.append(kw["Username"]), real(**kw))[1])
+    read = lambda: call("GET /platform/tenants", actor=actor)[0]  # noqa: E731
+    assert [read(), read(), read()] == [200, 200, 200] and asked == [actor]
+    aws["idp"].admin_disable_user(UserPoolId=aws["ops_pool"], Username=actor)
+    clock[0] += 59
+    assert read() == 200 and asked == [actor]
+    clock[0] += 1
+    assert read() == 403 and read() == 403 and len(asked) == 3           # a no is never remembered
+    aws["idp"].admin_enable_user(UserPoolId=aws["ops_pool"], Username=actor)
+    assert read() == 200 and len(asked) == 4
+    # a change always asks, and its no ends the reading too
+    aws["idp"].admin_disable_user(UserPoolId=aws["ops_pool"], Username=actor)
+    assert _write(actor)[0] == 403 and read() == 403
 
 
 @pytest.mark.real_operator_check

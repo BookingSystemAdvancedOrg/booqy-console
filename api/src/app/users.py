@@ -439,6 +439,7 @@ def update_user(req) -> tuple[int, dict]:
         if new_role == STAFF and not (location_id or account.get("locationId")):
             raise ApiError(400, "validation_failed", "Pick the location this staff user works at.",
                            fields={"locationId": "Pick a location."})
+        _revoke_tokens(tenant_id, sub)
         _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "PUT", f"/users/{sub}/group",
               {"group": new_role, "locationId": (location_id or account.get("locationId") or "") if new_role == STAFF else ""})
         changed.append("role")
@@ -502,6 +503,39 @@ def _resend(sub: str) -> bool:
     return True
 
 
+# Access tokens live one hour, so an older entry stops nothing.
+REVOKED_KEEP_SECONDS = 2 * 60 * 60
+
+
+def _revoke_tokens(tenant_id: str, sub: str) -> None:
+    """Refuse the access tokens this person already holds: `revokedSubs.<sub>`
+    = now on the PROFILE row, which the restaurant functions compare with the
+    token's issue time (application shared/tenant.py revoke_tokens, the same
+    format). Before the Cognito change, so a failure there leaves access
+    closed; a new sign-in is not affected."""
+    ddb, key = client("dynamodb"), {"TableName": tenant_table(), "Key": tkey(tenant_id)}
+    now = int(time.time())
+    revoked = get_profile(tenant_id).get("revokedSubs")
+    if revoked is None:
+        ddb.update_item(**key, UpdateExpression="SET revokedSubs = if_not_exists(revokedSubs, :empty)",
+                        ConditionExpression="attribute_exists(PK)", ExpressionAttributeValues=to_ddb({":empty": {}}))
+    ddb.update_item(**key, UpdateExpression="SET revokedSubs.#sub = :now", ConditionExpression="attribute_exists(PK)",
+                    ExpressionAttributeNames={"#sub": sub}, ExpressionAttributeValues=to_ddb({":now": now}))
+    old = [(s, at) for s, at in (revoked or {}).items() if s != sub and at < now - REVOKED_KEEP_SECONDS][:25]
+    if not old:
+        return
+    try:
+        ddb.update_item(
+            **key, UpdateExpression="REMOVE " + ", ".join(f"revokedSubs.#s{i}" for i in range(len(old))),
+            # Unchanged since the read: someone revoked again meanwhile stays revoked.
+            ConditionExpression=" AND ".join(f"revokedSubs.#s{i} = :at{i}" for i in range(len(old))),
+            ExpressionAttributeNames={f"#s{i}": s for i, (s, _) in enumerate(old)},
+            ExpressionAttributeValues=to_ddb({f":at{i}": at for i, (_, at) in enumerate(old)}))
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+
+
 def _sign_out(sub: str) -> None:
     idp = client("cognito-idp")
     try:
@@ -516,6 +550,7 @@ def disable_user(req) -> tuple[int, dict]:
     _unlocked(profile)
     account = _account(tenant_id, sub)
     _guard_last_owner(tenant_id, account, "disable")
+    _revoke_tokens(tenant_id, sub)
     _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "POST", f"/users/{sub}/deactivate")
     _sign_out(sub)                                   # end open sessions now, not when the token runs out
     write_audit(tenant_id, "user_disabled", req.actor, {"target": sub, "email": account.get("email"), "role": _role(account)})
@@ -538,6 +573,7 @@ def delete_user(req) -> tuple[int, dict]:
     _unlocked(profile)
     account = _account(tenant_id, sub)
     others = _guard_last_owner(tenant_id, account, "remove")
+    _revoke_tokens(tenant_id, sub)
     _sign_out(sub)
     # manage-user deletes the sign-in, the profile row and their pictures.
     _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "DELETE", f"/users/{sub}")
