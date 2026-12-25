@@ -227,11 +227,11 @@ export function SaveBar(props: {
   return (
     <div ref={ref} className={`save-bar${dirty ? " save-bar--dirty" : ""}`} data-testid="save-bar">
       <span className="save-bar__status" role="status" aria-live="polite">
-        {dirty && !busy && <><i className="save-bar__dot" aria-hidden="true" />Unsaved<span className="save-bar__more"> changes</span></>}
+        {dirty && !busy && <><i className="save-bar__dot" aria-hidden="true" /><span>Unsaved <span className="save-bar__more">changes</span></span></>}
       </span>
       {props.children}
       {dirty && props.onDiscard && (
-        <button type="button" className="btn btn--ghost" disabled={busy} onClick={props.onDiscard}>Discard<span className="save-bar__more"> changes</span></button>
+        <button type="button" className="btn btn--ghost" disabled={busy} onClick={props.onDiscard}><span>Discard <span className="save-bar__more">changes</span></span></button>
       )}
       {!dirty && props.onCancel && (
         <button type="button" className="btn btn--ghost" disabled={busy} onClick={props.onCancel}>Cancel</button>
