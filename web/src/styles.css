@@ -574,6 +574,8 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 
 /* --- add-domain wizard ------------------------------------------------------------------- */
 .choices { display: grid; gap: 10px; }
+/* terms, then collection: two questions, not one list with two answers */
+.choices ~ .choices { margin-top: 24px; }
 .choice { display: grid; gap: 4px; text-align: left; border: 1.5px solid var(--paper-line); background: var(--glass-surface); border-radius: var(--r-md); padding: 12px 36px 12px 14px; cursor: default; font: inherit; color: inherit; transition: border-color 160ms var(--ease), transform 160ms var(--ease); }
 .choice:hover { border-color: var(--print); }
 .inline-form { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 12px; }
@@ -927,6 +929,7 @@ input[type="file"].input::file-selector-button { font: inherit; font-weight: 600
 /* Phone tables: every .table becomes cards at 640 px and below (phoneTables.css). */
 
 /* New customer after a failed setup: the saved sections, read-only, in the page's own flow. */
+.search::placeholder { text-overflow: ellipsis; }
 .fieldset-plain { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
 .fieldset-plain:disabled .card { opacity: .6; }
 
@@ -1177,7 +1180,8 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   --lg-rim: inset 0 1.5px 0 0 rgb(255 240 225 / 0.42), inset 0 -1.5px 0 0 rgb(255 240 225 / 0.1), inset 1.5px 0 0 0 rgb(255 240 225 / 0.12), inset -1.5px 0 0 0 rgb(255 240 225 / 0.12);
 }
 .auth__lead em { color: #d5c4ae; }
-.auth__brand .env { color: #d5c4ae; }
+/* the badge tints its own background with its ink: linen, as sand measured 3.4:1 in light */
+.auth__brand .env { color: #f6f1ea; }
 /* the label sits in the bezel over the ribbons: the lighter ink keeps 4.5:1
    on the espresso veil (#a88462 measured 2.6:1 in light) */
 .auth__brand .brand__app { color: var(--on-ox-2); }
