@@ -107,6 +107,7 @@ tbody > tr:nth-child(7) { --row-i: 6; }
     display: flex !important; flex-wrap: nowrap !important; width: 100%; max-width: 100%;
     grid-template-columns: none; overflow-x: auto !important; overflow-y: hidden; overscroll-behavior-x: contain;
     scroll-snap-type: x proximity; border-radius: var(--r-pill) !important;
+    padding-inline: 16px; scroll-padding-inline: 16px;   /* the first and last tab rest clear of the faded ends */
     -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
             mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
   }
@@ -187,6 +188,14 @@ tbody > tr:nth-child(7) { --row-i: 6; }
     .table-wrap .customers-table :is(th, td) { padding-inline: 8px; }
     .table-wrap .customers-table :is(th, td):first-child { padding-left: 16px; }
     .table-wrap .customers-table :is(th, td):last-child { padding-right: 16px; }
+  }
+  /* tablets in portrait: nothing cut off at the card's edge; the smallest leaves Payments to the customer's page, like phones */
+  @container (max-width: 800px) {
+    .table-wrap .customers-table :is(th, td) { padding-inline: 5px; }
+    .table-wrap .customers-table.table .one-line--cap { max-width: 165px; }
+  }
+  @container (max-width: 720px) {
+    .customers-table [data-col="payments"] { display: none; }
   }
 }
 /* a search covers every status: the chips and the pill rest (a press picks one again) */

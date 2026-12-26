@@ -15,7 +15,7 @@
 .desktop-app__list .is-yours a { border-width: 1.5px; background: var(--glass-hi, rgb(251 250 246 / 0.4)); }
 /* From the menu (#desktop-app): the card lights up briefly. */
 .desktop-app-card { scroll-margin-top: 24px; }
-.desktop-app-card:focus { outline: none; }
+.desktop-app-card:focus, .desktop-app-card:focus-visible { outline: none !important; } /* focused by the page, not by Tab: its flash shows it */
 .desktop-app-card.is-flash { animation: desktop-app-flash 1.8s cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes desktop-app-flash {
   0%, 35% { box-shadow: inset 0 0 0 9999px rgb(158 29 38 / 0.1), 0 18px 40px -18px rgb(28 25 24 / 0.45); }

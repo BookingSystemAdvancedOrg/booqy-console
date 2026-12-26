@@ -58,13 +58,13 @@
 /* Variants: how much the glass bends and how much tint sits behind text. */
 :where([data-glass='panel']) { --lg-bezel: 44px; --lg-refract: 18px; --lg-veil-center: 0.58; --lg-veil-rim: 0.2; }
 :where([data-glass='bar']) { --lg-bezel: 28px; --lg-refract: 11px; --lg-veil-center: 0.72; --lg-veil-rim: 0.22; }
-:where([data-glass='pop']) { --lg-bezel: 22px; --lg-refract: 9px; --lg-veil-center: 0.8; --lg-veil-rim: 0.34; }
+:where([data-glass='pop']) { --lg-bezel: 22px; --lg-refract: 9px; --lg-veil-center: 1; --lg-veil-rim: 0.92; }
 /* control carries labels: centre veil .55 keeps 4.5:1 even over a busy or
    dark wallpaper (measured 1.7:1 at .2 over stripes). */
 :where([data-glass='control']) { --lg-bezel: 16px; --lg-refract: 6.5px; --lg-veil-center: 0.58; --lg-veil-rim: 0.14; }
 /* clear: decorative surfaces only, never text or numbers. */
 :where([data-glass='clear']) { --lg-bezel: 48px; --lg-refract: 20px; --lg-veil-center: 0.06; --lg-veil-rim: 0; }
-:where(:root[data-theme='dark'] [data-glass='pop']) { --lg-veil-center: 0.82; --lg-veil-rim: 0.42; }
+:where(:root[data-theme='dark'] [data-glass='pop']) { --lg-veil-center: 1; --lg-veil-rim: 0.92; }
 /* Dark controls over a white receipt or a tan ribbon: light labels measured
    3.5:1 at .58 (the help launcher). */
 :where(:root[data-theme='dark'] [data-glass='control']) { --lg-veil-center: 0.72; }

@@ -497,10 +497,10 @@ function Locations({ detail, onChanged, goPlan }: { detail: TenantDetail; onChan
               </td>
               <td className="small mono" data-label="Stripe override">{l.stripeAccountId ?? <span className="muted">tenant's</span>}</td>
               <td className="right">
-                {!purged && <>
+                {!purged && <span className="row-actions">
                   <button className="btn btn--ghost btn--small" onClick={() => setEdit(l)}>Edit</button>
                   <button className="btn btn--ghost btn--small danger" onClick={() => setDel(l)}>Delete</button>
-                </>}
+                </span>}
               </td>
             </tr>
           ))}

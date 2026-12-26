@@ -14,8 +14,8 @@ import { DateInput } from "./DateInput";
 import { CopyButton } from "./CopyButton";
 import { billingPhaseText } from "../billingPhase";
 import { useOperatorNames } from "./AuditTimeline";
-import { ScrollEdges } from "./ScrollEdges";
 import { RefundModal } from "./RefundModal";
+import { ScrollEdges } from "./ScrollEdges";
 
 /** The customer's agreement, invoiced in advance on the 1st for each calendar
  * month (the first month pro rata from the start day): the monthly price (SMS
@@ -371,8 +371,7 @@ function Invoices({ invoices, tenantId, onChanged }: { invoices: Invoice[]; tena
       {invoices.length === 0 ? (
         <p className="muted small">No invoices yet.</p>
       ) : (
-        <>
-        <ErrorNotice error={remind.error} />
+        <><ErrorNotice error={remind.error} />
         <ScrollEdges>
         <div className="table-wrap table-wrap--inner">
           <table className="table invoice-table">
@@ -425,8 +424,7 @@ function Invoices({ invoices, tenantId, onChanged }: { invoices: Invoice[]; tena
             </tbody>
           </table>
         </div>
-        </ScrollEdges>
-        </>
+        </ScrollEdges></>
       )}
       {/* On <body>: the glass card's backdrop-filter would trap position: fixed, and the bar must stay in view on a long list */}
       {chosen.length > 0 && !confirm && createPortal(
