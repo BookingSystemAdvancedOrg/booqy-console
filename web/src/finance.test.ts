@@ -191,6 +191,13 @@ describe("CSV export", () => {
                   activeTenants: 1 } as FinancePoint;
     expect(dailyCsv([day]).split("\r\n")[0]).toContain(";Cost USD;");
     expect(dailyCsv([day]).split("\r\n")[1]).toBe("2026-10-01;0;0;3,4568;990;1;0;5;1;");
+    // days AWS has not billed yet are empty, a known 0 stays 0
+    const cost = (known?: Parameters<typeof dailyCsv>[1]) => dailyCsv(
+      [{ ...day, costUsd: 2 }, { ...day, day: "2026-10-02", costUsd: 0 }, { ...day, day: "2026-10-03", costUsd: 0 }], known)
+      .trim().split("\r\n").slice(1).map((l) => l.split(";")[3]);
+    expect(cost({ costAsOf: "2026-10-02" })).toEqual(["2", "0", ""]);
+    expect(cost({ costAsOf: "2026-10-02", wholeBill: true })).toEqual(["2", "", ""]);
+    expect(cost({ loaded: false })).toEqual(["", "", ""]);
     expect(csvName("daily", { from: "2026-09-25", to: "2026-10-24" })).toBe("booqy-finance-daily-2026-09-25-2026-10-24.csv");
   });
 });
@@ -230,5 +237,10 @@ describe("invoice status for the operator", () => {
     expect(customerInvoices([{ status: "paid", daysLate: 0, month: "2026-09" }, { status: "open", daysLate: 0, month: "2026-10" }]).state).toBe("open");
     expect(customerInvoices([{ status: "open", daysLate: 12, month: "2026-09" }, { status: "open", daysLate: 0, month: "2026-10" },
       { status: "void", daysLate: 40, month: "2026-08" }])).toEqual({ state: "overdue", daysLate: 12, open: 2, latestMonth: "2026-10" });
+    // closed by a credit note, nothing received: not paid
+    const credited = { status: "paid" as const, daysLate: 0, month: "2026-10", creditedSek: 1237.5 };
+    expect(customerInvoices([{ ...credited, amountPaidSek: 0 }]).state).toBe("none");
+    expect(customerInvoices([{ ...credited, amountPaidSek: 1237.5 }]).state).toBe("paid");
+    expect(customerInvoices([{ ...credited, amountPaidSek: 0, paidOutOfBand: true }]).state).toBe("paid");
   });
 });

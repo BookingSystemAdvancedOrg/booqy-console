@@ -176,6 +176,15 @@ describe("Plan tab: locations and features", () => {
     expect(mocks.setPlan.mock.calls[0][1]).toMatchObject({ planId: "growth", overrides: { maxLocations: 5 } });
   });
 
+  it("an emptied price goes back to the plan's: sent as null, never left out", async () => {
+    render(<PlanTab tenant={{ ...tenant, billing: { priceSek: 3500 } }} onSaved={() => {}} />);
+    const price = await screen.findByLabelText(/^Monthly price/);
+    await waitFor(() => expect(price).toHaveValue(3500));
+    fireEvent.change(price, { target: { value: "" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save plan" })); });
+    expect(mocks.setPlan.mock.calls[0][1]).toMatchObject({ planId: tenant.planId, priceSek: null });
+  });
+
   it("Select all ticks every feature, Clear all unticks them", async () => {
     render(<PlanTab tenant={tenant} onSaved={() => {}} />);
     await screen.findByText("Starter");

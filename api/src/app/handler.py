@@ -177,8 +177,8 @@ def handler(event, context):
         log.info(json.dumps({"mailTask": event.get("mailTask"), "newsletterId": event.get("newsletterId"),
                              "result": result.get("status")}))
         return result
-    # The daily dunning schedule ({"financeTask": "dunning"}) and the monthly
-    # invoicing on the 25th ({"financeTask": "invoice"}), both EventBridge
+    # The daily dunning schedule ({"financeTask": "dunning"}) and the
+    # invoicing, also daily ({"financeTask": "invoice"}), both EventBridge
     # Scheduler; only the scheduler role may invoke the function this way.
     if "financeTask" in event and "routeKey" not in event:
         # {"financeTask": "costReportUpload"}, daily: the cost report to Google Drive.

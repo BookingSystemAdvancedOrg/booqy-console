@@ -675,7 +675,8 @@ export function PlanTab({ tenant, onSaved }: { tenant: Tenant; onSaved: () => vo
     if (changedLimits.length) overrides.limits = Object.fromEntries(changedLimits.map((k) => [k, Number(limits[k])]));
     const body: Parameters<typeof api.setPlan>[1] = { planId, overrides, force };
     if (isFree) body.free = freeInput(free);
-    if (price !== "") body.priceSek = Number(price);
+    // Emptied: the plan's price (left out, the api keeps the customer's own).
+    body.priceSek = price !== "" ? Number(price) : null;
     if (await a.run(() => api.setPlan(tenant.tenantId, body))) {
       dirty.markSaved();
       if (plan && emptied.length) setLimits((now) => ({ ...now, ...Object.fromEntries(emptied.map((k) => [k, limitValue(k, plan.limits)])) }));

@@ -10,6 +10,8 @@ import type { MailTemplate, MailTemplateInput, Newsletter, NewsletterRecipient }
 import OutboxPage from "./OutboxPage";
 import { RefreshButton, SaveBar, SaveButton, confirmLeave, useDirty } from "../components/save";
 import { SkelBlock, SkelCard, SkelLines, SkelPage, SkelTable } from "../components/Skeleton";
+import { sentenceName } from "../activity";
+import { useOperatorNames } from "../components/AuditTimeline";
 import { rowAction } from "../components/rowLink";
 import { emailPreviewDoc } from "../emailPreview";
 import { RowButton } from "../components/RowButton";
@@ -182,6 +184,7 @@ function Compose({ onSent }: { onSent: (message: string) => void }) {
 // --------------------------------------------------------------------- sent
 function Sent() {
   const { data, error, loading, reload } = useLoad(() => api.newsletters());
+  const nameOf = useOperatorNames();
   const [open, setOpen] = useState<Newsletter | null>(null);
   const sending = (data ?? []).some((n) => n.status === "sending");
   useEffect(() => {
@@ -213,22 +216,23 @@ function Sent() {
                   <td className="cell-badge"><Status value={n.stalled ? "stalled" : n.status} /></td>
                   <td className="mono cell-fact" data-label="Recipients">{n.recipientCount}</td>
                   <td className="mono cell-fact" data-label="Delivered">{n.sentCount} sent{n.failedCount ? ` · ${n.failedCount} failed` : ""}</td>
-                  <td className="small cell-stack" data-label="By"><span className="one-line one-line--cap" title={n.createdBy}>{n.createdBy}</span></td>
+                  <td className="small cell-stack" data-label="By"><span className="one-line one-line--cap" title={sentenceName(nameOf(n.createdBy))}>{sentenceName(nameOf(n.createdBy))}</span></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      {open && <NewsletterModal id={open.newsletterId} onClose={() => setOpen(null)} />}
+      {open && <NewsletterModal id={open.newsletterId} nameOf={nameOf} onClose={() => setOpen(null)} />}
     </>
   );
 }
 
-function NewsletterModal({ id, onClose }: { id: string; onClose: () => void }) {
+function NewsletterModal({ id, nameOf, onClose }: { id: string; nameOf: ReturnType<typeof useOperatorNames>; onClose: () => void }) {
   const { data, error, loading, reload } = useLoad(() => api.newsletter(id), [id]);
   const n = data?.newsletter;
   const resume = useAction();
+  const by = n ? nameOf(n.createdBy) : "";       // empty while the operators load
   return (
     <Modal title={n?.subject ?? "Newsletter"} onClose={onClose}>
       <ErrorNotice error={error} onRetry={() => void reload()} />
@@ -238,7 +242,7 @@ function NewsletterModal({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="stack">
           <dl className="mail-meta">
             <dt>Status</dt><dd><Status value={n.stalled ? "stalled" : n.status} /></dd>
-            <dt>Sent</dt><dd>{fmtDate(n.createdAt)} by <span className="one-line" title={n.createdBy}>{n.createdBy}</span></dd>
+            <dt>Sent</dt><dd>{fmtDate(n.createdAt)}{by && <> by <span className="one-line" title={by}>{by}</span></>}</dd>
             <dt>Result</dt><dd>{n.sentCount} of {n.recipientCount} delivered{n.failedCount ? `, ${n.failedCount} failed` : ""}</dd>
             {n.lastError && <><dt>Last error</dt><dd className="error-text"><Reason text={n.lastError} fallback="Sending stopped. This is Booqy's fault." /></dd></>}
           </dl>
@@ -369,6 +373,8 @@ function TemplateForm({ template, onSaved }: { template: MailTemplate; onSaved: 
   const [fileError, setFileError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const a = useAction();
+  const nameOf = useOperatorNames();
+  const savedBy = template.updatedBy ? nameOf(template.updatedBy) : "";
   const dirty = useDirty(f, {
     senderName: template.senderName, replyTo: template.replyTo, accentColor: template.accentColor,
     signature: template.signature, footer: template.footer, logo: { kind: template.logo.kind },
@@ -482,7 +488,7 @@ function TemplateForm({ template, onSaved }: { template: MailTemplate; onSaved: 
             </Field>
           </div>
           <SaveBar label="Save template" busy={a.busy} done={a.done} dirty={dirty.dirty} failed={!!a.error || !!fileError} onDiscard={discard}>
-            {!dirty.dirty && template.updatedAt && <span className="muted save-bar__meta">Last saved {fmtDate(template.updatedAt)} by {template.updatedBy}</span>}
+            {!dirty.dirty && template.updatedAt && <span className="muted save-bar__meta">Last saved {fmtDate(template.updatedAt)}{savedBy && ` by ${savedBy}`}</span>}
           </SaveBar>
         </Card>
       </form>

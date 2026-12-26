@@ -8,7 +8,7 @@ import { CountUp, Delta, deltaPct, useTrendPop } from "../components/motion";
 import PaymentsView from "../components/PaymentsView";
 import { AttentionList, type AttentionRow } from "../components/AttentionList";
 import { Card, ErrorNotice, Modal, Notice, Status, fmtDate, useAction, useLoad } from "../components/ui";
-import { SPANS, Span, SortKey, addDays, bucketSeries, costPoints, costSplitTotals, daysBetween, fmtDay, fmtInt, fmtPct, fmtRate, fmtSek, fmtUsd, grainFor, insightTitle, isoDay, matchesCustomer, periodChoices, periodLabel, previousSpanRange, sortRows, spanRange, topAndBottom, customersCsv, dailyCsv, csvName } from "../finance";
+import { SPANS, Span, SortKey, addDays, bucketSeries, costKnown, costPoints, costSplitTotals, daysBetween, fmtDay, fmtInt, fmtPct, fmtRate, fmtSek, fmtUsd, grainFor, insightTitle, isoDay, matchesCustomer, periodChoices, periodLabel, previousSpanRange, sortRows, spanRange, topAndBottom, customersCsv, dailyCsv, csvName } from "../finance";
 import { NO_TREND, toneClass, trendOf } from "../trend";
 import type { Trend, TrendTone } from "../trend";
 import type { FinanceFx, FinanceOverview, FinanceTenantRow, TenantSummary } from "../types";
@@ -63,7 +63,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
   const days = daysBetween(range.from, range.to);
   const grain = grainFor(days);
   const buckets = useMemo(() => bucketSeries(data?.series ?? [], grain), [data, grain]);
-  const costs = useMemo(() => (data && data.kpis.costLoaded !== false ? costPoints(data.series, grain, { costAsOf: data.costAsOf, wholeBill: data.kpis.costScope === "platform" }) : []), [data, grain]);
+  const costs = useMemo(() => (data ? costPoints(data.series, grain, costKnown(data)) : []), [data, grain]);
   const rows = useMemo(() => sortRows(data?.tenants ?? [], sort.key, sort.dir), [data, sort]);
   const { top, bottom } = useMemo(() => topAndBottom(data?.tenants ?? [], 5), [data]);
   const suggestions = useMemo(
@@ -135,7 +135,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
           </span>
         ) : (
           <>
-            <input className="input search" placeholder="Customer: name, org. number or slug…" value={needle}
+            <input className="input search" placeholder="Search customers" value={needle}
                    aria-label="Filter by customer" onChange={(e) => setNeedle(e.target.value)} />
             {needle.trim() && (
               <ul className="suggestions" role="listbox">
@@ -184,7 +184,7 @@ export default function FinancePage({ view: initialView = "Overview" }: { view?:
               onSelect: () => { if (data) downloadCsv(csvName("customers", data.period), customersCsv(rows)); } },
             { key: "daily", label: "Export daily (CSV)", disabled: !data || data.series.length === 0,
               title: "One row per day for the chosen period (the chart data)",
-              onSelect: () => { if (data) downloadCsv(csvName("daily", data.period), dailyCsv(data.series)); } },
+              onSelect: () => { if (data) downloadCsv(csvName("daily", data.period), dailyCsv(data.series, costKnown(data))); } },
             { key: "stripe", label: "Import from Stripe", disabled: sync.busy,
               onSelect: async () => {
                 setSyncErrors([]);

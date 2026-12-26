@@ -392,6 +392,13 @@ def _hand_on_primary(tenant_id: str, actor: str, profile: dict, account: dict, o
         _set_primary(tenant_id, actor, others[0]["email"], others[0].get("name") or "", others[0].get("phone"))
 
 
+def _gets_invoices(profile: dict, account: dict) -> bool:
+    """The customer's own billing email is this person's: it is never moved
+    by itself (it may be a shared mailbox), so the operator is told."""
+    email = (account.get("email") or "").lower()
+    return bool(email) and (profile.get("billingEmail") or "").lower() == email
+
+
 def _phone(value) -> str | None:
     """The admin's format (E.164), validation.mobile_e164's rule."""
     try:
@@ -604,12 +611,14 @@ def disable_user(req) -> tuple[int, dict]:
     profile = get_profile(tenant_id)
     _unlocked(profile)
     account = _account(tenant_id, sub)
-    _guard_last_owner(tenant_id, account, "disable")
+    others = _guard_last_owner(tenant_id, account, "disable")
     _revoke_tokens(tenant_id, sub)
     _call("MANAGE_USER_FUNCTION_ARN", tenant_id, req.actor, "POST", f"/users/{sub}/deactivate")
     _sign_out(sub)                                   # end open sessions now, not when the token runs out
+    if _role(account) == OWNER:
+        _hand_on_primary(tenant_id, req.actor, profile, account, others)
     write_audit(tenant_id, "user_disabled", req.actor, {"target": sub, "email": account.get("email"), "role": _role(account)})
-    return 200, {"user": _row(sub, tenant_id)}
+    return 200, {"user": _row(sub, tenant_id), "getsInvoices": _gets_invoices(profile, account)}
 
 
 def enable_user(req) -> tuple[int, dict]:
@@ -669,7 +678,7 @@ def delete_user(req) -> tuple[int, dict]:
         _hand_on_primary(tenant_id, req.actor, profile, account, others)
     write_audit(tenant_id, "user_removed", req.actor, {"target": sub, "email": account.get("email"),
                                                         "name": account.get("name"), "role": _role(account)})
-    return 200, {"deleted": sub}
+    return 200, {"deleted": sub, "getsInvoices": _gets_invoices(profile, account)}
 
 
 def resend_invite(req) -> tuple[int, dict]:

@@ -1,6 +1,6 @@
 /** Date ranges, number formatting and the small maths behind the Finance
  * page. Pure functions: tested in finance.test.ts. */
-import type { FinancePoint, FinanceTenantRow, Invoice } from "./types";
+import type { FinanceOverview, FinancePoint, FinanceTenantRow, Invoice } from "./types";
 
 /** How many billing periods the Finance page shows, ending with the picked one. */
 export type Span = 1 | 3 | 12;
@@ -169,12 +169,25 @@ export function bucketSeries(series: FinancePoint[], grain: Grain): Bucket[] {
   return [...map.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
-/** The AWS cost over time, without the days Cost Explorer has no cost for yet (it lags about a day): the line ends there
- * instead of falling to 0. A day can also be stored before AWS has booked it: the whole bill (`wholeBill`) is never 0. */
-export function costPoints(series: FinancePoint[], grain: Grain, opts: { costAsOf?: string | null; wholeBill?: boolean } = {}): { key: string; value: number }[] {
+export interface CostKnown { costAsOf?: string | null; wholeBill?: boolean; loaded?: boolean }
+
+/** What the page knows about the AWS cost, for costDays. */
+export function costKnown(data: Pick<FinanceOverview, "costAsOf" | "kpis">): CostKnown {
+  return { costAsOf: data.costAsOf, wholeBill: data.kpis.costScope === "platform", loaded: data.kpis.costLoaded !== false };
+}
+
+/** The days whose AWS cost has arrived, oldest first: Cost Explorer lags about a day. A day can also be stored before
+ * AWS has booked it: the whole bill (`wholeBill`) is never 0. */
+function costDays(series: FinancePoint[], opts: CostKnown): FinancePoint[] {
+  if (opts.loaded === false) return [];
   const days = [...series].sort((a, b) => (a.day < b.day ? -1 : 1)).filter((p) => !opts.costAsOf || p.day <= opts.costAsOf);
   while (opts.wholeBill && days.length && !Number(days[days.length - 1].costUsd)) days.pop();
-  return bucketSeries(days, grain).map((b) => ({ key: b.key, value: b.cost }));
+  return days;
+}
+
+/** The AWS cost over time: the line ends at the last day that has arrived instead of falling to 0. */
+export function costPoints(series: FinancePoint[], grain: Grain, opts: CostKnown = {}): { key: string; value: number }[] {
+  return bucketSeries(costDays(series, opts), grain).map((b) => ({ key: b.key, value: b.cost }));
 }
 
 export function topAndBottom<T extends { marginSek: number | null }>(rows: T[], n: number): { top: T[]; bottom: T[] } {
@@ -323,10 +336,11 @@ export function customersCsv(rows: FinanceTenantRow[]): string {
   return toCsvText([head, ...body]);
 }
 
-/** One row per day for the chosen period (the chart data). */
-export function dailyCsv(series: FinancePoint[]): string {
+/** One row per day for the chosen period (the chart data). The cost is empty, not 0, until it has arrived. */
+export function dailyCsv(series: FinancePoint[], known: CostKnown = {}): string {
+  const costed = new Set(costDays(series, known).map((p) => p.day));
   const head = ["Day", "Invoiced SEK", "Paid SEK", "Cost USD", "MRR SEK", "Bookings", "Orders", "Requests", "Active customers", "SMS parts"];
-  const body = series.map((p) => [p.day, csvNumber(p.invoicedSek), csvNumber(p.paidSek), csvNumber(p.costUsd, 4), csvNumber(p.mrrSek),
+  const body = series.map((p) => [p.day, csvNumber(p.invoicedSek), csvNumber(p.paidSek), costed.has(p.day) ? csvNumber(p.costUsd, 4) : "", csvNumber(p.mrrSek),
     csvNumber(p.bookings, 0), csvNumber(p.orders, 0), csvNumber(p.requests, 0), csvNumber(p.activeTenants, 0), csvNumber(p.smsParts, 0)]);
   return toCsvText([head, ...body]);
 }
@@ -372,9 +386,11 @@ export const INVOICE_STATUS_TEXT: Record<string, string> = {
 
 export interface CustomerInvoices { state: "overdue" | "open" | "paid" | "none"; daysLate: number; open: number; latestMonth?: string }
 
-/** One customer's invoices on the Customers list: overdue first, then open, then paid. */
-export function customerInvoices(rows: Pick<Invoice, "status" | "daysLate" | "month">[]): CustomerInvoices {
-  const live = rows.filter((r) => r.status !== "void" && r.status !== "draft");
+/** One customer's invoices on the Customers list: overdue first, then open, then paid. One closed by a
+ * credit note with nothing received is none of them (as in Payments). */
+export function customerInvoices(rows: (Pick<Invoice, "status" | "daysLate" | "month"> & Partial<Pick<Invoice, "amountPaidSek" | "creditedSek" | "paidOutOfBand">>)[]): CustomerInvoices {
+  const onlyCredited = (r: (typeof rows)[number]) => r.status === "paid" && Number(r.creditedSek) > 0 && !Number(r.amountPaidSek) && !r.paidOutOfBand;
+  const live = rows.filter((r) => r.status !== "void" && r.status !== "draft" && !onlyCredited(r));
   const open = live.filter((r) => r.status === "open" || r.status === "uncollectible");
   const late = open.reduce((n, r) => Math.max(n, r.daysLate), 0);
   const latestMonth = live.map((r) => r.month ?? "").sort().pop() || undefined;
