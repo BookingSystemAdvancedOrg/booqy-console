@@ -322,3 +322,41 @@ def test_an_earlier_month_counts_its_last_snapshot_not_a_later_row_without_one(t
     finance.put_item(Item={"PK": f"TENANT#{tenant}", "SK": "DAY#2026-10-31", "smsParts": 3})
     status, body = call("GET /platform/finance/overview", query={"from": "2026-10-01", "to": "2026-10-31"})
     assert body["kpis"]["recurringSek"] == 2980
+
+
+@pytest.mark.parametrize("row,credit,paid,collected", [
+    # credited in full while open: Stripe says paid, nothing came in
+    ({"amountPaidSek": 0}, {"totalSek": "1237.50", "postPaymentSek": 0}, 0, 0),
+    ({"amountPaidSek": 0}, {"totalSek": "1237.50", "postPaymentSek": 0, "paidOutOfBand": True}, 0, 0),
+    # paid by card
+    ({"amountPaidSek": "1237.50"}, None, 1, 990),
+    # a part credited while open, the rest paid
+    ({"amountPaidSek": "990.00"}, {"totalSek": "247.50", "postPaymentSek": 0}, 1, 792),
+    # paid, then credited to the balance: the money stays; paid, then refunded: it does not
+    ({"amountPaidSek": "1237.50"}, {"totalSek": "1237.50", "postPaymentSek": "1237.50"}, 1, 990),
+    ({"amountPaidSek": "1237.50"}, {"totalSek": "1237.50", "refundedSek": "1237.50", "postPaymentSek": "1237.50"}, 1, 0),
+    ({"amountPaidSek": "1237.50"}, {"totalSek": "247.50", "refundedSek": "247.50", "postPaymentSek": "247.50"}, 1, 792),
+    # marked as paid outside Stripe, with and without Stripe's own amount
+    ({"amountPaidSek": 0, "paidOutOfBand": True}, None, 1, 990),
+    ({"amountPaidSek": "1237.50", "paidOutOfBand": True}, None, 1, 990),
+    ({"amountPaidSek": 0, "paidOutOfBand": True}, {"totalSek": "247.50", "postPaymentSek": 0}, 1, 792),
+    ({"amountPaidSek": 0, "paidOutOfBand": True}, {"totalSek": "247.50", "postPaymentSek": "247.50"}, 1, 990),
+    # settled by the customer's own balance: paid, nothing new came in
+    ({"amountPaidSek": 0}, None, 1, 0),
+])
+def test_payments_counts_as_paid_only_what_was_paid(two_tenants, finance, row, credit, paid, collected):  # noqa: F811
+    from test_billing import _ago, _ledger
+    tenant, _other = two_tenants
+    credit = dict(credit or {})
+    row = {**row, **({"paidOutOfBand": True} if credit.pop("paidOutOfBand", None) else {})}
+    _ledger(finance, tenant, "in_x", status="paid", dueDate=_ago(3), amountRemainingSek=Decimal(0),
+            **{k: Decimal(val) if not isinstance(val, bool) else val for k, val in row.items()})
+    if credit:
+        finance.put_item(Item={"PK": f"TENANT#{tenant}", "SK": "CREDIT#2026-10-20#cn_1", "creditNoteId": "cn_1", "invoiceId": "in_x",
+                               "refundedSek": Decimal(0), **{k: Decimal(val) for k, val in credit.items()}})
+    period = {"from": "2026-10-01", "to": "2026-10-31"}
+    _, body = call("GET /platform/finance/invoices", query=period)
+    s = body["summary"]
+    assert (s["invoices"], s["paid"], s["collectedSek"]) == (1, paid, collected)
+    _, only = call("GET /platform/finance/invoices", query={**period, "status": "paid"})
+    assert len(only["invoices"]) == paid == only["summary"]["paid"]          # the chip and its list agree

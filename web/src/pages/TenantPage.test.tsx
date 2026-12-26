@@ -178,6 +178,22 @@ describe("Customer page Users tab: every account", () => {
     expect(mocks.deleteUser).toHaveBeenCalledWith("t1", "s1");
   });
 
+  it("says when invoices still go to the person disabled or removed", async () => {
+    const text = "Invoices still go to anna@roma.se. Change the billing email on the Overview tab.";
+    mocks.disableUser.mockReset().mockResolvedValueOnce({ getsInvoices: true }).mockResolvedValue({ getsInvoices: false });
+    mocks.deleteUser.mockReset().mockResolvedValue({ deleted: "u1", getsInvoices: true });
+    await openUsers();
+    await userEvent.click(inline("Disable")[0]);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    await userEvent.click(inline("Disable")[2]);
+    expect(await screen.findByText("Kim is disabled and signed out.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(text)).not.toBeInTheDocument());
+    await userEvent.click(inline("Remove")[0]);
+    await userEvent.type(screen.getByRole("textbox", { name: /Type anna@roma.se/ }), "anna@roma.se");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove owner" }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it("keeps the only active owner", async () => {
     await openUsers([users[0], { ...users[1], status: "disabled" }, users[2]]);
     expect(inline("Remove")[0]).toBeDisabled();

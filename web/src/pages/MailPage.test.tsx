@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import MailPage from "./MailPage";
@@ -6,13 +6,14 @@ import { api, ApiError } from "../api";
 
 vi.mock("../api", async (orig) => ({
   ...(await orig<typeof import("../api")>()),
-  api: { mailTemplate: vi.fn(), mailRecipients: vi.fn(), mailPreview: vi.fn(), newsletters: vi.fn(), newsletter: vi.fn(), resumeNewsletter: vi.fn() },
+  api: { mailTemplate: vi.fn(), mailRecipients: vi.fn(), mailPreview: vi.fn(), newsletters: vi.fn(), newsletter: vi.fn(), resumeNewsletter: vi.fn(), operators: vi.fn() },
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.mailTemplate).mockResolvedValue({ senderName: "Booqy", from: "news@booqy.se", replyTo: "hej@booqy.se" } as never);
   vi.mocked(api.mailRecipients).mockResolvedValue({ count: 2, recipients: [] });
+  vi.mocked(api.operators).mockResolvedValue({ operators: [{ username: "op-1", name: "Anna A", email: "anna@booqy.test" }], canChangeEmail: false } as never);
 });
 
 describe("MailPage: the preview", () => {
@@ -68,5 +69,31 @@ describe("MailPage: a stalled send", () => {
     expect(screen.getAllByText("Stopped").length).toBeGreaterThan(0);
     fireEvent.click(await screen.findByRole("button", { name: "Resume sending" }));
     expect(api.resumeNewsletter).toHaveBeenCalledWith("n1");
+  });
+});
+
+describe("MailPage: who sent it", () => {
+  it("shows the operator's name, never the id", async () => {
+    const letter = (newsletterId: string, createdBy: string) => ({ newsletterId, subject: `News ${newsletterId}`, body: "Hej", status: "sent" as const,
+      createdAt: "2026-12-01T10:00:00Z", createdBy, recipientCount: 2, sentCount: 2, failedCount: 0 });
+    vi.mocked(api.newsletters).mockResolvedValue([letter("n1", "op-1"), letter("n2", "op-gone")]);
+    vi.mocked(api.newsletter).mockResolvedValue({ newsletter: letter("n1", "op-1"), recipients: [] });
+    render(<MemoryRouter initialEntries={["/mail?tab=sent"]}><MailPage /></MemoryRouter>);
+    expect(await screen.findByText("Anna A")).toBeInTheDocument();
+    expect(screen.getByText("A former operator")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "News n1" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Anna A")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/op-1|op-gone/);
+  });
+
+  it("names who last saved the brand template", async () => {
+    vi.mocked(api.mailTemplate).mockResolvedValue({
+      senderName: "Booqy", from: "news@booqy.se", replyTo: "hej@booqy.se", accentColor: "#1a120e", signature: "", footer: "",
+      logo: { kind: "booqy" }, updatedAt: "2026-12-01T10:00:00Z", updatedBy: "op-1",
+    } as never);
+    vi.mocked(api.mailPreview).mockResolvedValue({ subject: "s", html: "<p>Hej</p>", text: "Hej" });
+    render(<MemoryRouter initialEntries={["/mail?tab=brand-template"]}><MailPage /></MemoryRouter>);
+    expect(await screen.findByText(/^Last saved .* by Anna A$/)).toBeInTheDocument();
   });
 });

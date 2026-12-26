@@ -132,6 +132,12 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 121, text: "Reset two-step login" },
   { n: 122, text: "Activity in plain English" },
   { n: 123, text: "Off-white background" },
+  { n: 124, text: "Customer billing tab" },
+  { n: 125, text: "Payments status amounts" },
+  { n: 126, text: "Finance daily export" },
+  { n: 127, text: "Customer invoice recipient" },
+  { n: 128, text: "Newsletter sender names" },
+  { n: 129, text: "Help on reminders" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;
