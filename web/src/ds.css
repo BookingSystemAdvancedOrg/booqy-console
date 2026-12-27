@@ -83,7 +83,7 @@
   --liquid-sheen: linear-gradient(180deg, rgb(var(--bq-snow-rgb) / 0.46), rgb(var(--bq-snow-rgb) / 0.08) 38%, rgb(var(--bq-snow-rgb) / 0) 62%);
   --liquid-depth: 0 28px 64px -30px rgb(26 18 14 / 0.5), 0 2px 8px -3px rgb(26 18 14 / 0.14);
   --liquid-edge-dark: inset 0 1px 0 transparent, inset 0 0 0 1px transparent, inset 0 12px 28px -18px rgb(246 241 234 / 0.14);
-  --liquid-sheen-dark: linear-gradient(180deg, rgb(246 241 234 / 0.12), rgb(246 241 234 / 0.02) 40%, rgb(246 241 234 / 0) 62%);
+  --liquid-sheen-dark: linear-gradient(transparent, transparent); /* dark surfaces are flat */
   /* Fields: a visible glass well with a 1 px line and a focus ring (AA). */
   --field-bg: rgb(226 214 199 / 0.58);
   --field-bg-focus: rgb(var(--bq-snow-rgb) / 0.86);
@@ -131,7 +131,7 @@
   --glass-modal: rgba(36, 25, 19, 0.9);
   --glass-border: transparent;
   --glass-highlight: rgba(213, 196, 174, 0.22);
-  --glass-text-bg: rgba(26, 18, 14, 0.58);
+  --glass-text-bg: var(--bq-surface, #221c1b);
   --glass-surface: rgba(42, 29, 22, 0.5);
   --glass-fill: rgba(58, 36, 24, 0.42);
   --liquid-edge: var(--liquid-edge-dark);
