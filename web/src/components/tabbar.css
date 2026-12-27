@@ -30,33 +30,27 @@
     position: relative; isolation: isolate; flex: none;
     display: grid; place-items: center;
     width: 52px; height: 48px; padding: 0; border: 0; border-radius: var(--r-pill, 999px);
-    background: transparent; color: var(--ink); text-decoration: none;
+    background: transparent; color: var(--side-text); text-decoration: none;
     -webkit-tap-highlight-color: transparent;
     transition: color 200ms var(--ease-out);
   }
-  /* the chosen tab: a soft ink pill that springs in behind the icon */
+  /* the chosen tab: a soft fill behind a heavier icon */
   .tabbar__item::before {
     content: ""; position: absolute; inset: 2px 0; z-index: -1; border-radius: inherit;
-    background: var(--lacquer); box-shadow: var(--lacquer-rim);
+    background: var(--side-active);
     opacity: 0; transform: scale(0.55);
     transition: opacity 180ms var(--ease-out), transform 320ms var(--ease-spring);
   }
-  .tabbar__item.active { color: var(--bq-snow); }
-  :root[data-theme="dark"] .tabbar__item.active { color: #1a120e; }
+  .tabbar__item.active .icon { stroke-width: 2.4; }
   .tabbar__item.active::before { opacity: 1; transform: none; }
   .tabbar__item:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus); }
   .tabbar__icon { display: grid; place-items: center; line-height: 0; }
 
   /* the raised centre action: New customer */
-  .tabbar__new { width: 56px; height: 56px; margin-top: -22px; border-radius: 50%; color: var(--bq-snow); }
-  :root[data-theme="dark"] .tabbar__new { color: #1a120e; }
-  .tabbar__new::before {
-    inset: 0; opacity: 1; transform: none;
-    background: var(--lacquer);
-    box-shadow: var(--lacquer-rim), 0 0 0 4px transparent;
-  }
+  .tabbar__new { width: 56px; height: 56px; margin-top: -22px; border-radius: 50%; color: var(--on-cta); }
+  .tabbar__new::before { inset: 0; opacity: 1; transform: none; background: var(--cta); }
   .tabbar__new .icon { stroke-width: 2.2; }
-  .tabbar__new.active::before { box-shadow: var(--lacquer-rim); }
+  .tabbar__new.active::before { background: var(--cta-press); }
 
   /* the avatar: a ring when one of its pages is open */
   .tabbar__you .avatar { width: 32px; height: 32px; box-shadow: 0 0 0 1.5px transparent; transition: box-shadow 200ms var(--ease-out); }
@@ -134,11 +128,9 @@
     .ws-row:hover { background: rgb(58 36 24 / 0.06); }
     :root[data-theme="dark"] .ws-row:hover { background: rgb(213 196 174 / 0.08); }
   }
-  .ws-row.active { background: var(--lacquer); box-shadow: var(--lacquer-rim); color: var(--bq-snow); }
-  :root[data-theme="dark"] .ws-row.active { color: #1a120e; }
+  .ws-row.active { background: var(--side-active); font-weight: 700; }
   .ws-row:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus); }
-  .ws-row__icon { flex: none; color: var(--accent-ink, currentColor); }
-  .ws-row.active .ws-row__icon { color: inherit; }
+  .ws-row__icon { flex: none; color: inherit; }
   .ws-row__label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .ws-row--me { min-height: 64px; margin-top: 8px; padding: 0 14px 0 10px; border-radius: 20px; background: rgb(var(--bq-snow-rgb) / 0.42); box-shadow: inset 0 0 0 1px transparent; }
   :root[data-theme="dark"] .ws-row--me { background: rgb(213 196 174 / 0.06); box-shadow: inset 0 0 0 1px transparent; }

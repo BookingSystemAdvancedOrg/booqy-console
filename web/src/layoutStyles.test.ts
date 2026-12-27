@@ -42,10 +42,9 @@ describe("audit layout fixes", () => {
   it("greys disabled primary buttons in dark mode too, after the lacquer rules (194)", () => {
     const disabled = styles.indexOf(':root[data-theme="dark"] .btn.btn--primary:disabled:not(.save-btn--done)');
     expect(disabled).toBeGreaterThan(-1);
-    const lacquerDark = styles.indexOf(':root[data-theme="dark"] .btn--primary, :root[data-theme="dark"] .chip--on');
-    const flatDark = styles.indexOf(':root[data-theme="dark"] .btn--primary { background: #f6f1ea;');
-    expect(disabled).toBeGreaterThan(lacquerDark);
-    expect(disabled).toBeGreaterThan(flatDark);
+    const cta = styles.indexOf(".btn--primary { background: var(--cta);");
+    expect(cta).toBeGreaterThan(-1);
+    expect(disabled).toBeGreaterThan(cta);
     const rule = styles.slice(disabled, styles.indexOf("}", disabled));
     expect(rule).toContain("background: var(--glass-fill); color: var(--print-2); border-color: var(--paper-line); box-shadow: none;");
   });

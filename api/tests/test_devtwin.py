@@ -935,9 +935,10 @@ def test_the_waitlist_is_switched_on_even_when_its_queue_view_fails(twin, tenant
 
 
 def test_the_test_evening_skips_christmas_and_new_year(twin, tenant, monkeypatch):
-    monkeypatch.setattr(devtwin, "_today", lambda tz: date(2026, 11, 24))
+    year = date.today().year + 1   # always ahead of the real clock, which the fake checks the start against
+    monkeypatch.setattr(devtwin, "_today", lambda tz: date(year, 11, 24))
     _seed(tenant)
-    assert list(twin.events) == ["testkvall20261226"]
+    assert list(twin.events) == [f"testkvall{year}1226"]
 
 
 # ------------------------------------------------ review fixes (2026-11-24)

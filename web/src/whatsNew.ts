@@ -138,6 +138,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 127, text: "Customer invoice recipient" },
   { n: 128, text: "Newsletter sender names" },
   { n: 129, text: "Help on reminders" },
+  { n: 130, text: "Buttons and menus" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;

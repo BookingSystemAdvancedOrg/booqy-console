@@ -140,6 +140,8 @@
     padding: 6px 8px; white-space: normal; text-align: center; line-height: 1.15;
   }
   .tabs[data-glide="track"] > :is(button, a) .tab__n { margin-left: 0; }
+  /* four tabs: two by two, never one left alone on its own line */
+  .tabs[data-glide="track"]:has(> :is(button, a):nth-of-type(4):last-of-type) { grid-template-columns: repeat(2, 1fr); }
   .toolbar > .input.search { flex: 1 1 100%; width: 100%; max-width: none; }
 }
 
