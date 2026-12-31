@@ -1061,12 +1061,14 @@ def test_a_developers_draft_called_testkvall_is_never_published(twin, tenant):
 
 
 def test_a_cancelled_seed_evening_on_the_same_day_gets_the_next_day(twin, tenant, monkeypatch):
-    monkeypatch.setattr(devtwin, "_today", lambda tz: date(2026, 11, 24))
-    twin.events["testkvall20261226"] = {"eventId": "testkvall20261226", "title": "Testkväll", "status": "cancelled",
-                                        "version": 2, "nextOccurrence": "2026-12-26T18:00:00Z"}
+    year = date.today().year + 1   # always ahead of the real clock, as above
+    monkeypatch.setattr(devtwin, "_today", lambda tz: date(year, 11, 24))
+    taken, free = f"testkvall{year}1226", f"testkvall{year}1227"
+    twin.events[taken] = {"eventId": taken, "title": "Testkväll", "status": "cancelled",
+                          "version": 2, "nextOccurrence": f"{year}-12-26T18:00:00Z"}
     _seed(tenant)
-    assert twin.events["testkvall20261227"]["status"] == "published"
-    assert twin.events["testkvall20261226"]["status"] == "cancelled"
+    assert twin.events[free]["status"] == "published"
+    assert twin.events[taken]["status"] == "cancelled"
 
 
 def test_a_developers_fake_seller_details_stay_and_real_contacts_go(twin, tenant, aws):
