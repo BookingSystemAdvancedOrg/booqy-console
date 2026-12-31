@@ -35,6 +35,7 @@ KINDS = ("kok", "dryck", "annat")
 PROTOCOLS = ("star", "epson")
 SIM = "sim"
 MAX_DEVICES = 12
+SECRET_CHARS = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # as printing._SECRET_CHARS
 NAME_MAX = 40
 OFFLINE_SECONDS = 120   # as printing.OFFLINE_SECONDS: no poll for this long = not connected
 JOB_TTL_DAYS = 30
@@ -255,12 +256,17 @@ def add_printer(req) -> tuple[int, dict]:
         raise ApiError(409, "too_many_printers", f"A location can have {MAX_DEVICES} printers. Remove one first.")
     now = _now()
     device_id = uuid.uuid4().hex
-    secret = None if protocol == SIM else secrets.token_urlsafe(32)
+    # Same as new_secret, username and _login in application shared/printing.py:
+    # Epson takes at most 30 characters and logs in with HTTP Digest.
+    secret = None if protocol == SIM else "".join(secrets.choice(SECRET_CHARS) for _ in range(24))
+    username = device_id[:12]
     item = {"PK": f"LOCATION#{location_id}", "SK": f"DEVICE#{device_id}", "deviceId": device_id,
             "deviceKey": device_id, "tenantId": tenant_id, "locationId": location_id, "name": name, "kind": kind,
             "protocol": protocol, "createdAt": _iso(now), "createdBy": f"operator:{req.actor}"}
     if secret:
         item["secretHash"] = hashlib.sha256(secret.encode("utf-8")).hexdigest()
+        if protocol == "epson":
+            item["digestHa1"] = hashlib.md5(f"{username}:booqy:{secret}".encode(), usedforsecurity=False).hexdigest()
     client("dynamodb").put_item(TableName=print_table(), Item=to_ddb(item), ConditionExpression="attribute_not_exists(PK)")
     _sync(tenant_id, location_id, now, printer_id=device_id, auto=True)
     write_audit(tenant_id, "printer_added", req.actor,
@@ -270,7 +276,7 @@ def add_printer(req) -> tuple[int, dict]:
         server = env("PRINT_SERVER_URL", "")
         if protocol == "epson":
             server = server.replace("/print/cloudprnt", "/print/epson")
-        out.update(username=device_id, secret=secret, serverUrl=f"{server}/{device_id}" if server else None)
+        out.update(username=username, secret=secret, serverUrl=f"{server}/{device_id}" if server else None)
     return 201, out
 
 

@@ -2,6 +2,7 @@
 (app/printers.py) against the application's Print table rows."""
 
 import hashlib
+import re
 from datetime import datetime, timedelta, timezone
 
 import boto3
@@ -67,7 +68,7 @@ def test_add_returns_the_secret_once_and_marks_the_sync(aws, tenant):
     status, body = call(ADD, _path(tenant, loc), {"name": "Baren", "kind": "dryck"})
     assert status == 201, body
     device_id = body["printer"]["deviceId"]
-    assert body["username"] == device_id and body["secret"]
+    assert body["username"] == device_id[:12] and re.fullmatch(r"[A-Za-z0-9]{24}", body["secret"])
     assert body["serverUrl"] == f"https://api.example.se/print/cloudprnt/{device_id}"
     row = _print().get_item(Key={"PK": f"LOCATION#{loc}", "SK": f"DEVICE#{device_id}"})["Item"]
     assert row["secretHash"] == hashlib.sha256(body["secret"].encode()).hexdigest() and "secret" not in row
