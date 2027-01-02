@@ -218,6 +218,23 @@ Disconnect forgets the token in that environment only; it is not revoked at
 Google (that would cut off the other environment too). To remove Booqy
 entirely, remove its access in the Google account.
 
+### SEB (bank charges)
+
+Booked charges on the company account come in by themselves through Enable
+Banking (`api/src/app/banklink.py`), which only reads. One-time setup, by the
+owner:
+
+1. At [enablebanking.com](https://enablebanking.com/) register a **production**
+   application with the redirect URL `https://admin.booqy.se/costs/bank`, then
+   press **Activate by linking accounts** and link the company account at SEB
+   (without a contract only linked accounts can be read).
+2. Add `bank_app_id` (the application ID) and `bank_private_key` (the whole
+   private key, PEM) to prod's Drive secret, next to the values already there.
+3. In the console: **AWS costs**, **Connect SEB**, approve with BankID.
+
+The consent lasts at most 180 days; the console warns 14 days before. Dev never
+connects to a bank.
+
 ## Local development
 
 ```bash

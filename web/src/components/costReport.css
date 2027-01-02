@@ -108,3 +108,12 @@ body:has(.cost-popup) :is(.booqy-update, .booqy-updated, #booqy-shell-update) { 
 .bank__total { margin-left: auto; font: 750 17px/1.2 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bank__month > * + * { margin-top: 10px; }
 .bank__part { color: var(--print-2); font-size: 14px; }
+.bank__link, .bank__over { display: grid; gap: 10px; }
+.bank__link code { overflow-wrap: anywhere; }
+.bank__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.bank__off { min-height: 44px; font-size: 14px; }
+.bank__over h3 { margin: 4px 0 0; font-size: 14px; }
+.bank__over ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.bank__over li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.bank__over li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.bank__change { color: var(--print-2); font-size: 13px; font-variant-numeric: tabular-nums; }

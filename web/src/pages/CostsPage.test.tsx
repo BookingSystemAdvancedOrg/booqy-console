@@ -266,5 +266,57 @@ describe("AWS costs page", () => {
       expect(await screen.findByText(/Pick the account statement as a PDF from SEB/)).toBeInTheDocument();
       expect(upload).not.toHaveBeenCalled();
     });
+
+    it("goes to SEB to connect", async () => {
+      status.mockResolvedValue(drive({ link: { state: "disconnected" } }));
+      vi.spyOn(api, "costBankConnect").mockResolvedValue({ url: "https://bank.example/approve" });
+      const go = vi.spyOn(browser, "go").mockImplementation(() => {});
+      show();
+      fireEvent.click(await screen.findByRole("button", { name: "Connect SEB" }));
+      await waitFor(() => expect(go).toHaveBeenCalledWith("https://bank.example/approve"));
+    });
+
+    it("hands what SEB sent back over once and clears it from the history", async () => {
+      const callback = vi.spyOn(api, "costBankCallback").mockResolvedValue(drive());
+      render(<StrictMode><MemoryRouter initialEntries={[{ pathname: "/costs", state: { bank: "?code=seb-code&state=st" } }]}><CostsPage /><Where /></MemoryRouter></StrictMode>);
+      await picker();
+      expect(callback.mock.calls).toEqual([[{ code: "seb-code", state: "st" }]]);
+    });
+
+    it("fetches when due, warns before the consent ends and shows the overview", async () => {
+      const link = { state: "connected" as const, until: "2026-12-20", soon: true, account: "1234", fetched: null, due: true };
+      status.mockResolvedValue(drive({ link }));
+      const fetch = vi.spyOn(api, "costBankFetch").mockResolvedValue(drive({
+        link: { ...link, due: false, fetched: "2026-12-10T08:00:00Z" }, bank: [month({ source: "bank", complete: false })],
+        overview: { months: [{ month: "2026-12", total: "150.00", change: null }, { month: "2026-11", total: "100.00", change: "-20.00" }],
+          recurring: [{ name: "ACME AB", amount: "100.00" }] },
+      }));
+      show();
+      expect(await screen.findByText("ACME AB")).toBeInTheDocument();
+      expect(fetch.mock.calls).toEqual([[{ auto: true }]]);
+      expect(screen.getByText(/The consent at SEB ends/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Renew" })).toBeInTheDocument();
+      expect(screen.getByText("so far")).toBeInTheDocument();
+      expect(screen.getByText(/down 20,00/)).toBeInTheDocument();
+      expect(screen.getByText(/The rest is fetched from SEB/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Fetch now" }));
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    });
+
+    it("asks which account, and says when the consent ended", async () => {
+      status.mockResolvedValue(drive({ link: { state: "pick", accounts: [{ id: 0, last4: "1234" }, { id: 1, last4: "9999" }] } }));
+      const fetch = vi.spyOn(api, "costBankFetch").mockResolvedValue(drive({ link: { state: "ended", until: "2026-12-01" } }));
+      show();
+      fireEvent.click(await screen.findByRole("button", { name: "Account ending 9999" }));
+      expect(await screen.findByRole("button", { name: "Connect SEB again" })).toBeInTheDocument();
+      expect(fetch).toHaveBeenCalledWith({ account: 1 });
+    });
+
+    it("says what the account owner adds when the values are missing", async () => {
+      status.mockResolvedValue(drive({ link: { state: "not_configured" } }));
+      show();
+      expect(await screen.findByText("bank_private_key")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Connect SEB" })).not.toBeInTheDocument();
+    });
   });
 });

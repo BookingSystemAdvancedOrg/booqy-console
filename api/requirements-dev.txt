@@ -3,3 +3,5 @@ moto[dynamodb,cognitoidp,stepfunctions,secretsmanager,s3,route53]>=5.0
 pytest>=8
 pytest-xdist>=3
 pillow==12.2.0
+pypdf==7.4.2
+cryptography==50.0.2

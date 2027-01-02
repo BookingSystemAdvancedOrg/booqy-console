@@ -197,6 +197,8 @@ def drive_status():
     status, body = call(DRIVE, sub="sub-1")
     assert status == 200, body
     assert body.pop("bank") == []                                       # test_bank.py
+    assert body.pop("overview") == {"months": [], "recurring": []}      # test_bank.py
+    assert body.pop("link")["state"] in ("not_configured", "demo")      # test_banklink.py
     return body
 
 

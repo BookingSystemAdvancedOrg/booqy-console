@@ -19,7 +19,7 @@ const read = (path: string) => readFileSync(join(SRC, path), "utf8");
 const MAIN = read("main.tsx");
 
 // Routes that only redirect and need no help of their own.
-const REDIRECTS = ["/download"];
+const REDIRECTS = ["/costs/bank", "/download"];
 
 function appRoutes(): string[] {
   return [...MAIN.matchAll(/<Route\s+path="([^"]+)"/g)].map((m) => m[1]).filter((p) => p !== "*");

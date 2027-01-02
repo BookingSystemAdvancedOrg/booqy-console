@@ -13,7 +13,7 @@ itself).
 OAuth 2.0 web client, scope drive.file only, offline access, PKCE. The secret
 COST_REPORT_DRIVE_SECRET_ARN holds {client_id, client_secret} (filled in by
 the owner) and refresh_token (written here on connect). Neither is ever
-logged or returned. The redirect URI is PLATFORM_ADMIN_APP_URL (the console's
+logged or returned. The same secret holds the bank's two values (banklink.py). The redirect URI is PLATFORM_ADMIN_APP_URL (the console's
 own address, https://admin.<platform domain>) + "/costs".
 
 Rows in the finance table (item level only):
@@ -41,6 +41,7 @@ Routes:
     POST /platform/cost-report/drive/callback    {code, state}
     POST /platform/cost-report/drive/disconnect
     POST /platform/cost-report/drive/upload      {month}, or {statement} from the bank (bank.py)
+With {bank: true} the POSTs act on the bank connection instead (banklink.py).
 """
 
 import base64
@@ -110,22 +111,30 @@ def _redirect_uri() -> str:
     return f"{base}/costs" if base else ""
 
 
-def _secret() -> dict | None:
-    """The secret's content, or None while Drive isn't set up (no ARN, no
-    console address, or the owner hasn't filled in the client yet)."""
-    if not _secret_arn() or not _redirect_uri():
-        return None
+def _secret_value() -> dict:
+    """Everything in the secret: Drive's values and the bank's (banklink.py)."""
+    if not _secret_arn():
+        return {}
     sm = client("secretsmanager")
     try:
         raw = sm.get_secret_value(SecretId=_secret_arn()).get("SecretString") or ""
     except sm.exceptions.ResourceNotFoundException:      # created empty: no value yet
-        return None
+        return {}
     try:
-        value = json.loads(raw)
+        value = json.loads(raw or "{}")
     except ValueError:
         log.warning("the Drive secret is not JSON")
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _secret() -> dict | None:
+    """The secret's content, or None while Drive isn't set up (no ARN, no
+    console address, or the owner hasn't filled in the client yet)."""
+    if not _redirect_uri():
         return None
-    if not isinstance(value, dict) or not value.get("client_id") or not value.get("client_secret"):
+    value = _secret_value()
+    if not value.get("client_id") or not value.get("client_secret"):
         return None
     return value
 
@@ -534,6 +543,16 @@ def _withdraw_earlier(secret: dict) -> list[str]:
 
 
 def upload_task(event: dict) -> dict:
+    """The AWS report, then the bank (banklink.py): neither stops the other."""
+    from . import banklink
+    try:
+        result = _upload_reports()
+    finally:
+        fetched = banklink.task()
+    return {**result, "bank": fetched} if fetched else result
+
+
+def _upload_reports() -> dict:
     secret = _secret()
     if secret is None:
         return {"status": "not_configured"}
@@ -593,11 +612,20 @@ def status() -> dict:
 
 
 def get_status(req):
-    from . import bank                          # bank.py builds on this module
-    return 200, {**status(), "bank": bank.months()}
+    from . import bank, banklink                # both build on this module
+    rows = bank.rows()
+    return 200, {**status(), "bank": bank.months(rows), "overview": bank.overview(rows), "link": banklink.status()}
+
+
+def _for_bank(req) -> bool:
+    """The bank connection shares these routes: API Gateway lists them one by one."""
+    return (req.body or {}).get("bank") is True
 
 
 def connect(req):
+    if _for_bank(req):
+        from . import banklink
+        return banklink.connect(req)
     sub = operator_sub(req)
     secret = _configured()
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
@@ -612,6 +640,10 @@ def connect(req):
 
 
 def callback(req):
+    if _for_bank(req):
+        from . import banklink
+        banklink.callback(req)
+        return get_status(req)
     sub = operator_sub(req)
     secret = _configured()
     code, state = (req.body or {}).get("code"), (req.body or {}).get("state")
@@ -644,6 +676,10 @@ def callback(req):
 def disconnect(req):
     """Forgets the token. Not revoked at Google: that would also cut off the
     other environment, which shares the Google project."""
+    if _for_bank(req):
+        from . import banklink
+        banklink.disconnect(req)
+        return get_status(req)
     secret = _configured()
     if secret.get("refresh_token"):
         _save_secret({k: v for k, v in secret.items() if k != "refresh_token"})
@@ -653,6 +689,10 @@ def disconnect(req):
 
 
 def upload_now(req):
+    if _for_bank(req):
+        from . import banklink
+        banklink.fetch_now(req)
+        return get_status(req)
     secret = _configured()
     month = (req.body or {}).get("month")
     statement = "statement" in (req.body or {})

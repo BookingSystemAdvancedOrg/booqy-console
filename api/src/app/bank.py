@@ -2,12 +2,12 @@
 
     AWS / <YYYY> / <MM> / SEB_<YYYY>-<MM>.pdf
 
-The operator downloads the account statement (Kontoutdrag, PDF) from SEB
-Business Arena and drops it on the console's AWS costs page. Nothing talks to
-the bank. <YYYY>/<MM> is the month the bank booked the charge, so the AWS
+The charges come from SEB by themselves (banklink.py), or the operator
+downloads the account statement (Kontoutdrag, PDF) from SEB Business Arena and
+drops it on the console's AWS costs page. <YYYY>/<MM> is the month the bank booked the charge, so the AWS
 invoices of November's use (paid 2 December) are in SEB_<year>-12.
 
-Exact or nothing: every row must carry the account from the balance before it
+Exact or nothing: every row of a statement must carry the account from the balance before it
 to the balance printed on it, and the last one must be the closing balance. A
 row that is missing or misread breaks that chain, and then nothing is saved.
 
@@ -17,7 +17,10 @@ any other says "Underlag saknas". Money coming in is only counted, not kept.
 Rows in the finance table:
     COSTREPORT / BANK#<month>   from, to, complete, opening, closing, charges
                                 [{date, text, amount}], incoming, at, actor,
-                                fileId, url (no account number)
+                                fileId, url, sent (the `at` that Drive has),
+                                source (statement, also when missing, or bank),
+                                checked (against the bank's balances; without it
+                                no opening or closing). No account number.
 
 Routes (drive.py, so the console needs no new address):
     GET  /platform/cost-report/drive          ... bank: [month, newest first]
@@ -31,6 +34,7 @@ import json
 import re
 from datetime import date
 from decimal import Decimal
+from statistics import median
 
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
@@ -43,6 +47,7 @@ MAX_BYTES = 3_000_000
 MAX_PAGES = 60
 MAX_CHARGES = 2000              # a month; the row stays well under DynamoDB's 400 kB
 SHOWN_MONTHS = 13
+OVERVIEW_MONTHS = 6
 INVOICE_MONTHS = 4              # the month charged and the three before it
 BEFORE_DAYS, AFTER_DAYS = 3, 45  # a charge may come this long before or after the invoice date
 
@@ -53,6 +58,9 @@ _BALANCE = re.compile(rf"^(Ingående|Utgående) saldo \({_DATE}\) (-?[\d ]+,\d\d
 _ROW = re.compile(rf"^({_DATE}) {_DATE} (.+)$")
 _AMOUNT = re.compile(r"-?\d{1,3}( \d{3})*,\d\d")
 _AWS = re.compile(r"^(AMAZON WEB S|AWS\b)", re.IGNORECASE)
+# What banks write around a supplier's name: "Kortköp 261224 ACME" and "ACME /26-12-24".
+_BEFORE = re.compile(r"^(?:kortköp|köp|kortbetalning)\s+(?:\d{6}\s+)?", re.IGNORECASE)
+_AFTER = re.compile(r"(?:[\s/,]+(?:(?:20)?\d{2}-\d{2}-\d{2}|\d+))+$")
 
 
 def _unreadable() -> ApiError:
@@ -137,7 +145,7 @@ def by_month(statement: dict) -> list[dict]:
         out.append({
             "month": month, "from": max(first, statement["from"]), "to": min(last, statement["to"]),
             "complete": statement["from"] <= first and last <= statement["to"] and statement["created"] > last,
-            "opening": str(opening), "closing": str(balance),
+            "opening": str(opening), "closing": str(balance), "source": "statement", "checked": True,
             "charges": [{"date": d, "text": t, "amount": str(-a)} for d, t, a, _b in rows if a < 0],
             "incoming": sum(1 for r in rows if r[2] > 0),
         })
@@ -172,12 +180,15 @@ def pdf_bytes(row: dict) -> bytes:
     pages = [pdf.Page()]
     pages[0].text(left, 790, f"Kostnader på bankkontot {reports.month_name_sv(row['month'])}", 17, bold=True)
     y = 764
-    status = "Hela månaden" if row["complete"] else "Del av månaden: ladda upp kontoutdraget igen när månaden är slut"
+    later = "resten hämtas från banken" if row.get("source") == "bank" else \
+        "ladda upp kontoutdraget igen när månaden är slut"
+    status = "Hela månaden" if row["complete"] else f"Del av månaden: {later}"
+    balance = (f"{reports.kr(Decimal(row['opening']))} in, {reports.kr(Decimal(row['closing']))} ut. "
+               "Varje rad är kontrollerad mot bankens saldo.") if row.get("checked", True) else \
+        "Inte kontrollerat: banken lämnade inget saldo att räkna raderna mot."
     for label, value in (("Företag", f"{reports.ORG['name']}, org.nr {reports.ORG['orgNumber']}"),
                          ("Bank", "SEB, företagskonto (SEK)"), ("Period", f"{row['from']} till {row['to']}"),
-                         ("Status", status),
-                         ("Saldo", f"{reports.kr(Decimal(row['opening']))} in, {reports.kr(Decimal(row['closing']))} ut. "
-                                   "Varje rad är kontrollerad mot bankens saldo.")):
+                         ("Status", status), ("Saldo", balance)):
         pages[0].text(left, y, label, 10, bold=True)
         pages[0].text(left + 80, y, value, 10)
         y -= 15
@@ -235,26 +246,75 @@ def _key(month: str) -> str:
 
 def _keep(row: dict, actor: str) -> dict:
     """Saves the month. A file that shows less of it than the one before is refused:
-    charges already in the bookkeeping would silently disappear."""
+    charges already in the bookkeeping would silently disappear. A statement of
+    the whole month always replaces what was fetched from the bank."""
     had = drive._get(_key(row["month"]))
-    if had and (row["from"] > had["from"] or row["to"] < had["to"]):
+    wins = had.get("source") == "bank" and row["complete"]
+    if had and not wins and (row["from"] > had["from"] or row["to"] < had["to"]):
         raise ApiError(409, "bank_older_file", f"An earlier file covers more of {row['month']} "
                                                f"({had['from']} to {had['to']}). Download the whole month from SEB.")
-    drive._set(_key(row["month"]), {**row, "at": now_iso(), "actor": actor})
-    return {**had, **row}
+    saved = {**row, "at": now_iso(), "actor": actor}
+    drive._set(_key(row["month"]), saved)
+    return {**had, **saved}
 
 
 def _view(row: dict) -> dict:
     charges, unpaid = matched(row)
     return {**{k: row.get(k) for k in ("month", "from", "to", "complete", "at", "url")},
+            "source": row.get("source") or "statement",
             "total": str(total(row)), "charges": charges, "missing": sum(1 for c in charges if not c["invoice"]),
             "notCharged": [{"number": i.number, "total": str(i.sek["total"])} for i in unpaid]}
 
 
-def months() -> list[dict]:
-    rows = query_all(TableName=reports.finance_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :b)",
-                     ExpressionAttributeValues={":pk": {"S": reports.PK}, ":b": {"S": "BANK#"}})
-    return [_view(r) for r in sorted(rows, key=lambda r: r["month"], reverse=True)[:SHOWN_MONTHS]]
+def rows() -> list[dict]:
+    """The saved months, newest first."""
+    found = query_all(TableName=reports.finance_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :b)",
+                      ExpressionAttributeValues={":pk": {"S": reports.PK}, ":b": {"S": "BANK#"}})
+    return sorted(found, key=lambda r: r["month"], reverse=True)
+
+
+def months(saved: list[dict]) -> list[dict]:
+    return [_view(r) for r in saved[:SHOWN_MONTHS]]
+
+
+def supplier(text: str) -> str:
+    """The name without what changes from one charge to the next (date, number)."""
+    return _AFTER.sub("", _BEFORE.sub("", text)).strip() or text
+
+
+def overview(saved: list[dict]) -> dict:
+    """{months: [{month, total, change}], recurring: [{name, amount}]}, newest month
+    first. A change is only told between two whole months next to each other.
+    Recurring: charged in at least 2 of the last 3 whole months; the usual amount
+    is the middle one of its monthly sums."""
+    by_month = {r["month"]: r for r in saved}
+    shown = []
+    for row in saved[:OVERVIEW_MONTHS]:
+        before = by_month.get(reports.shift(row["month"], -1))
+        comparable = before and row["complete"] and before["complete"]
+        shown.append({"month": row["month"], "total": str(total(row)),
+                      "change": str(total(row) - total(before)) if comparable else None})
+    names, sums = {}, {}
+    for row in [r for r in saved if r["complete"]][:3]:
+        for charge in row["charges"]:
+            name = supplier(charge["text"])
+            names.setdefault(name.casefold(), name)
+            month = sums.setdefault(name.casefold(), {})
+            month[row["month"]] = month.get(row["month"], reports.ZERO) + Decimal(charge["amount"])
+    recurring = [(names[key], Decimal(median(per.values())).quantize(Decimal("0.01")))
+                 for key, per in sums.items() if len(per) >= 2]
+    return {"months": shown, "recurring": [{"name": n, "amount": str(a)}
+                                           for n, a in sorted(recurring, key=lambda r: (-r[1], r[0]))]}
+
+
+def put(secret: dict, changed: list[dict]) -> None:
+    """Each month's PDF into Drive, over the one already there."""
+    there = drive._drive(secret)
+    for row in changed:
+        file = there.put_pdf(f"SEB_{row['month']}.pdf", drive.month_folder(there, row["month"]),
+                             row.get("fileId"), pdf_bytes(row))
+        drive._set(_key(row["month"]), {"fileId": file["id"], "sent": row["at"], "url": file.get("webViewLink")
+                                        or f"https://drive.google.com/file/d/{file['id']}/view"})
 
 
 def receive(req, secret: dict) -> None:
@@ -273,17 +333,12 @@ def receive(req, secret: dict) -> None:
     with drive._Busy() as free:
         if not free:
             raise ApiError(409, "drive_busy", "An upload is already running. Try again in a few minutes.")
-        rows = [_keep(row, req.actor) for row in cut]
-        log.info(json.dumps({"bank": "statement", "months": [r["month"] for r in rows], "actor": req.actor}))
+        saved = [_keep(row, req.actor) for row in cut]
+        log.info(json.dumps({"bank": "statement", "months": [r["month"] for r in saved], "actor": req.actor}))
         if not drive.uploads_here():
             return                                       # dev: read and shown, nothing reaches Drive
         try:
-            there = drive._drive(secret)
-            for row in rows:
-                file = there.put_pdf(f"SEB_{row['month']}.pdf", drive.month_folder(there, row["month"]),
-                                     row.get("fileId"), pdf_bytes(row))
-                drive._set(_key(row["month"]), {"fileId": file["id"], "url": file.get("webViewLink")
-                                                or f"https://drive.google.com/file/d/{file['id']}/view"})
+            put(secret, saved)
         except drive.DriveError as e:
             drive._record_error(e)
             raise ApiError(502, e.code, drive.ERRORS[e.code]) from e

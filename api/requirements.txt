@@ -6,3 +6,5 @@ pillow==12.2.0
 boto3[crt]==1.43.66
 # pypdf: reads the account statement from SEB (app/bank.py).
 pypdf==7.4.2
+# cryptography: signs the Enable Banking requests with the app's RSA key (app/banklink.py).
+cryptography==50.0.2
