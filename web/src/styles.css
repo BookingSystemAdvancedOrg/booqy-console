@@ -277,6 +277,8 @@ a:hover { text-decoration-thickness: 2px; }
   .btn--ghost:hover:not(:disabled) { background: var(--tonal-hover); }
   .btn--primary:hover:not(:disabled) { background: var(--cta-hover); }
   .btn--danger:hover:not(:disabled) { background: var(--ink-red-hover); }
+  /* red text keeps 4.5:1 on the deeper hover fill */
+  .btn.danger:not(.btn--ghost):hover:not(:disabled) { color: var(--ink-red-hover); }
 }
 .btn--primary:active:not(:disabled) { background: var(--cta-press); }
 .btn:disabled { background: var(--tonal); color: var(--print-2); }
@@ -1015,7 +1017,7 @@ html.is-busy .btn:disabled { opacity: .85; }
   --ground: #151010;
   --cta: #a8262e; --cta-hover: #bc313a; --cta-press: #8f1f27;
   --tonal: #322a28; --tonal-hover: #3f3533;
-  --btn-fill: #54443a; --btn-fill-hover: #625045;
+  --btn-fill: #54443a; --btn-fill-hover: #48392f;
   --side-bg: #171112; --side-text: #f5efec; --side-muted: #bfb3b0; --side-active: rgb(255 255 255 / 0.12);
   --glass: rgb(26 18 14 / 0.7);
   --glass-hi: rgb(26 18 14 / 0.8);
