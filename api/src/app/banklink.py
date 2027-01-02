@@ -3,7 +3,9 @@ licensed company between Booqy and the bank). The operator approves with BankID
 at SEB; Booqy can only read. Booked charges go into the same month rows and the
 same monthly PDF as the statement import (bank.py).
 
-Only booked rows count, in kronor. A month never mixes sources: a whole
+Only booked rows count, in kronor. A card payment the bank lists in another
+currency gets the kronor the account's balance moved by, and is refused when the
+balances don't prove it. A month never mixes sources: a whole
 statement wins over fetched rows, and fetched rows never remove a charge that is
 already saved. A month is whole only when fetched after it ended. When the bank
 prints a balance on every row, the rows must add up, else nothing is saved.
@@ -321,14 +323,20 @@ def disconnect(req):
 
 # --- fetching ------------------------------------------------------------------------
 
-def _decimal(value) -> Decimal:
+def _currency(value) -> str:
+    """The currency code for a log; never anything else the bank wrote."""
+    code = str(value.get("currency") or "") if isinstance(value, dict) else ""
+    return code if re.fullmatch(r"[A-Z]{3}", code) else "none"
+
+
+def _decimal(value, what: str) -> Decimal:
     """An exact amount in kronor from {amount, currency}."""
     try:
         currency, amount = value.get("currency"), Decimal(str(value["amount"]))
     except (KeyError, TypeError, AttributeError, InvalidOperation) as e:
         raise BankError("bank_link_data", type(e).__name__) from e
     if currency != "SEK":
-        raise BankError("bank_link_currency")
+        raise BankError("bank_link_currency", f"{what} in {_currency(value)}")
     if not amount.is_finite() or amount != amount.quantize(CENT):
         raise BankError("bank_link_data", "amount")
     return amount.quantize(CENT)
@@ -341,6 +349,31 @@ def _text(row: dict) -> str:
     return " ".join(text.replace("\u2212", "-").split())[:120] or "Betalning"
 
 
+def _shape(row: dict) -> str:
+    """Which fields say what currency, for the log: no amount, name or text."""
+    rate = row.get("exchange_rate") or {}
+    return (f"amount in {_currency(row.get('transaction_amount'))}, balance in "
+            f"{_currency(row.get('balance_after_transaction'))}, instructed in {_currency(rate.get('instructed_amount'))}, "
+            f"rate {'given' if rate.get('exchange_rate') else 'missing'}")
+
+
+def _in_kronor(rows: list[dict]) -> list[dict]:
+    """Rows in another currency get the kronor the balance moved by. That takes a
+    balance on every row, and every row in kronor must fit the same chain."""
+    foreign = [r for r in rows if r["amount"] is None]
+    if not foreign:
+        return rows
+    newest_first = sorted(reversed(rows), key=lambda r: r["date"])      # the order within a day may be either
+    for order in (rows, newest_first):
+        if order[0]["amount"] is None or any(r["after"] is None for r in order):
+            continue
+        moved = [order[0]["amount"], *(r["after"] - before["after"] for before, r in zip(order, order[1:]))]
+        if all(m == r["amount"] if r["amount"] is not None else m * r["sign"] > 0 for m, r in zip(moved, order)):
+            return [{**r, "amount": m} for m, r in zip(moved, order)]
+    raise BankError("bank_link_currency", f"{len(foreign)} of {len(rows)} rows, first at {rows.index(foreign[0])}, "
+                                          f"{sum(r['after'] is not None for r in rows)} balances: {foreign[0]['shape']}")
+
+
 def _booked(rows: list) -> list[dict]:
     """The booked rows, signed (money out is negative), oldest first. Reserved ones are left out."""
     out, seen = [], set()
@@ -349,23 +382,27 @@ def _booked(rows: list) -> list[dict]:
             continue
         try:
             sign = {"CRDT": 1, "DBIT": -1}[row["credit_debit_indicator"]]
-            amount = _decimal(row["transaction_amount"])
-            if amount < 0:
+            paid, after = row["transaction_amount"], row.get("balance_after_transaction")
+            kronor = paid.get("currency") == "SEK"
+            amount = _decimal(paid, "amount") if kronor else None
+            if kronor and amount < 0:
                 raise BankError("bank_link_data", "negative amount")
-            after = row.get("balance_after_transaction")
-            item = {"date": date.fromisoformat(row["booking_date"]).isoformat(), "amount": sign * amount,
-                    "after": _decimal(after) if after else None, "text": _text(row)}
+            if after and after.get("currency") != "SEK":
+                raise BankError("bank_link_currency", _shape(row))
+            item = {"date": date.fromisoformat(row["booking_date"]).isoformat(), "sign": sign,
+                    "amount": sign * amount if kronor else None, "shape": _shape(row),
+                    "after": _decimal(after, "balance") if after else None, "text": _text(row)}
         except (KeyError, TypeError, ValueError, AttributeError) as e:
             raise BankError("bank_link_data", type(e).__name__) from e
         if reference := row.get("entry_reference"):        # the same row on two pages
-            key = (reference, item["date"], item["amount"], item["after"])
+            key = (reference, item["date"], item["amount"], item["after"], item["shape"])
             if key in seen:
                 continue
             seen.add(key)
         out.append(item)
     if out and out[0]["date"] > out[-1]["date"]:            # newest first
         out.reverse()
-    return sorted(out, key=lambda r: r["date"])
+    return _in_kronor(sorted(out, key=lambda r: r["date"]))
 
 
 def _opening(rows: list[dict], balances: list) -> Decimal | None:
@@ -385,7 +422,7 @@ def _opening(rows: list[dict], balances: list) -> Decimal | None:
     for balance in balances:
         if balance.get("balance_type") not in ("ITBD", "CLBD"):
             continue
-        amount, day = _decimal(balance.get("balance_amount") or {}), balance.get("reference_date")
+        amount, day = _decimal(balance.get("balance_amount") or {}, "account balance"), balance.get("reference_date")
         then = opening + sum(r["amount"] for r in rows if r["date"] <= day) if day else closing
         fits.append(amount in (closing, then))
     if fits and not any(fits):

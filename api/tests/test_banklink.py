@@ -274,6 +274,40 @@ def test_rows_that_cannot_be_trusted_are_not_saved(ready, seb, rows, balances, c
     assert look()["bank"] == [] and look()["link"]["error"]["code"] == code
 
 
+def dollars(line, amount="10.00"):
+    return {**line, "transaction_amount": {"currency": "USD", "amount": amount}}
+
+
+ABROAD = [CHAIN[0], dollars(CHAIN[1]), dollars(CHAIN[2], "5.00"), CHAIN[3]]
+
+
+@pytest.mark.parametrize("rows", [ABROAD, ABROAD[::-1], [*ABROAD[:2], ABROAD[3], ABROAD[2]]])
+def test_a_card_payment_in_dollars_gets_the_kronor_the_balance_moved_by(ready, seb, rows):
+    seb.rows = rows
+    seb.balances = [{"balance_type": "ITBD", "balance_amount": money("1250.00")}]
+    approve()
+    status, body = fetch()
+    assert status == 200, body
+    december = months()["2026-12"]
+    assert sorted(c["amount"] for c in december["charges"]) == ["100.00", "50.00"] and december["total"] == "150.00"
+
+
+@pytest.mark.parametrize("rows", [
+    [CHAIN[0], dollars({k: v for k, v in CHAIN[1].items() if k != "balance_after_transaction"}), *CHAIN[2:]],
+    [dollars(CHAIN[0]), *CHAIN[1:]],                            # nothing before it to compare with
+    [CHAIN[0], dollars(CHAIN[1]), CHAIN[3]],                    # a row missing further on
+    [CHAIN[0], dollars({**CHAIN[1], "credit_debit_indicator": "CRDT"}), *CHAIN[2:]],   # money the wrong way
+    [CHAIN[0], {**CHAIN[1], "balance_after_transaction": {"currency": "USD", "amount": "80.00"}}],
+])
+def test_a_row_in_dollars_the_balances_do_not_prove_is_refused(ready, seb, rows, caplog):
+    seb.rows = rows
+    approve()
+    status, body = fetch()
+    assert status == 502 and body["error"] == "bank_link_currency" and look()["bank"] == []
+    said = next(r.getMessage() for r in caplog.records if "bank fetch failed" in r.getMessage())
+    assert "USD" in said and not any(x in said for x in ("ACME", "GUEST", "10.00", "80.00"))
+
+
 def test_yesterdays_booked_balance_is_checked_on_its_day(ready, seb):
     seb.balances = [{"balance_type": "CLBD", "balance_amount": money("800.00"), "reference_date": "2026-12-19"}]
     approve()
