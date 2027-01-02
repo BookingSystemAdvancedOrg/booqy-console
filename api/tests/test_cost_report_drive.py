@@ -196,6 +196,7 @@ def run():
 def drive_status():
     status, body = call(DRIVE, sub="sub-1")
     assert status == 200, body
+    assert body.pop("bank") == []                                       # test_bank.py
     return body
 
 

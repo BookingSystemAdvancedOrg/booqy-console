@@ -40,7 +40,7 @@ Routes:
     POST /platform/cost-report/drive/connect     -> {url}
     POST /platform/cost-report/drive/callback    {code, state}
     POST /platform/cost-report/drive/disconnect
-    POST /platform/cost-report/drive/upload      {month}
+    POST /platform/cost-report/drive/upload      {month}, or {statement} from the bank (bank.py)
 """
 
 import base64
@@ -324,17 +324,23 @@ def _drive(secret: dict) -> "Drive":
 _OWN_FILE = re.compile(r"^(cost_report_AWS_[a-z]+\.pdf|\d{4}-\d{2}-\d{2} AWS( kredit)? \S+ -?[\d\u00a0 ]+,\d{2} kr\.pdf)$")
 
 
+def month_folder(drive: "Drive", month: str) -> str:
+    """AWS / <YYYY> / <MM>, made when missing and remembered."""
+    year, number = month[:4], month[5:7]
+    folders = dict(_get("DRIVE").get("folders") or {})
+    root = folders["root"] = drive.folder(ROOT_FOLDER, None, folders.get("root"))
+    in_year = folders[year] = drive.folder(year, root, folders.get(year))
+    in_month = folders[month] = drive.folder(number, in_year, folders.get(month))
+    _set("DRIVE", {"folders": folders})
+    return in_month
+
+
 def _send(secret: dict, report, overwrite: bool = False) -> None:
     """Uploads (or replaces) the report's PDF and remembers where. With overwrite
     (Send now) every file of the month is written again from AWS, and Booqy's
     older or duplicate copies in that folder go to the bin."""
     drive = _drive(secret)
-    year, number = report.month[:4], report.month[5:7]
-    folders = dict(_get("DRIVE").get("folders") or {})
-    root = folders["root"] = drive.folder(ROOT_FOLDER, None, folders.get("root"))
-    in_year = folders[year] = drive.folder(year, root, folders.get(year))
-    in_month = folders[report.month] = drive.folder(number, in_year, folders.get(report.month))
-    _set("DRIVE", {"folders": folders})
+    in_month = month_folder(drive, report.month)
     content, _odd = reports.pdf_bytes(report, reports.sek_of(report))
     sk = f"UPLOAD#{report.month}"
     saved = _get(sk)
@@ -587,7 +593,8 @@ def status() -> dict:
 
 
 def get_status(req):
-    return 200, status()
+    from . import bank                          # bank.py builds on this module
+    return 200, {**status(), "bank": bank.months()}
 
 
 def connect(req):
@@ -648,11 +655,16 @@ def disconnect(req):
 def upload_now(req):
     secret = _configured()
     month = (req.body or {}).get("month")
-    if not month:
+    statement = "statement" in (req.body or {})
+    if not month and not statement:
         raise ApiError(400, "validation_failed", "Pick a month from the list.", fields={"month": "Pick a month."})
-    month = reports.finished_month(month)
+    month = None if statement else reports.finished_month(month)
     if not secret.get("refresh_token"):
         raise ApiError(409, "drive_not_connected", "Google Drive isn't connected. Press Connect Google Drive first.")
+    if statement:
+        from . import bank
+        bank.receive(req, secret)
+        return get_status(req)
     report = reports.downloadable(month)
     if not uploads_here():
         log.info(json.dumps({"drive": "demo", "month": report.month, "actor": req.actor}))

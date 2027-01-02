@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api";
 import { type CostFileFormat, type CostReport, bookedElsewhere, invoiced, isMonth, issuerShort, monthLabel, nothingToBook, parseSek, saveFile, sekFigures } from "../costReport";
 import { fmtDay, fmtRate, fmtUsd } from "../finance";
+import { BankCard } from "../components/BankCard";
 import { CostAmount, CostPill, fmtKr } from "../components/CostFigures";
 import { Disclosure } from "../components/ds";
 import { DriveCard, GOOGLE_PARAMS, googleReturn } from "../components/DriveCard";
@@ -72,6 +73,7 @@ export default function CostsPage() {
             </Disclosure>
           )}
           <DriveCard month={data && data.state !== "waiting" ? data.month : null} back={back} />
+          <BankCard />
         </div>
       </div>
     </div>

@@ -1,4 +1,4 @@
-"""A very small PDF writer: one A4 page of text and lines in the built-in
+"""A very small PDF writer: A4 pages of text and lines in the built-in
 Helvetica fonts (WinAnsi, so å ä ö render everywhere), no dependency."""
 
 A4 = (595, 842)
@@ -36,26 +36,35 @@ class Page:
         self._ops.append(f"0.5 w {x1:.2f} {y1:.2f} m {x2:.2f} {y2:.2f} l S".encode("ascii"))
 
     def render(self, title: str) -> bytes:
-        content = b"\n".join(self._ops)
-        font = "<< /Type /Font /Subtype /Type1 /BaseFont /{} /Encoding /WinAnsiEncoding >>"
-        objects = [
-            b"<< /Type /Catalog /Pages 2 0 R >>",
-            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {A4[0]} {A4[1]}] /Contents 4 0 R "
-            "/Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>".encode("ascii"),
+        return render([self], title)
+
+
+def render(pages: list[Page], title: str) -> bytes:
+    """The pages as one document. Objects: 1 catalog, 2 pages, 3-4 fonts, 5 info, then two per page."""
+    font = "<< /Type /Font /Subtype /Type1 /BaseFont /{} /Encoding /WinAnsiEncoding >>"
+    kids = " ".join(f"{6 + 2 * i} 0 R" for i in range(len(pages)))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode("ascii"),
+        font.format("Helvetica").encode("ascii"),
+        font.format("Helvetica-Bold").encode("ascii"),
+        b"<< /Title " + _string(title) + b" /Producer (Booqy Console) >>",
+    ]
+    for i, page in enumerate(pages):
+        content = b"\n".join(page._ops)
+        objects += [
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {A4[0]} {A4[1]}] /Contents {7 + 2 * i} 0 R "
+            "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>".encode("ascii"),
             f"<< /Length {len(content)} >>\nstream\n".encode("ascii") + content + b"\nendstream",
-            font.format("Helvetica").encode("ascii"),
-            font.format("Helvetica-Bold").encode("ascii"),
-            b"<< /Title " + _string(title) + b" /Producer (Booqy Console) >>",
         ]
-        out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
-        offsets = []
-        for number, body in enumerate(objects, 1):
-            offsets.append(len(out))
-            out += f"{number} 0 obj\n".encode("ascii") + body + b"\nendobj\n"
-        start = len(out)
-        out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("ascii")
-        out += b"".join(f"{offset:010d} 00000 n \n".encode("ascii") for offset in offsets)
-        out += (f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R /Info {len(objects)} 0 R >>\n"
-                f"startxref\n{start}\n%%EOF\n").encode("ascii")
-        return bytes(out)
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode("ascii") + body + b"\nendobj\n"
+    start = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("ascii")
+    out += b"".join(f"{offset:010d} 00000 n \n".encode("ascii") for offset in offsets)
+    out += (f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R /Info 5 0 R >>\n"
+            f"startxref\n{start}\n%%EOF\n").encode("ascii")
+    return bytes(out)

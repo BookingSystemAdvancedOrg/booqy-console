@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api";
-import { browser } from "../costReport";
+import { type BankMonth, browser } from "../costReport";
 import { costReport, drive, file, invoicedReport } from "../test/costFixture";
 import { pick } from "../test/select";
 import CostsPage from "./CostsPage";
@@ -224,6 +224,47 @@ describe("AWS costs page", () => {
       await waitFor(() => expect(status.mock.calls.length).toBeGreaterThan(2));
       expect(screen.getAllByRole("alert")).toHaveLength(1);
       expect(screen.getByRole("alert")).toHaveTextContent("Google Drive is full.");
+    });
+  });
+
+  describe("bank charges", () => {
+    const month = (extra: Partial<BankMonth> = {}): BankMonth => ({
+      month: "2026-12", from: "2026-12-01", to: "2026-12-31", complete: true, total: "1524.67", url: "https://drive.google.com/file/d/bank/view",
+      charges: [{ date: "2026-12-02", text: "AMAZON WEB S/26-12-02", amount: "24.67", invoice: "IN-266" },
+        { date: "2026-12-30", text: "INSURANCE", amount: "1500.00", invoice: null }],
+      missing: 1, notCharged: [], ...extra,
+    });
+    const pdf = (name = "Kontoutdrag.pdf") => new File(["%PDF-1.4 x"], name, { type: "application/pdf" });
+    const picker = () => screen.findByLabelText("Pick SEB statement");
+
+    it("sends the statement and lists every charge with its invoice", async () => {
+      const upload = vi.spyOn(api, "costBankUpload").mockResolvedValue(drive({ bank: [month()] }));
+      show();
+      fireEvent.change(await picker(), { target: { files: [pdf()] } });
+      expect(await screen.findByText("Saved in Google Drive.")).toBeInTheDocument();
+      expect(upload).toHaveBeenCalledWith(btoa("%PDF-1.4 x"));
+      expect(screen.getByText(/invoice IN-266/)).toBeInTheDocument();
+      expect(screen.getByText("no invoice")).toBeInTheDocument();
+      expect(screen.getByText("1 without invoice")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open December 2026" })).toHaveAttribute("href", "https://drive.google.com/file/d/bank/view");
+    });
+
+    it("says what to do when the balances don't add up, and keeps the earlier months", async () => {
+      status.mockResolvedValue(drive({ bank: [month({ complete: false, to: "2026-12-15" })] }));
+      vi.spyOn(api, "costBankUpload").mockRejectedValue(new ApiError(400, "bank_balance_mismatch", "x"));
+      show();
+      fireEvent.change(await picker(), { target: { files: [pdf()] } });
+      expect(await screen.findByText(/Nothing was saved\. Download the statement again from SEB/)).toBeInTheDocument();
+      expect(screen.getByText("INSURANCE")).toBeInTheDocument();
+      expect(screen.getByText(/Drop the statement again when the month is over/)).toBeInTheDocument();
+    });
+
+    it("refuses another kind of file without sending it", async () => {
+      const upload = vi.spyOn(api, "costBankUpload");
+      show();
+      fireEvent.change(await picker(), { target: { files: [pdf("lines.csv")] } });
+      expect(await screen.findByText(/Pick the account statement as a PDF from SEB/)).toBeInTheDocument();
+      expect(upload).not.toHaveBeenCalled();
     });
   });
 });

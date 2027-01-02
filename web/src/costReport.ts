@@ -62,6 +62,24 @@ export type DriveStatus = {
   error: { code: string; message: string } | null;
   /** Dev: only prod saves to Google Drive, so here the card is a demo. */
   demo?: boolean;
+  /** The bank statements dropped here, newest month first (api bank.py). */
+  bank?: BankMonth[];
+};
+
+/** One month of charges on the company's bank account; amounts are decimal strings in kronor. */
+export type BankMonth = {
+  month: string;
+  from: string;
+  to: string;
+  /** The statement covered the whole month, and the month was over. */
+  complete: boolean;
+  total: string;
+  url?: string | null;
+  charges: { date: string; text: string; amount: string; invoice: string | null }[];
+  /** Charges without an invoice. */
+  missing: number;
+  /** AWS invoices issued in the period that are not on the account. */
+  notCharged: { number: string; total: string }[];
 };
 
 export const COST_STATE_TEXT: Record<CostState, string> = { ready: "Ready", preliminary: "Preliminary", waiting: "Being prepared" };

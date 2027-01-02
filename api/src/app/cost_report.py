@@ -218,6 +218,10 @@ def _invoices(month: str) -> tuple[list, date | None]:
     return sorted(out, key=lambda i: (i.issued, i.number)), pulled
 
 
+def invoices_of(month: str) -> list:
+    return _invoices(month)[0]
+
+
 def _estimate(usd: dict, rate: Decimal) -> dict:
     """An invoice without a SEK amount, at a rate; the total stays the sum of its parts."""
     out = {k: money(usd[k] * rate) for k in ("beforeTax", "tax", "discounts")}

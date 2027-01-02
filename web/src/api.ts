@@ -317,6 +317,7 @@ export const api = {
   costDriveCallback: (body: { code: string; state: string }) =>
     request<DriveStatus>("POST", "/platform/cost-report/drive/callback", body),
   costDriveDisconnect: () => request<DriveStatus>("POST", "/platform/cost-report/drive/disconnect", {}),
+  costBankUpload: (statement: string) => request<DriveStatus>("POST", "/platform/cost-report/drive/upload", { statement }),
   costDriveUpload: (month: string) => request<DriveStatus>("POST", "/platform/cost-report/drive/upload", { month }),
 
   operators: () => request<OperatorList>("GET", "/platform/operators")
