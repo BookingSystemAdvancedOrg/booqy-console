@@ -3,9 +3,11 @@ connect and its single-use state, folders and files that are never
 duplicated, recovery when someone moves or bins them, the daily task, the
 once-a-month failure email, and no secret in an answer or a log."""
 import base64
+from decimal import Decimal
 import hashlib
 import json
 import logging
+import os
 import re
 import urllib.parse
 
@@ -35,10 +37,46 @@ NOV_FILES = ["AWS/2026/11/2026-12-02 AWS EUINSE26-509869 25,39 kr.pdf",
 NOV_NUMBERS = ["EUINSE26-509869", "EUINSE26-509870", "IINSE26-19197", "AMCSUS-IN-SE-2026-266"]
 
 
+ROLE = "arn:aws:iam::388343452097:role/booqy-invoice-reader"
+
+
+def listed(month):
+    """What AWS lists for a month: the invoices the finance table holds, each issued and charged in SEK."""
+    rows = boto3.resource("dynamodb", region_name=REGION).Table(os.environ["FINANCE_TABLE_NAME"]).query(
+        KeyConditionExpression="PK = :pk AND begins_with(SK, :m)",
+        ExpressionAttributeValues={":pk": "PLATFORM", ":m": f"AWSINVOICE#{month}#"})["Items"]
+    return [{"InvoiceId": r["invoiceId"], "InvoiceType": r["invoiceType"], "TaxAuthorityStatus": "ISSUED",
+             "BaseCurrencyAmount": {"CurrencyCode": "USD", "TotalAmount": r["usd"]["total"]},
+             "PaymentCurrencyAmount": {"CurrencyCode": "SEK", "TotalAmount": r["sek"]["total"]}}
+            for r in rows if "sek" in r and not r.get("gone")]
+
+
+def usd_total(summaries):
+    return sum((-1 if s["InvoiceType"] == "CREDIT_MEMO" else 1) * abs(Decimal(s["BaseCurrencyAmount"]["TotalAmount"]))
+               for s in summaries)
+
+
+class CostExplorer:
+    def __init__(self, google):
+        self.google = google
+
+    def get_cost_and_usage(self, TimePeriod, **_):
+        total = usd_total(listed(TimePeriod["Start"][:7])) + self.google.extra_cost
+        return {"ResultsByTime": [{"Estimated": self.google.estimated,
+                                   "Total": {"UnblendedCost": {"Amount": f"{total + Decimal('0.0004')}"}}}]}
+
+
 class Invoicing:
-    """boto3's invoicing client: a presigned URL per invoice PDF."""
+    """boto3's invoicing client: the month's invoices and a presigned URL per PDF."""
     def __init__(self, google, kwargs):
         self.google, self.kwargs = google, kwargs
+
+    def list_invoice_summaries(self, Selector, Filter):
+        assert Selector == {"ResourceType": "ACCOUNT_ID", "Value": "388343452097"}
+        period = Filter["BillingPeriod"]
+        out = listed(f"{period['Year']}-{period['Month']:02d}")
+        self.google.change(out)
+        return {"InvoiceSummaries": out}
 
     def get_invoice_pdf(self, InvoiceId):
         if self.google.fail == "aws_pdf" or InvoiceId in self.google.no_pdf:
@@ -51,6 +89,7 @@ class Google:
     def __init__(self):
         self.files, self.n, self.token_calls, self.fail, self.aws_pdfs = {}, 0, [], None, []
         self.no_pdf = set()
+        self.estimated, self.extra_cost, self.change = False, Decimal(0), lambda summaries: None
         self.grant = {"refresh_token": REFRESH, "scope": "https://www.googleapis.com/auth/drive.file"}
 
     def add(self, name, mime, parents, content=b""):
@@ -136,11 +175,18 @@ def google(monkeypatch):
     real = drive.boto3.client
 
     def boto_client(service, **kwargs):
+        if service == "ce":
+            return CostExplorer(fake)
         if service != "invoicing":
             return real(service, **kwargs)
         fake.invoicing.append(kwargs)
         return Invoicing(fake, kwargs)
     monkeypatch.setattr(drive.boto3, "client", boto_client)
+    monkeypatch.setenv("AWS_INVOICE_ROLE_ARN", ROLE)
+    from app import core
+    fake.assumed = []
+    monkeypatch.setattr(core.client("sts"), "assume_role", lambda **kw: fake.assumed.append(kw) or {"Credentials": {
+        "AccessKeyId": "AK", "SecretAccessKey": "SK", "SessionToken": "ST"}})
     return fake
 
 
@@ -186,6 +232,12 @@ def connect(sub="sub-1"):
     status, body = call(CALLBACK, body={"code": "auth-code", "state": query["state"]}, sub=sub)
     assert status == 200, body
     return query
+
+
+def billed(table, month="2026-11", pulled="2026-12-05T04:30:00.000Z"):
+    """A month AWS has billed: its daily costs and one invoice (the only kind of month that reaches Drive)."""
+    seed(table, month, pulled=pulled)
+    invoice(table, f"EUINSE-{month}", month=month)
 
 
 def run():
@@ -275,38 +327,87 @@ def test_disconnect_forgets_only_the_token(connected):
     assert status == 200 and body["state"] == "disconnected" and connected.get() == CLIENT
 
 
-def test_task_uploads_once_then_replaces_the_same_file_when_ready(finance, connected, google, clock):  # noqa: F811
-    seed(finance, only=range(1, 30))
-    assert run() == {"status": "done", "uploaded": []}                       # waiting: nothing
-    assert google.files == {}
-    seed(finance, pulled="2026-12-02T04:30:00.000Z")
-    assert run()["uploaded"] == ["2026-11"]
-    assert google.paths() == ["AWS/2026/11/cost_report_AWS_prod.pdf"]
+def test_the_task_saves_a_billed_month_once(finance, connected, google, clock):  # noqa: F811
+    billed(finance)
+    assert run() == {"status": "done", "uploaded": ["2026-11"]}
     file_id = google.one("cost_report_AWS_prod.pdf")
-    assert google.files[file_id]["content"].startswith(b"%PDF") and "Preliminär".encode("cp1252") in \
-        google.files[file_id]["content"]
-    assert run()["uploaded"] == []                                           # same state: not again
-    seed(finance)
-    assert run()["uploaded"] == ["2026-11"] and run()["uploaded"] == []
-    assert google.one("cost_report_AWS_prod.pdf") == file_id and len(google.files) == 4
-    assert "Preliminär".encode("cp1252") not in google.files[file_id]["content"]
+    content = google.files[file_id]["content"]
+    assert content.startswith(b"%PDF") and "1 250,00".encode("cp1252") in content
+    assert "Preliminär".encode("cp1252") not in content and "Tjänster".encode("cp1252") not in content
+    assert run()["uploaded"] == []                                           # verified and saved: not again
     last = drive_status()["lastUpload"]
     assert last["month"] == "2026-11" and last["state"] == "ready" and last["url"].endswith(file_id) and last["at"]
     assert set(last) == {"month", "at", "url", "state"}
 
 
-def test_a_ready_estimate_is_replaced_by_the_invoices(finance, connected, google, clock, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("ENVIRONMENT", "prod")
+def test_an_estimate_never_reaches_drive(finance, connected, google, clock, mails):  # noqa: F811
+    seed(finance)                                                            # daily costs, no invoice yet
+    assert run() == {"status": "failed", "error": "bill_not_issued", "uploaded": []}
+    status, answer = call(UPLOAD, body={"month": "2026-11"}, sub="sub-1")
+    assert status == 409 and answer["error"] == "bill_not_issued"
+    assert google.files == {} and len(mails) == 1 and "management account" in mails[0]["Message"]
+    november(finance)                                                        # the invoices arrive
+    assert run()["uploaded"] == ["2026-11"] and drive_status()["error"] is None
+
+
+def test_a_saved_estimate_is_replaced_by_the_invoices(finance, connected, google, clock):  # noqa: F811
     seed(finance)
+    november(finance)
+    folder = google.add("11", FOLDER, [google.add("2026", FOLDER, [google.add("AWS", FOLDER, None)])])
+    old = google.add("cost_report_AWS_prod.pdf", "application/pdf", [folder], b"%PDF estimate")
+    finance.put_item(Item={"PK": "COSTREPORT", "SK": "UPLOAD#2026-11", "month": "2026-11", "fileId": old,
+                           "state": "preliminary", "fingerprint": "estimate", "at": "2026-12-01"})
     assert run()["uploaded"] == ["2026-11"]
-    file_id = google.one("cost_report_AWS_prod.pdf")
-    finance.update_item(Key={"PK": "COSTREPORT", "SK": "UPLOAD#2026-11"},   # saved before fingerprints
-                        UpdateExpression="REMOVE fingerprint")
-    assert run()["uploaded"] == []                                           # it held the estimate
-    november(finance)                                                        # the invoices arrive after ready
-    assert run()["uploaded"] == ["2026-11"] and run()["uploaded"] == []
-    content = google.files[google.one("cost_report_AWS_prod.pdf")]["content"]
-    assert google.one("cost_report_AWS_prod.pdf") == file_id and "1 966,54".encode("cp1252") in content
+    assert google.one("cost_report_AWS_prod.pdf") == old
+    assert "1 966,54".encode("cp1252") in google.files[old]["content"]
+
+
+def _summary(number, **changes):
+    def change(summaries):
+        for summary in summaries:
+            if summary["InvoiceId"] == number:
+                summary.update(changes)
+    return change
+
+
+@pytest.mark.parametrize("wrong, code", [
+    (lambda g: setattr(g, "change", _summary("IINSE26-19197", TaxAuthorityStatus="PENDING")), "bill_not_issued"),
+    (lambda g: setattr(g, "change", _summary("IINSE26-19197", TaxAuthorityStatus=None)), "bill_not_issued"),
+    (lambda g: setattr(g, "estimated", True), "bill_not_issued"),
+    (lambda g: setattr(g, "change", _summary("IINSE26-19197", PaymentCurrencyAmount=None)), "bill_unverified"),
+    (lambda g: setattr(g, "change", _summary("IINSE26-19197", PaymentCurrencyAmount={
+        "CurrencyCode": "SEK", "TotalAmount": "59.71"})), "bill_unverified"),
+    (lambda g: setattr(g, "change", lambda listed: listed.pop()), "bill_unverified"),
+    (lambda g: setattr(g, "extra_cost", Decimal("2.50")), "bill_unverified"),              # one invoice still to come
+    (lambda g: setattr(g, "change", _summary("IINSE26-19197", BaseCurrencyAmount=None)), "bill_check_failed"),
+])
+def test_nothing_is_saved_when_a_figure_cannot_be_verified(finance, connected, google, clock, mails,  # noqa: F811
+                                                           wrong, code):
+    seed(finance)
+    november(finance)
+    wrong(google)
+    assert run() == {"status": "failed", "error": code, "uploaded": []}
+    assert google.files == {} and len(mails) == 1 and drive_status()["error"]["code"] == code
+
+
+def test_the_commercial_copy_of_an_invoice_counts_once(finance, connected, google, clock):  # noqa: F811
+    seed(finance)
+    november(finance)
+
+    def with_copy(summaries):
+        tax = next(s for s in summaries if s["InvoiceId"] == "IINSE26-19197")
+        summaries.append({**tax, "InvoiceId": "2945706569"})
+        tax["CommercialInvoiceId"] = "2945706569"
+        del tax["PaymentCurrencyAmount"]                                    # only the commercial one says what is paid
+    google.change = with_copy
+    assert run()["uploaded"] == ["2026-11"]
+
+
+def test_a_disconnected_drive_is_reported_once_it_has_been_connected(finance, connected, google, clock,  # noqa: F811
+                                                                     mails):
+    call(DISCONNECT, body={}, sub="sub-1")
+    assert run() == {"status": "disconnected"}
+    assert len(mails) == 1 and "Connect Google Drive" in mails[0]["Message"]
 
 
 def test_an_invoice_added_or_corrected_after_ready_uploads_again(finance, connected, google, clock):  # noqa: F811
@@ -348,11 +449,6 @@ def test_dev_is_a_demo_and_bins_its_earlier_copies(finance, connected, google, c
 def test_each_card_charge_gets_its_own_aws_invoice_pdf(finance, connected, google, clock, monkeypatch):  # noqa: F811
     seed(finance)
     november(finance)
-    monkeypatch.setenv("AWS_INVOICE_ROLE_ARN", "arn:aws:iam::388343452097:role/booqy-invoice-reader")
-    from app import core
-    assumed = []
-    monkeypatch.setattr(core.client("sts"), "assume_role", lambda **kw: assumed.append(kw) or {"Credentials": {
-        "AccessKeyId": "AK", "SecretAccessKey": "SK", "SessionToken": "ST"}})
     google.fail = "aws_pdf"                                                  # AWS refuses: told, nothing half-booked
     assert run() == {"status": "failed", "error": "aws_invoice_pdf_failed", "uploaded": []}
     assert drive_status()["error"]["code"] == "aws_invoice_pdf_failed"
@@ -361,7 +457,7 @@ def test_each_card_charge_gets_its_own_aws_invoice_pdf(finance, connected, googl
     assert google.paths() == NOV_FILES                                       # the summary and one PDF per charge
     pdf = google.files[google.one("2026-12-02 AWS EUINSE26-509870 1 856,78 kr.pdf")]["content"]
     assert pdf == b"%PDF-1.7 AWS invoice EUINSE26-509870"
-    assert {a["RoleArn"] for a in assumed} == {"arn:aws:iam::388343452097:role/booqy-invoice-reader"}
+    assert {a["RoleArn"] for a in google.assumed} == {ROLE}
     assert {k["aws_session_token"] for k in google.invoicing} == {"ST"}
     fetched = len(google.aws_pdfs)
     assert run()["uploaded"] == [] and len(google.aws_pdfs) == fetched      # an invoice is saved once
@@ -423,14 +519,14 @@ def send_now(month="2026-11"):
 
 
 def test_send_now_never_duplicates_and_recovers(finance, connected, google, clock):  # noqa: F811
-    seed(finance)
+    billed(finance)
     send_now()
     send_now()
-    assert len(google.files) == 4
+    assert len(google.files) == 5
     google.files[google.one("11")]["trashed"] = True                 # month folder binned: anew
     google.files[google.one("cost_report_AWS_prod.pdf")]["trashed"] = True
     send_now()
-    assert google.paths() == ["AWS/2026/11/cost_report_AWS_prod.pdf"]
+    assert google.paths().count("AWS/2026/11/cost_report_AWS_prod.pdf") == 1
     google.files[google.one("2026")]["parents"] = ["somewhere-else"]  # year folder moved out: anew
     send_now()
     assert "AWS/2026/11/cost_report_AWS_prod.pdf" in google.paths()
@@ -518,7 +614,7 @@ def test_send_now_changes_nothing_when_aws_holds_back_a_pdf(finance, connected, 
 
 
 def test_a_remembered_file_that_vanished_is_found_by_name(finance, connected, google, clock):  # noqa: F811
-    seed(finance)
+    billed(finance)
     send_now()
     old = google.one("cost_report_AWS_prod.pdf")
     copy = google.add("cost_report_AWS_prod.pdf", "application/pdf", google.files[old]["parents"])
@@ -539,12 +635,12 @@ def test_send_now_needs_a_report_and_a_connection(finance, connected, google, cl
 
 def test_catches_up_missed_months_since_the_connection_only(finance, connected, google, clock):  # noqa: F811
     for month in ("2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02"):
-        seed(finance, month, pulled="2027-03-05T04:30:00.000Z")
+        billed(finance, month, pulled="2027-03-05T04:30:00.000Z")
     # connected 5 December: November on, never October
     assert run()["uploaded"] == ["2026-11"]
     # nothing ran until March: January, February and December, oldest first, three back at most
     clock("2027-04-05T10:00:00")
-    seed(finance, "2027-03", pulled="2027-04-05T04:30:00.000Z")
+    billed(finance, "2027-03", pulled="2027-04-05T04:30:00.000Z")
     assert run()["uploaded"] == ["2026-12", "2027-01", "2027-02", "2027-03"]
     assert drive_status()["lastUpload"]["month"] == "2027-03"
     assert "AWS/2027/01/cost_report_AWS_prod.pdf" in google.paths()
@@ -556,12 +652,12 @@ def test_reconnecting_keeps_the_first_connection_date(finance, connected, google
     clock("2027-02-05T10:00:00")
     connect()
     for month in ("2026-11", "2026-12", "2027-01"):
-        seed(finance, month, pulled="2027-02-05T04:30:00.000Z")
+        billed(finance, month, pulled="2027-02-05T04:30:00.000Z")
     assert run()["uploaded"] == ["2026-11", "2026-12", "2027-01"]
 
 
 def test_failure_mails_once_a_month_and_shows_who_acts(finance, connected, google, clock, mails):  # noqa: F811
-    seed(finance)
+    billed(finance)
     google.fail = "invalid_grant"
     assert run() == {"status": "failed", "error": "drive_access_lost", "uploaded": []}
     run()
@@ -569,7 +665,7 @@ def test_failure_mails_once_a_month_and_shows_who_acts(finance, connected, googl
     body = drive_status()
     assert body["state"] == "connected" and body["error"]["code"] == "drive_access_lost" and body["error"]["message"]
     clock("2027-01-05T10:00:00")
-    seed(finance, "2026-12", pulled="2027-01-05T04:30:00.000Z")
+    billed(finance, "2026-12", pulled="2027-01-05T04:30:00.000Z")
     run()
     assert len(mails) == 2
     google.fail = None
@@ -578,7 +674,7 @@ def test_failure_mails_once_a_month_and_shows_who_acts(finance, connected, googl
 
 
 def test_send_now_failure_is_answered_and_shown(finance, connected, google, clock, mails):  # noqa: F811
-    seed(finance)
+    billed(finance)
     google.fail = "quota"
     status, body = call(UPLOAD, body={"month": "2026-11"}, sub="sub-1")
     assert status == 502 and body["error"] == "drive_storage_full" and "Free up space" in body["message"]
@@ -588,7 +684,7 @@ def test_send_now_failure_is_answered_and_shown(finance, connected, google, cloc
 
 
 def test_a_running_upload_blocks_a_second_one(finance, connected, google, clock):  # noqa: F811
-    seed(finance)
+    billed(finance)
     from app import drive
     with drive._Busy() as free:
         assert free and run() == {"status": "busy"}
@@ -599,7 +695,7 @@ def test_a_running_upload_blocks_a_second_one(finance, connected, google, clock)
 
 def test_the_lock_outlives_the_function_and_is_released_after_a_crash(finance, connected, google, clock,  # noqa: F811
                                                                       monkeypatch):
-    seed(finance)
+    billed(finance)
     from app import drive
     started = drive.time.time()
     monkeypatch.setattr(drive.time, "time", lambda: started)
@@ -623,11 +719,11 @@ def test_the_lock_outlives_the_function_and_is_released_after_a_crash(finance, c
 def test_secrets_are_never_answered_or_logged(finance, secret, google, clock, mails, caplog):  # noqa: F811
     caplog.set_level(logging.DEBUG, logger="platform-tenants")
     secret.put(CLIENT)
-    seed(finance)
+    billed(finance)
     connect()
     answers = [drive_status(), send_now(), run()]
     google.fail = "invalid_grant"
-    seed(finance, "2026-10")
+    billed(finance, "2026-10")
     answers += [call(UPLOAD, body={"month": "2026-10"}, sub="sub-1")[1], run()]
     answers.append(call(DISCONNECT, body={}, sub="sub-1")[1])
     seen = json.dumps(answers) + caplog.text + json.dumps(mails)

@@ -555,7 +555,7 @@ def _alert(code: str) -> None:
 
 
 def task() -> str | None:
-    """Part of the daily upload task. Never raises: the AWS report must not depend on the bank."""
+    """Part of the upload task on the 10th. Never raises: the AWS report must not depend on the bank."""
     try:
         if not drive.uploads_here():
             return None

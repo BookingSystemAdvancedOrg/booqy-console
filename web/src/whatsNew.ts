@@ -139,7 +139,8 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 128, text: "Newsletter sender names" },
   { n: 129, text: "Help on reminders" },
   { n: 130, text: "Buttons and menus" },
-  { n: 131, text: "Bank charges, AWS costs" },
+  { n: 131, text: "Google Drive report" },
+  { n: 132, text: "Bank charges, AWS costs" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;

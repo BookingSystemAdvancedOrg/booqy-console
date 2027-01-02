@@ -146,7 +146,7 @@ not start is tried again daily - `api/src/app/billing.py`.
 | `POST /platform/cost-report/seen` | `{month, state}`: this operator has seen the pop-up; `state` is the one the pop-up showed (not the one at the time of the POST), so seen while "waiting" pops up once more when downloadable |
 | `GET /platform/cost-report/file?month&format=sie\|pdf\|csv[&totalSek]` | `{filename, contentType, base64, warning?}`; `totalSek` = the SEK total on the AWS invoice, replaces the estimate. 409 `report_not_ready`; SIE only: `nothing_to_book`, `no_rate` |
 | `GET /platform/cost-report/drive` | `{state: not_configured\|disconnected\|connected, lastUpload: {month, at, url, state}\|null, error: {code, message}\|null}` |
-| `POST /platform/cost-report/drive/connect`, `.../callback`, `.../disconnect`, `.../upload` | `{url}` of Google's consent page / `{code, state}` from the redirect to `/costs` / forget the token / `{month}`: Send now. The last three answer as the GET. 409 `drive_not_configured`, `drive_not_connected`, `drive_busy`, `report_not_ready`; 400 `drive_state_invalid`, `drive_permission_missing`; 502 `drive_access_lost`, `drive_client_invalid`, `drive_api_disabled`, `drive_storage_full`, `drive_unreachable`, `drive_failed` |
+| `POST /platform/cost-report/drive/connect`, `.../callback`, `.../disconnect`, `.../upload` | `{url}` of Google's consent page / `{code, state}` from the redirect to `/costs` / forget the token / `{month}`: Send now. The last three answer as the GET. 409 `drive_not_configured`, `drive_not_connected`, `drive_busy`, `report_not_ready`; 400 `drive_state_invalid`, `drive_permission_missing`; 502 `drive_access_lost`, `drive_client_invalid`, `drive_api_disabled`, `drive_storage_full`, `drive_unreachable`, `drive_failed`, `aws_invoice_pdf_failed`, `bill_check_failed`; 409 `bill_not_issued`, `bill_unverified` |
 
 Errors: `{"error": "<code>", "message": "...", "fields": {"field": "message"}}`.
 
@@ -190,13 +190,15 @@ AWS invoice itself is the legal receipt: attach it in Visma.
 
 ### Google Drive
 
-Every month the PDF goes to `AWS/<YYYY>/<MM>/cost_report_AWS_<prod\|dev>.pdf`
-(`<MM>` = the month it covers) by itself (`api/src/app/drive.py`): EventBridge
-Scheduler runs `{"financeTask": "costReportUpload"}` daily; it uploads the
-previous month once it is downloadable, replaces the same file when a
-preliminary report is ready, catches up to three earlier months missed since
-Drive was connected, and emails the operators at most once a month when it
-fails. The scheduled PDF carries the SEK estimate.
+On the 10th of each month, and on no other day, the previous month's PDF goes
+to `AWS/<YYYY>/<MM>/cost_report_AWS_<prod\|dev>.pdf` (`<MM>` = the month it
+covers) with AWS's own PDF of each invoice (`api/src/app/drive.py`, task
+`{"financeTask": "costReportUpload"}`, prod only; up to three earlier months
+missed since Drive was connected follow). It is saved only when every invoice
+is issued, its SEK is the amount AWS charges the card, and the invoices add up
+to the organisation's cost in Cost Explorer. Otherwise nothing is saved and the
+operators get an email: fix it and press **Send now**. No estimate ever reaches
+Drive. A PDF built from invoices holds no Cost Explorer figures.
 
 One-time setup:
 
