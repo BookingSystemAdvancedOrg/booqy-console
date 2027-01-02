@@ -3,7 +3,7 @@ import { StrictMode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api";
-import { browser } from "../costReport";
+import { type BankMonth, browser } from "../costReport";
 import { costReport, drive, file, invoicedReport } from "../test/costFixture";
 import { pick } from "../test/select";
 import CostsPage from "./CostsPage";
@@ -224,6 +224,99 @@ describe("AWS costs page", () => {
       await waitFor(() => expect(status.mock.calls.length).toBeGreaterThan(2));
       expect(screen.getAllByRole("alert")).toHaveLength(1);
       expect(screen.getByRole("alert")).toHaveTextContent("Google Drive is full.");
+    });
+  });
+
+  describe("bank charges", () => {
+    const month = (extra: Partial<BankMonth> = {}): BankMonth => ({
+      month: "2026-12", from: "2026-12-01", to: "2026-12-31", complete: true, total: "1524.67", url: "https://drive.google.com/file/d/bank/view",
+      charges: [{ date: "2026-12-02", text: "AMAZON WEB S/26-12-02", amount: "24.67", invoice: "IN-266", invoiceUrl: "https://drive.google.com/file/d/inv/view" },
+        { date: "2026-12-30", text: "INSURANCE", amount: "1500.00", invoice: null }],
+      missing: 1, notCharged: [], ...extra,
+    });
+    const pdf = (name = "Kontoutdrag.pdf") => new File(["%PDF-1.4 x"], name, { type: "application/pdf" });
+    const picker = () => screen.findByLabelText("Pick SEB statement");
+
+    it("sends the statement and lists every charge with its invoice", async () => {
+      const upload = vi.spyOn(api, "costBankUpload").mockResolvedValue(drive({ bank: [month()] }));
+      show();
+      fireEvent.change(await picker(), { target: { files: [pdf()] } });
+      expect(await screen.findByText("Saved in Google Drive.")).toBeInTheDocument();
+      expect(upload).toHaveBeenCalledWith(btoa("%PDF-1.4 x"));
+      expect(screen.getByRole("link", { name: "invoice IN-266" })).toHaveAttribute("href", "https://drive.google.com/file/d/inv/view");
+      expect(screen.getByText("no invoice")).toBeInTheDocument();
+      expect(screen.getByText("1 without invoice")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open December 2026" })).toHaveAttribute("href", "https://drive.google.com/file/d/bank/view");
+    });
+
+    it("says what to do when the balances don't add up, and keeps the earlier months", async () => {
+      status.mockResolvedValue(drive({ bank: [month({ complete: false, to: "2026-12-15" })] }));
+      vi.spyOn(api, "costBankUpload").mockRejectedValue(new ApiError(400, "bank_balance_mismatch", "x"));
+      show();
+      fireEvent.change(await picker(), { target: { files: [pdf()] } });
+      expect(await screen.findByText(/Nothing was saved\. Download the statement again from SEB/)).toBeInTheDocument();
+      expect(screen.getByText("INSURANCE")).toBeInTheDocument();
+      expect(screen.getByText(/Drop the statement again when the month is over/)).toBeInTheDocument();
+    });
+
+    it("refuses another kind of file without sending it", async () => {
+      const upload = vi.spyOn(api, "costBankUpload");
+      show();
+      fireEvent.change(await picker(), { target: { files: [pdf("lines.csv")] } });
+      expect(await screen.findByText(/Pick the account statement as a PDF from SEB/)).toBeInTheDocument();
+      expect(upload).not.toHaveBeenCalled();
+    });
+
+    it("goes to SEB to connect", async () => {
+      status.mockResolvedValue(drive({ link: { state: "disconnected" } }));
+      vi.spyOn(api, "costBankConnect").mockResolvedValue({ url: "https://bank.example/approve" });
+      const go = vi.spyOn(browser, "go").mockImplementation(() => {});
+      show();
+      fireEvent.click(await screen.findByRole("button", { name: "Connect SEB" }));
+      await waitFor(() => expect(go).toHaveBeenCalledWith("https://bank.example/approve"));
+    });
+
+    it("hands what SEB sent back over once and clears it from the history", async () => {
+      const callback = vi.spyOn(api, "costBankCallback").mockResolvedValue(drive());
+      render(<StrictMode><MemoryRouter initialEntries={[{ pathname: "/costs", state: { bank: "?code=seb-code&state=st" } }]}><CostsPage /><Where /></MemoryRouter></StrictMode>);
+      await picker();
+      expect(callback.mock.calls).toEqual([[{ code: "seb-code", state: "st" }]]);
+    });
+
+    it("fetches when due, warns before the consent ends and shows the overview", async () => {
+      const link = { state: "connected" as const, until: "2026-12-20", soon: true, account: "1234", fetched: null, due: true };
+      status.mockResolvedValue(drive({ link }));
+      const fetch = vi.spyOn(api, "costBankFetch").mockResolvedValue(drive({
+        link: { ...link, due: false, fetched: "2026-12-10T08:00:00Z" }, bank: [month({ source: "bank", complete: false })],
+        overview: { months: [{ month: "2026-12", total: "150.00", change: null }, { month: "2026-11", total: "100.00", change: "-20.00" }],
+          recurring: [{ name: "ACME AB", amount: "100.00" }] },
+      }));
+      show();
+      expect(await screen.findByText("ACME AB")).toBeInTheDocument();
+      expect(fetch.mock.calls).toEqual([[{ auto: true }]]);
+      expect(screen.getByText(/The consent at SEB ends/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Renew" })).toBeInTheDocument();
+      expect(screen.getByText("so far")).toBeInTheDocument();
+      expect(screen.getByText(/down 20,00/)).toBeInTheDocument();
+      expect(screen.getByText(/The rest is fetched from SEB/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Fetch now" }));
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    });
+
+    it("asks which account, and says when the consent ended", async () => {
+      status.mockResolvedValue(drive({ link: { state: "pick", accounts: [{ id: 0, last4: "1234" }, { id: 1, last4: "9999" }] } }));
+      const fetch = vi.spyOn(api, "costBankFetch").mockResolvedValue(drive({ link: { state: "ended", until: "2026-12-01" } }));
+      show();
+      fireEvent.click(await screen.findByRole("button", { name: "Account ending 9999" }));
+      expect(await screen.findByRole("button", { name: "Connect SEB again" })).toBeInTheDocument();
+      expect(fetch).toHaveBeenCalledWith({ account: 1 });
+    });
+
+    it("says what the account owner adds when the values are missing", async () => {
+      status.mockResolvedValue(drive({ link: { state: "not_configured" } }));
+      show();
+      expect(await screen.findByText("bank_private_key")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Connect SEB" })).not.toBeInTheDocument();
     });
   });
 });

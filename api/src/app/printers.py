@@ -37,7 +37,7 @@ SIM = "sim"
 MAX_DEVICES = 12
 SECRET_CHARS = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # as printing._SECRET_CHARS
 NAME_MAX = 40
-OFFLINE_SECONDS = 120   # as printing.OFFLINE_SECONDS: no poll for this long = not connected
+OFFLINE_SECONDS = 45   # as printing.OFFLINE_SECONDS: no poll for this long = not connected
 JOB_TTL_DAYS = 30
 SIM_TTL_DAYS = 2
 # Worst first: what the customer list shows for a customer with several locations.

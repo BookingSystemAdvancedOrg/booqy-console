@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api";
 import { type CostFileFormat, type CostReport, bookedElsewhere, invoiced, isMonth, issuerShort, monthLabel, nothingToBook, parseSek, saveFile, sekFigures } from "../costReport";
 import { fmtDay, fmtRate, fmtUsd } from "../finance";
+import { BankCard } from "../components/BankCard";
 import { CostAmount, CostPill, fmtKr } from "../components/CostFigures";
 import { Disclosure } from "../components/ds";
 import { DriveCard, GOOGLE_PARAMS, googleReturn } from "../components/DriveCard";
@@ -26,6 +27,15 @@ export default function CostsPage() {
     for (const k of GOOGLE_PARAMS) next.delete(k);
     setParams(next, { replace: true });
   }, [params, setParams]);
+
+  // Back from SEB (/costs/bank, main.tsx): the same for the bank card.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const fromBank = (location.state as { bank?: string } | null)?.bank;
+  const [bankBack] = useState(() => (fromBank ? googleReturn(new URLSearchParams(fromBank)) : null));
+  useEffect(() => {
+    if (fromBank) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+  }, [fromBank, location.pathname, location.search, navigate]);
 
   const { data, error, reload } = useLoad(() => api.costReport(month), [month]);
   // The month list stays while another month loads.
@@ -72,6 +82,7 @@ export default function CostsPage() {
             </Disclosure>
           )}
           <DriveCard month={data && data.state !== "waiting" ? data.month : null} back={back} />
+          <BankCard back={bankBack} />
         </div>
       </div>
     </div>

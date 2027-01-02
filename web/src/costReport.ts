@@ -62,6 +62,49 @@ export type DriveStatus = {
   error: { code: string; message: string } | null;
   /** Dev: only prod saves to Google Drive, so here the card is a demo. */
   demo?: boolean;
+  /** The months of charges, newest first (api bank.py). */
+  bank?: BankMonth[];
+  overview?: BankOverview;
+  /** The connection that fetches them from SEB (api banklink.py). */
+  link?: BankLink;
+};
+
+export type BankLink = {
+  state: "demo" | "not_configured" | "disconnected" | "pick" | "connected" | "ended";
+  /** The day the consent at SEB ends, and whether that is near. */
+  until?: string;
+  soon?: boolean;
+  /** Last four digits of the account. */
+  account?: string | null;
+  accounts?: { id: number; last4: string }[];
+  fetched?: string | null;
+  /** Nothing was fetched for six hours: the page asks for it. */
+  due?: boolean;
+  error?: { code: string; message: string } | null;
+};
+
+export type BankOverview = {
+  /** `change` from the month before, only between two whole months. */
+  months: { month: string; total: string; change: string | null }[];
+  recurring: { name: string; amount: string }[];
+};
+
+/** One month of charges on the company's bank account; amounts are decimal strings in kronor. */
+export type BankMonth = {
+  month: string;
+  from: string;
+  to: string;
+  /** From a statement file, or fetched from SEB. */
+  source?: "statement" | "bank";
+  /** It covers the whole month, and the month was over. */
+  complete: boolean;
+  total: string;
+  url?: string | null;
+  charges: { date: string; text: string; amount: string; invoice: string | null; invoiceUrl?: string | null }[];
+  /** Charges without an invoice. */
+  missing: number;
+  /** AWS invoices issued in the period that are not on the account. */
+  notCharged: { number: string; total: string }[];
 };
 
 export const COST_STATE_TEXT: Record<CostState, string> = { ready: "Ready", preliminary: "Preliminary", waiting: "Being prepared" };

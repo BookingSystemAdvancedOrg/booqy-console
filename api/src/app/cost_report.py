@@ -218,6 +218,10 @@ def _invoices(month: str) -> tuple[list, date | None]:
     return sorted(out, key=lambda i: (i.issued, i.number)), pulled
 
 
+def invoices_of(month: str) -> list:
+    return _invoices(month)[0]
+
+
 def _estimate(usd: dict, rate: Decimal) -> dict:
     """An invoice without a SEK amount, at a rate; the total stays the sum of its parts."""
     out = {k: money(usd[k] * rate) for k in ("beforeTax", "tax", "discounts")}
@@ -588,18 +592,19 @@ def pdf_bytes(report: Report, sek: Sek | None) -> tuple[bytes, bool]:
                                     f"{' (SEK omräknat)' if invoice.sek is None else ''}", 8)
             y -= 26
 
-    listed = report.listed()
-    y = heading(y - 28 if not report.invoiced else y - 12,
-                "Tjänster i detta konto (utan moms)" if report.invoiced else "Tjänster (utan moms)")
-    for (name, usd), in_sek in zip(listed, _split_sek(report, sek, listed)):
-        name = "Övrigt" if name == "Other" else name
-        page.text(left, y, name if len(name) <= 62 else name[:59] + "...", 10)
-        page.right(usd_at, y, kr(usd), 10)
-        page.right(sek_at, y, kr(in_sek), 10)
-        y -= 15
-    if not listed:
-        page.text(left, y, "Inga tjänster med kostnad.", 10)
-        y -= 15
+    # Invoiced, the PDF holds the invoices' figures only: the services are Cost Explorer estimates.
+    if not report.invoiced:
+        listed = report.listed()
+        y = heading(y - 28, "Tjänster (utan moms)")
+        for (name, usd), in_sek in zip(listed, _split_sek(report, sek, listed)):
+            name = "Övrigt" if name == "Other" else name
+            page.text(left, y, name if len(name) <= 62 else name[:59] + "...", 10)
+            page.right(usd_at, y, kr(usd), 10)
+            page.right(sek_at, y, kr(in_sek), 10)
+            y -= 15
+        if not listed:
+            page.text(left, y, "Inga tjänster med kostnad.", 10)
+            y -= 15
 
     y = heading(y - 18, f"Verifikation {report.last_day} (SEK)", "Debet", "Kredit")
     odd = False

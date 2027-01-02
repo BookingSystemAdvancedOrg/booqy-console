@@ -81,6 +81,7 @@ export const ROUTE_PATTERNS = [
   "/mail",
   "/finance",
   "/costs",
+  "/costs/bank",
   "/website",
   "/reports",
   "/notifications",

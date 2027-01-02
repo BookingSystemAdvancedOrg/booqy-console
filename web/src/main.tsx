@@ -337,6 +337,8 @@ function Shell() {
           <Route path="/mail" element={<MailPage />} />
           <Route path="/finance" element={<FinancePage />} />
           <Route path="/costs" element={<CostsPage />} />
+          {/* SEB sends the operator back here: hand code and state to the page, out of the address. */}
+          <Route path="/costs/bank" element={<Navigate to="/costs" replace state={{ bank: location.search }} />} />
           <Route path="/website" element={<WebsitePage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />

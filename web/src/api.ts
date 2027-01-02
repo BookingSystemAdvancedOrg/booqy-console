@@ -317,6 +317,14 @@ export const api = {
   costDriveCallback: (body: { code: string; state: string }) =>
     request<DriveStatus>("POST", "/platform/cost-report/drive/callback", body),
   costDriveDisconnect: () => request<DriveStatus>("POST", "/platform/cost-report/drive/disconnect", {}),
+  costBankUpload: (statement: string) => request<DriveStatus>("POST", "/platform/cost-report/drive/upload", { statement }),
+  // The SEB connection shares the Drive routes: {bank: true}.
+  costBankConnect: () => request<{ url: string }>("POST", "/platform/cost-report/drive/connect", { bank: true }),
+  costBankCallback: (body: { code: string; state: string }) =>
+    request<DriveStatus>("POST", "/platform/cost-report/drive/callback", { bank: true, ...body }),
+  costBankDisconnect: () => request<DriveStatus>("POST", "/platform/cost-report/drive/disconnect", { bank: true }),
+  costBankFetch: (body: { auto?: true; account?: number } = {}) =>
+    request<DriveStatus>("POST", "/platform/cost-report/drive/upload", { bank: true, ...body }),
   costDriveUpload: (month: string) => request<DriveStatus>("POST", "/platform/cost-report/drive/upload", { month }),
 
   operators: () => request<OperatorList>("GET", "/platform/operators")
