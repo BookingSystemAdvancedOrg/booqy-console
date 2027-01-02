@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -247,15 +248,16 @@ def test_purge_now_only_for_offboarded(aws, tenant):
     assert call("POST /platform/tenants/{tenantId}/purge", p, {"confirmSlug": "wrong"})[0] == 400
     status, body = call("POST /platform/tenants/{tenantId}/purge", p, {"confirmSlug": "pizzeria-roma"})
     assert status == 409 and body["currentStatus"] == "active"
+    later = (datetime.now(timezone.utc) + timedelta(days=16)).strftime("%Y-%m-%dT%H:%M:%SZ")
     aws["ddb"].update_item(TableName="dev-tenant", Key={"PK": {"S": f"TENANT#{tenant}"}, "SK": {"S": "PROFILE"}},
                            UpdateExpression="SET #s = :o, purgeAt = :p", ExpressionAttributeNames={"#s": "status"},
-                           ExpressionAttributeValues={":o": {"S": "offboarded"}, ":p": {"S": "2027-01-18T10:00:00Z"}})
+                           ExpressionAttributeValues={":o": {"S": "offboarded"}, ":p": {"S": later}})
     status, body = call("POST /platform/tenants/{tenantId}/purge", p, {"confirmSlug": "pizzeria-roma"})
-    assert status == 202 and body["purgeAt"] < "2027-01-18"
+    assert status == 202 and body["purgeAt"] < later
     _, detail = call("GET /platform/tenants/{tenantId}", p)
     assert detail["tenant"]["purgeAt"] == body["purgeAt"]
     assert detail["audit"][0]["action"] == "purge_requested"
-    assert detail["audit"][0]["details"] == {"previousPurgeAt": "2027-01-18T10:00:00Z"}
+    assert detail["audit"][0]["details"] == {"previousPurgeAt": later}
 
 
 def test_invite_while_suspended_is_disabled(aws, tenant):
