@@ -412,9 +412,9 @@ def test_golden_november_2026_is_the_exact_sum_of_the_invoices(finance, clock, p
 
     pdf_text = download("pdf")[1].decode("cp1252", errors="replace")
     for part in ("EUINSE26-509869", "EUINSE26-509870", "IINSE26-19197", "AMCSUS-IN-SE-2026-266", "1 966,54",
-                 "393,34", "1 573,20", "25,39", "1 856,78", "371,36", "10,1533", "Amazon Web Services EMEA SARL", "alla konton",
-                 "Tjänster i detta konto"):
+                 "393,34", "1 573,20", "25,39", "1 856,78", "371,36", "10,1533", "Amazon Web Services EMEA SARL", "alla konton"):
         assert part in pdf_text, part
+    assert "Tjänster" not in pdf_text                          # Cost Explorer figures stay out of an invoiced PDF
 
     rows = list(csv.reader(io.StringIO(download("csv")[1].decode("utf-8-sig")), delimiter=";"))
     totals = {r[1]: r[3] for r in rows if r[0] == "Summa"}

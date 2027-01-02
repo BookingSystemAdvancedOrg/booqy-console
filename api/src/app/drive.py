@@ -26,14 +26,14 @@ Rows in the finance table (item level only):
                                  what total; rows without one held an estimate),
                                  withdrawnAt (dev: its copy went to the bin)
 
-EventBridge Scheduler runs {"financeTask": "costReportUpload"} daily: the
-previous month, and the three before it back to the month before Drive was
-first connected, as soon as they are downloadable, once more when a
-preliminary one is ready, and again whenever its fingerprint changes (the
-AWS invoices arrived, were added or corrected, even after ready). The same
-file is replaced, never duplicated. A
-failure emails the operators (ALERT_TOPIC_ARN) once per calendar month and
-shows on the console's card.
+EventBridge Scheduler runs {"financeTask": "costReportUpload"} on the 10th of
+the month and on no other day: the previous month, and the three before it back
+to the month before Drive was first connected. A PDF reaches Drive only when
+every figure is verified, live, against the issued AWS invoices (_verify):
+never an estimate. A month that fails, or a task that cannot run, emails the
+operators (ALERT_TOPIC_ARN) and shows on the console's card; a person then
+presses Send now, and the next 10th tries again. A changed fingerprint (an
+invoice added or corrected) replaces the same file, never duplicates it.
 
 Routes:
     GET  /platform/cost-report/drive
@@ -45,6 +45,7 @@ Routes:
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 import hashlib
 import json
 import re
@@ -81,10 +82,15 @@ ERRORS = {
     "drive_api_disabled": "The Google Drive API is switched off. The account owner enables it in the Google Cloud "
                           "project, then press Send now.",
     "drive_storage_full": "Google Drive is full. Free up space in the Google account, then press Send now.",
-    "drive_unreachable": "Google didn't answer. Booqy tries again tomorrow, or press Send now later.",
-    "drive_failed": "Booqy's fault: the upload to Google Drive failed. Booqy tries again tomorrow.",
-    "aws_invoice_pdf_failed": "Booqy's fault: AWS didn't hand over an invoice PDF. Booqy tries again tomorrow, "
-                              "or press Send now later.",
+    "drive_unreachable": "Google didn't answer. Press Send now later.",
+    "drive_failed": "Booqy's fault: the upload to Google Drive failed. Press Send now later.",
+    "drive_not_connected": "Google Drive isn't connected. Press Connect Google Drive, then Send now.",
+    "aws_invoice_pdf_failed": "Booqy's fault: AWS didn't hand over an invoice PDF. Press Send now later.",
+    "bill_not_issued": "AWS has not issued every bill for the month. Check Bills in the AWS management account, "
+                       "then press Send now.",
+    "bill_unverified": "The invoices don't match AWS's bill for the month. Check Bills in the AWS management "
+                       "account, then press Send now.",
+    "bill_check_failed": "Booqy's fault: AWS didn't answer the invoice check. Press Send now later.",
 }
 
 
@@ -415,26 +421,85 @@ def invoice_file_name(invoice) -> str:
     return f"{invoice.issued} AWS{kind} {invoice.number} {reports.kr(invoice.kronor['total'])} kr.pdf"
 
 
+def _management(service: str):
+    """A us-east-1 client in the management account, which receives every invoice
+    of the organization, through its read-only role (AWS_INVOICE_ROLE_ARN)."""
+    role = env("AWS_INVOICE_ROLE_ARN", "")
+    if not role:
+        return boto3.client(service, region_name="us-east-1")
+    creds = client("sts").assume_role(RoleArn=role, RoleSessionName="booqy-cost-report-drive",
+                                      DurationSeconds=900)["Credentials"]
+    return boto3.client(service, region_name="us-east-1", aws_access_key_id=creds["AccessKeyId"],
+                        aws_secret_access_key=creds["SecretAccessKey"], aws_session_token=creds["SessionToken"])
+
+
+def _listed_invoices(account: str, month: str) -> list[dict]:
+    invoicing, out, token = _management("invoicing"), [], None
+    while True:
+        page = invoicing.list_invoice_summaries(
+            Selector={"ResourceType": "ACCOUNT_ID", "Value": account},
+            Filter={"BillingPeriod": {"Month": int(month[5:7]), "Year": int(month[:4])}},
+            **({"NextToken": token} if token else {}))
+        out += page.get("InvoiceSummaries") or []
+        token = page.get("NextToken")
+        if not token:
+            return [s for s in out if s.get("InvoiceType") != "PAYMENT_RECEIPT"]
+
+
+def _verify(report) -> None:
+    """Raises unless the saved figures are what AWS has billed, asked now:
+    every invoice of the month is Issued, the SEK amounts are the ones AWS
+    charges the card (its payment currency), and the invoices add up to the
+    organization's whole cost of the month, so none is still to come."""
+    month = report.month
+    if not report.invoiced:
+        raise DriveError("bill_not_issued", f"{month} no invoice in SEK")
+    account = env("AWS_INVOICE_ROLE_ARN", "").split(":")[4:5]
+    if not account:
+        raise DriveError("bill_check_failed", "no AWS_INVOICE_ROLE_ARN")
+    try:
+        listed = _listed_invoices(account[0], month)
+        cost = _management("ce").get_cost_and_usage(
+            TimePeriod={"Start": f"{month}-01", "End": f"{reports.shift(month, 1)}-01"},
+            Granularity="MONTHLY", Metrics=["UnblendedCost"])["ResultsByTime"][0]
+        by_id = {s["InvoiceId"]: s for s in listed}
+        # An AWS Inc invoice is listed twice (commercial invoice and tax document): count the tax document.
+        copied = {s.get("CommercialInvoiceId") for s in listed if s.get("CommercialInvoiceId") != s["InvoiceId"]}
+        billed = [s for s in listed if s["InvoiceId"] not in copied]
+        if not billed or cost.get("Estimated") or any(s.get("TaxAuthorityStatus") != "ISSUED" for s in listed):
+            raise DriveError("bill_not_issued", f"{month} not issued")
+        saved = {i.number: i for i in report.invoices}
+        if set(saved) != {s["InvoiceId"] for s in billed}:
+            raise DriveError("bill_unverified", f"{month} saved invoices differ from AWS's list")
+        usd = Decimal(0)
+        for summary in billed:
+            number = summary["InvoiceId"]
+            paid = summary.get("PaymentCurrencyAmount") or \
+                by_id.get(summary.get("CommercialInvoiceId"), {}).get("PaymentCurrencyAmount") or {}
+            kept = saved[number].sek
+            if paid.get("CurrencyCode") != "SEK" or kept is None \
+                    or abs(Decimal(paid["TotalAmount"])) != abs(kept["total"]):
+                raise DriveError("bill_unverified", f"{month} {number} SEK amount")
+            base = abs(Decimal(summary["BaseCurrencyAmount"]["TotalAmount"]))
+            usd += -base if summary.get("InvoiceType") == "CREDIT_MEMO" else base
+        # Each invoice is rounded to the cent, Cost Explorer is not: a cent each.
+        if abs(Decimal(cost["Total"]["UnblendedCost"]["Amount"]) - usd) > Decimal("0.01") * (len(billed) + 1):
+            raise DriveError("bill_unverified", f"{month} invoices {usd} USD differ from Cost Explorer")
+    except (ClientError, BotoCoreError, KeyError, IndexError, TypeError, ArithmeticError) as e:
+        raise DriveError("bill_check_failed", f"{month} {type(e).__name__}") from e
+    report.state = "ready"                                  # verified now, whatever day it is
+
+
 class _InvoicePdfs:
-    """AWS's own PDF of an invoice (the VAT invoice to book), read in the
-    management account through its read-only role (AWS_INVOICE_ROLE_ARN),
-    assumed once per upload and only when a PDF is needed."""
+    """AWS's own PDF of an invoice (the VAT invoice to book), the role assumed
+    once per upload and only when a PDF is needed."""
 
     def __init__(self):
         self._client = None
 
     def _invoicing(self):
         if self._client is None:
-            role = env("AWS_INVOICE_ROLE_ARN", "")
-            if role:
-                creds = client("sts").assume_role(RoleArn=role, RoleSessionName="booqy-cost-report-drive",
-                                                  DurationSeconds=900)["Credentials"]
-                self._client = boto3.client("invoicing", region_name="us-east-1",
-                                            aws_access_key_id=creds["AccessKeyId"],
-                                            aws_secret_access_key=creds["SecretAccessKey"],
-                                            aws_session_token=creds["SessionToken"])
-            else:
-                self._client = boto3.client("invoicing", region_name="us-east-1")
+            self._client = _management("invoicing")
         return self._client
 
     def get_all(self, numbers: list[str]) -> list[bytes]:
@@ -506,7 +571,7 @@ def _alert(error: DriveError, month: str) -> None:
             Message="\n".join([f"The AWS cost report for {month} ({environment}) did not reach Google Drive.", "",
                                ERRORS[error.code], "",
                                f"Booqy Console: {_redirect_uri()}",
-                               "Booqy tries again every day. This email comes at most once a month."]))
+                               "Booqy does not try again by itself before the 10th of next month."]))
     except (ClientError, BotoCoreError):
         log.warning("Drive failure email not sent", exc_info=True)
         _set("DRIVE", {}, remove=("alertedMonth",))
@@ -532,6 +597,8 @@ def upload_task(event: dict) -> dict:
     if secret is None:
         return {"status": "not_configured"}
     if not secret.get("refresh_token"):
+        if uploads_here() and _get("DRIVE").get("connectedSince"):
+            _alert(DriveError("drive_not_connected"), reports.previous_month())
         return {"status": "disconnected"}
     if not uploads_here():
         try:
@@ -549,8 +616,9 @@ def upload_task(event: dict) -> dict:
                 saved = _get(f"UPLOAD#{month}")
                 same = (saved.get("fingerprint") or "estimate") == report.fingerprint \
                     and {i.number for i in _bookable(report)} <= set(saved.get("invoiceFiles") or {})
-                if report.state == "waiting" or (same and saved.get("state") in ("ready", report.state)):
+                if report.invoiced and same and saved.get("state") == "ready":
                     continue
+                _verify(report)
                 _send(secret, report)
                 uploaded.append(month)
             except DriveError as e:
@@ -662,12 +730,14 @@ def upload_now(req):
             raise ApiError(409, "drive_busy", "An upload is already running. Try again in a few minutes.")
         try:
             try:
+                _verify(report)
                 _send(secret, report, overwrite=True)
             except (KeyError, TypeError) as e:
                 raise DriveError("drive_failed", repr(e)[:200]) from e
         except DriveError as e:
             _record_error(e)
-            raise ApiError(502, e.code, ERRORS[e.code]) from e
+            log.warning("Send now refused: %s %s", e.code, e.detail)
+            raise ApiError(409 if e.code.startswith("bill_") else 502, e.code, ERRORS[e.code]) from e
     return 200, status()
 
 
