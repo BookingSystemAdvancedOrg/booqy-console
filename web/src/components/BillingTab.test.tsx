@@ -121,11 +121,12 @@ describe("BillingTab", () => {
 
   it("offers to keep a cancelled agreement and to invoice pending periods", async () => {
     const user = userEvent.setup();
-    mocks.billing.mockResolvedValue(running({ status: "ending", endsAt: "2027-01-24", offboardAtEnd: true, pendingPeriods: 2 }));
+    const endsAt = addDays(today, 22);
+    mocks.billing.mockResolvedValue(running({ status: "ending", endsAt, offboardAtEnd: true, pendingPeriods: 2 }));
     mocks.updateSubscription.mockResolvedValue({ billing: running().billing });
     mocks.invoiceNow.mockResolvedValue({ dryRun: false, today, invoices: [{ tenantId: "t1", name: "Pizzeria Roma", totalSek: 990 }], skipped: [], errors: [], migrated: [], totalSek: 990 });
     render(<BillingTab tenant={tenant} cardParam={null} onChanged={() => {}} />);
-    expect(await screen.findByText(/ends on 24 Jan/)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`ends on ${fmtDay(endsAt)}`))).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel agreement" })).not.toBeInTheDocument();
     expect(screen.getByText(/2 months are/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Invoice now" }));
