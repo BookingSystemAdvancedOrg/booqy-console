@@ -138,7 +138,7 @@ export default function ReportsPage() {
                   <td className="nowrap">
                     <button
                       type="button"
-                      className={`btn btn--small ${r.handled ? "btn--ghost" : "btn--primary"}`}
+                      className={`btn btn--small${r.handled ? "" : " btn--primary"}`}
                       disabled={busyId === r.reportId}
                       onClick={() => void mark(r)}
                       title={r.handled && r.handledBy ? `Handled by ${r.handledBy} ${fmtDate(r.handledAt ?? undefined)}` : undefined}
@@ -152,7 +152,7 @@ export default function ReportsPage() {
           </table>
           {cursor && (
             <div className="outbox-more">
-              <button className="btn btn--ghost" disabled={paging.busy} onClick={() => void loadMore()}>
+              <button className="btn" disabled={paging.busy} onClick={() => void loadMore()}>
                 {paging.busy ? "Loading…" : "Load older"}
               </button>
             </div>

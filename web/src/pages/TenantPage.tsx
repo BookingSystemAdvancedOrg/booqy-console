@@ -348,7 +348,7 @@ function Overview({ detail, goTab, onSaved, fixField, onFixed }: {
         </Card>
         <SetupCard tenant={t} />
       </div>
-      <Card title="Company" saved={saved} actions={!editing && t.status !== "purged" && <button className="btn btn--ghost" onClick={() => { setF(initial()); setBase(live); setEditing(true); }}>Edit</button>}>
+      <Card title="Company" saved={saved} actions={!editing && t.status !== "purged" && <button className="btn" onClick={() => { setF(initial()); setBase(live); setEditing(true); }}>Edit</button>}>
         {!editing ? (
           <CompanyRows rows={[
             ...fields.map(([k, label]): [string, string | null | undefined] => [label, t[k] as string]),
@@ -498,8 +498,8 @@ function Locations({ detail, onChanged, goPlan }: { detail: TenantDetail; onChan
               <td className="small mono" data-label="Stripe override">{l.stripeAccountId ?? <span className="muted">tenant's</span>}</td>
               <td className="right">
                 {!purged && <span className="row-actions">
-                  <button className="btn btn--ghost btn--small" onClick={() => setEdit(l)}>Edit</button>
-                  <button className="btn btn--ghost btn--small danger" onClick={() => setDel(l)}>Delete</button>
+                  <button className="btn btn--small" onClick={() => setEdit(l)}>Edit</button>
+                  <button className="btn btn--small danger" onClick={() => setDel(l)}>Delete</button>
                 </span>}
               </td>
             </tr>
@@ -791,7 +791,7 @@ function Payments({ tenant, onChanged, stripeParam }: { tenant: Tenant; onChange
       <div className="row">
         <SaveButton type="button" label="Create onboarding link" busy={link.busy} busyLabel="Creating…" done={link.done} doneLabel="Link ready"
                     disabled={!s.accountId} onClick={async () => { const r = await link.run(() => api.stripeLink(tenant.tenantId)); if (r) setUrl(r.url); }} />
-        <SaveButton kind="ghost" type="button" label="Check status with Stripe" busy={sync.busy} busyLabel="Checking…" done={sync.done} doneLabel="Status updated"
+        <SaveButton kind="plain" type="button" label="Check status with Stripe" busy={sync.busy} busyLabel="Checking…" done={sync.done} doneLabel="Status updated"
                     disabled={!s.accountId} onClick={async () => { if (await sync.run(() => api.stripeSync(tenant.tenantId))) onChanged(); }} />
       </div>
     </Card>
@@ -869,7 +869,7 @@ export function Domains({ detail, onChanged }: { detail: TenantDetail; onChanged
                   <td data-label="Type">{d.kind === "platform" ? "Platform" : "Restaurant's own"}</td>
                   <td className="cell-badge"><Status value={d.status} /></td>
                   <td className="right">{d.kind === "custom" && d.status !== "removing" && !ofOrder && (
-                    <button className="btn btn--ghost btn--small danger" disabled={remove.busy}
+                    <button className="btn btn--small danger" disabled={remove.busy}
                             onClick={async () => {
                               if (await confirm({ title: `Remove ${d.domain}?`, body: "The site stops answering on it.", action: "Remove domain", danger: true }) &&
                                   await remove.run(() => api.removeDomain(t.tenantId, d.domain))) onChanged();
@@ -949,24 +949,24 @@ function ZoneCard({ tenant, zone: z, onChanged, onTransfer, onMoveAgain }: {
       {code && <Notice kind="info">Transfer code (shown once): <span className="mono strong">{code}</span></Notice>}
       <ErrorNotice error={act.error ?? notify.error} />
       <div className="row-actions zone__actions">
-        {checkable && <SaveButton kind="ghost" small type="button" busy={act.busy} busyLabel="Checking…" label="Check now"
+        {checkable && <SaveButton kind="plain" small type="button" busy={act.busy} busyLabel="Checking…" label="Check now"
                                   onClick={() => void run(() => api.checkZone(id, z.domain))} />}
-        {z.canRetry && <SaveButton kind="ghost" small type="button" busy={act.busy} busyLabel="Retrying…"
+        {z.canRetry && <SaveButton kind="plain" small type="button" busy={act.busy} busyLabel="Retrying…"
                                    label={z.status === "live" ? "Retry dev" : "Retry"} onClick={() => void run(() => api.retryZone(id, z.domain))} />}
-        {z.canResubmit && <button type="button" className="btn btn--ghost btn--small" onClick={onMoveAgain}>Move again</button>}
-        {z.restaurantSteps && <SaveButton kind="ghost" small type="button" busy={notify.busy} busyLabel="Sending…" done={notify.done} doneLabel="Sent"
+        {z.canResubmit && <button type="button" className="btn btn--small" onClick={onMoveAgain}>Move again</button>}
+        {z.restaurantSteps && <SaveButton kind="plain" small type="button" busy={notify.busy} busyLabel="Sending…" done={notify.done} doneLabel="Sent"
                                           label="E-mail steps" onClick={() => void notify.run(() => api.notifyZone(id, z.domain))} />}
-        {z.transferable && isProd() && <button type="button" className="btn btn--ghost btn--small" onClick={onTransfer}>Transfer to Booqy</button>}
+        {z.transferable && isProd() && <button type="button" className="btn btn--small" onClick={onTransfer}>Transfer to Booqy</button>}
         {z.registered && (
           <>
-            <button type="button" className="btn btn--ghost btn--small" disabled={act.busy}
+            <button type="button" className="btn btn--small" disabled={act.busy}
                     onClick={async () => { const r = await act.run(() => api.zoneAuthCode(id, z.domain, false)); if (r?.authCode) setCode(r.authCode); }}>Show transfer code</button>
-            <button type="button" className="btn btn--ghost btn--small" disabled={act.busy}
+            <button type="button" className="btn btn--small" disabled={act.busy}
                     onClick={() => void run(() => api.zoneAuthCode(id, z.domain, true))}>E-mail transfer code</button>
           </>
         )}
         {z.canRemove && (
-          <button type="button" className="btn btn--ghost btn--small danger" disabled={act.busy}
+          <button type="button" className="btn btn--small danger" disabled={act.busy}
                   onClick={async () => {
                     if (await confirm({ title: `Remove ${z.domain}?`, body: `Guests go back to the slug address; dev.${z.domain} leaves the dev site.`, action: "Remove domain", danger: true })) {
                       void run(() => api.removeZone(id, z.domain));
@@ -999,7 +999,7 @@ function RerunSetup({ tenant, running, onDone }: { tenant: Tenant; running: bool
   return (
     <span className="row-actions">
       <SaveButton
-        kind="ghost" small type="button" busy={a.busy} busyLabel="Starting…" done={a.done} doneLabel="Started"
+        kind="plain" small type="button" busy={a.busy} busyLabel="Starting…" done={a.done} doneLabel="Started"
         label={running ? "Setup running…" : "Re-run setup"}
         disabled={running}
         title="Adds anything missing from setup (like the platform address). No new invite, no new Stripe account."
@@ -1036,7 +1036,7 @@ function Activity({ detail }: { detail: TenantDetail }) {
       <ErrorNotice error={a.error} />
       {next && (
         <div className="row timeline__more">
-          <button type="button" className="btn btn--ghost" disabled={a.busy} onClick={() => void more()}>{a.busy ? "Loading…" : "Show more"}</button>
+          <button type="button" className="btn" disabled={a.busy} onClick={() => void more()}>{a.busy ? "Loading…" : "Show more"}</button>
         </div>
       )}
     </Card>
@@ -1057,7 +1057,7 @@ function Offboarding({ tenant, onChanged }: { tenant: Tenant; onChanged: () => v
     <Notice kind="info">
       Offboarding is running: this page updates by itself. If it got stuck, run it again.
       <div className="row">
-        <SaveButton kind="ghost" small type="button" label="Run offboarding again" busy={a.busy} busyLabel="Starting…" done={a.done}
+        <SaveButton kind="plain" small type="button" label="Run offboarding again" busy={a.busy} busyLabel="Starting…" done={a.done}
                     doneLabel={running ? "Still running" : "Started"}
                     onClick={async () => {
                       const r = await a.run(() => api.offboard(tenant.tenantId, tenant.slug));
@@ -1102,7 +1102,7 @@ export function Danger({ tenant, onChanged }: { tenant: Tenant; onChanged: () =>
             <p>Signs-in work again for every user that was active before the suspension. The website and online payments come back.</p>
             <div className="row">
               <SaveButton type="button" label="Resume customer" busy={a.busy} busyLabel="Working…" onClick={() => void lifecycle(() => api.resume(tenant.tenantId))} />
-              <SaveButton kind="ghost" type="button" label="Re-apply suspension" busy={a.busy} busyLabel="Working…" onClick={() => void lifecycle(() => api.suspend(tenant.tenantId, reason))} />
+              <SaveButton kind="plain" type="button" label="Re-apply suspension" busy={a.busy} busyLabel="Working…" onClick={() => void lifecycle(() => api.suspend(tenant.tenantId, reason))} />
             </div>
           </>
         ) : (

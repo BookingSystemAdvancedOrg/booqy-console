@@ -245,6 +245,11 @@ function Shell() {
     if (user) preloadPages();
   }, [user]);
 
+  // The side menu's links can scroll: the page you are on is never left out of sight.
+  useEffect(() => {
+    document.querySelector(".topbar__nav a.active")?.scrollIntoView?.({ block: "nearest" });
+  }, [location.pathname, user]);
+
   // Your own picture behind the glass: fetched once signed in (backdropStore.ts).
   useEffect(() => {
     if (user) syncBackdropImage();

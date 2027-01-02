@@ -58,6 +58,7 @@ export default function CostsPage() {
           {!data && !error && <div role="status" aria-label="Loading the cost report"><SkelCard lines={6} /></div>}
           {!data && <ErrorNotice error={error} onRetry={() => void reload()} />}
           {data && <Report key={data.month} report={data} reload={() => void reload()} />}
+          <BankCard back={bankBack} />
         </div>
         <div className="costs-col">
           <Card title="How to book it">
@@ -82,7 +83,6 @@ export default function CostsPage() {
             </Disclosure>
           )}
           <DriveCard month={data && data.state !== "waiting" ? data.month : null} back={back} />
-          <BankCard back={bankBack} />
         </div>
       </div>
     </div>
@@ -180,7 +180,7 @@ function Report({ report, reload }: { report: CostReport; reload: () => void }) 
     setWarning(file.warning ?? null);
   };
 
-  const button = (format: "sie" | "pdf", kind: "primary" | "ghost") => (
+  const button = (format: "sie" | "pdf", kind: "primary" | "plain") => (
     <SaveButton type="button" kind={kind} label={FORMATS[format]} disabled={waiting || (busy !== null && busy !== format)}
                 busy={busy === format} busyLabel="Preparing…" done={action.done && saved === format} doneLabel="Downloaded"
                 onClick={() => void get(format)} />
@@ -210,7 +210,7 @@ function Report({ report, reload }: { report: CostReport; reload: () => void }) 
       <div className="costs-actions">
         {nothing ? <p className="costs-nothing">Nothing to book this month</p>
           : elsewhere ? <p className="costs-nothing">Booked from {report.bookedIn}</p> : button("sie", "primary")}
-        {button("pdf", "ghost")}
+        {button("pdf", "plain")}
         <button type="button" className="link costs-csv" disabled={waiting || busy !== null} onClick={() => void get("csv")}>
           {busy === "csv" ? "Preparing…" : FORMATS.csv}
         </button>

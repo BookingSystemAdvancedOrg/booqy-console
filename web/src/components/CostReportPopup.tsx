@@ -160,7 +160,7 @@ function Popup({ report, onDone }: { report: CostReport; onDone: () => void }) {
                             label={download.error ? "Retry" : pdfOnly ? "Download PDF" : "Download for Visma"}
                             onClick={() => void get()} />
                 <div className="cost-popup__row">
-                  <button type="button" className="btn btn--ghost" onClick={open}>Open report</button>
+                  <button type="button" className="btn" onClick={open}>Open report</button>
                   <button type="button" className="btn btn--ghost" onClick={dismiss}>OK</button>
                 </div>
               </>

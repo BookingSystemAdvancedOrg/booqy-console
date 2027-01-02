@@ -37,8 +37,8 @@ function MessageView({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="row outbox-tools">
           {m.channel === "email" && m.html && (
             <>
-              <button className={`btn btn--small ${tab === "html" ? "btn--primary" : "btn--ghost"}`} onClick={() => setTab("html")}>HTML</button>
-              <button className={`btn btn--small ${tab === "text" ? "btn--primary" : "btn--ghost"}`} onClick={() => setTab("text")}>Text</button>
+              <button className={`btn btn--small${tab === "html" ? " btn--primary" : ""}`} onClick={() => setTab("html")}>HTML</button>
+              <button className={`btn btn--small${tab === "text" ? " btn--primary" : ""}`} onClick={() => setTab("text")}>Text</button>
             </>
           )}
           <button className="btn btn--ghost btn--small" onClick={onClose} aria-label="Close message" title="Back to the list">✕</button>
@@ -142,7 +142,7 @@ export default function OutboxPage({ embedded = false }: { embedded?: boolean })
             </table>
             {next && (
               <div className="outbox-more">
-                <button className="btn btn--ghost" disabled={paging.busy} onClick={() => void loadMore()}>
+                <button className="btn" disabled={paging.busy} onClick={() => void loadMore()}>
                   {paging.busy ? "Loading…" : "Load older"}
                 </button>
               </div>

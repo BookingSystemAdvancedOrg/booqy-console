@@ -185,8 +185,8 @@ export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () =
       <span>{info.text}</span>
       {(info.link || info.actor === "booqy" || retry) && (
         <span className="error-notice__actions">
-          {info.link && <Link className="btn btn--ghost btn--small" to={info.link.to}>{info.link.label}</Link>}
-          {retry && <button type="button" className="btn btn--ghost btn--small" onClick={onRetry}>Try again</button>}
+          {info.link && <Link className="btn btn--small" to={info.link.to}>{info.link.label}</Link>}
+          {retry && <button type="button" className="btn btn--small" onClick={onRetry}>Try again</button>}
           {info.actor === "booqy" && <CopyDetails info={info} />}
         </span>
       )}
@@ -208,8 +208,8 @@ function CopyDetails({ info }: { info: ErrorInfo }) {
   };
   return (
     <>
-      <button type="button" className="btn btn--ghost btn--small" onClick={() => void copy()}>{copied ? "Copied" : "Copy details"}</button>
-      <button type="button" className="btn btn--ghost btn--small" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Hide details" : "Details"}</button>
+      <button type="button" className="btn btn--small" onClick={() => void copy()}>{copied ? "Copied" : "Copy details"}</button>
+      <button type="button" className="btn btn--small" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Hide details" : "Details"}</button>
       {open && <pre className="error-notice__details">{details}</pre>}
     </>
   );
@@ -227,7 +227,7 @@ export function Reason({ text, fallback, className }: { text?: string | null; fa
   return (
     <span className={className}>
       {fallback}{" "}
-      <button type="button" className="btn btn--ghost btn--small" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Hide details" : "Details"}</button>
+      <button type="button" className="btn btn--small" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Hide details" : "Details"}</button>
       {open && <pre className="error-notice__details">{text}</pre>}
     </span>
   );

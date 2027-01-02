@@ -104,8 +104,20 @@ body:has(.cost-popup) :is(.booqy-update, .booqy-updated, #booqy-shell-update) { 
 .bank .btn { min-height: 44px; }
 .bank__drop input:focus-visible + .btn { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; }
 .bank__month { border-top: 1.5px dashed var(--line-soft); padding-top: 10px; }
-.bank__month summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; cursor: pointer; font-weight: 650; }
-.bank__total { margin-left: auto; font: 750 17px/1.2 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bank__month summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 12px; min-height: 44px; list-style: none; cursor: pointer; font-weight: 650; }
+.bank__month summary::-webkit-details-marker { display: none; }
+.bank__month summary .tag { grid-column: 2; justify-self: start; }
+.bank__month summary .bank__total { grid-column: 3; }
+.bank__month summary .ds-acc-chevron { grid-column: 4; }
+.bank__month[open] .ds-acc-chevron { rotate: 180deg; }
+/* phones: the total stays top right, "without invoice" goes under the month */
+@media (max-width: 560px) {
+  .bank__month summary { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .bank__month summary .tag { grid-column: 1; grid-row: 2; }
+  .bank__month summary .bank__total { grid-column: 2; grid-row: 1; }
+  .bank__month summary .ds-acc-chevron { grid-column: 3; grid-row: 1; }
+}
+.bank__total { font: 750 17px/1.2 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bank__month > * + * { margin-top: 10px; }
 .bank__part { color: var(--print-2); font-size: 14px; }
 .bank__link, .bank__over { display: grid; gap: 10px; }
@@ -114,6 +126,7 @@ body:has(.cost-popup) :is(.booqy-update, .booqy-updated, #booqy-shell-update) { 
 .bank__off { min-height: 44px; font-size: 14px; }
 .bank__over h3 { margin: 4px 0 0; font-size: 14px; }
 .bank__over ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.bank__over li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.bank__over li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 12px; }
 .bank__over li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.bank__change { color: var(--print-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.bank__over .bank__total { grid-column: 2; grid-row: 1; }
+.bank__change { grid-column: 1; color: var(--print-2); font-size: 13px; font-variant-numeric: tabular-nums; }

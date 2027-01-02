@@ -268,12 +268,13 @@ a:hover { text-decoration-thickness: 2px; }
 
 /* --- controls: the reversed print block ---------------------------------------- */
 /* --- one button system: filled primary (CTA), tonal secondary, text ghost, red danger --- */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 20px; border: 0; border-radius: var(--r-pill); background: var(--tonal); color: var(--print); font: 600 14px/1 var(--sans); cursor: default; text-decoration: none; transition: background-color 140ms cubic-bezier(.23, 1, .32, 1), color 140ms cubic-bezier(.23, 1, .32, 1), scale 140ms cubic-bezier(.23, 1, .32, 1); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 20px; border: 0; border-radius: var(--r-pill); background: var(--btn-fill); color: var(--print); font: 600 14px/1 var(--sans); cursor: default; text-decoration: none; transition: background-color 140ms cubic-bezier(.23, 1, .32, 1), color 140ms cubic-bezier(.23, 1, .32, 1), scale 140ms cubic-bezier(.23, 1, .32, 1); }
 .btn--primary { background: var(--cta); color: var(--on-cta); }
 .btn--ghost { background: transparent; }
 .btn--danger { background: var(--ink-red); color: var(--paper); }
 @media (hover: hover) {
-  .btn:hover:not(:disabled) { background: var(--tonal-hover); }
+  .btn:hover:not(:disabled) { background: var(--btn-fill-hover); }
+  .btn--ghost:hover:not(:disabled) { background: var(--tonal-hover); }
   .btn--primary:hover:not(:disabled) { background: var(--cta-hover); }
   .btn--danger:hover:not(:disabled) { background: var(--ink-red-hover); }
 }
@@ -282,6 +283,11 @@ a:hover { text-decoration-thickness: 2px; }
 .btn--small { min-height: 36px; padding: 0 14px; font-size: 13px; }
 @media (max-width: 760px) { .btn--primary:not(.btn--small) { min-height: 48px; } }
 .btn.danger { color: var(--danger); }
+/* a labelled menu in a page head ("More", "Export") is a button too; the "..." row menus stay quiet */
+.btn.menu-btn:not(.menu-btn--icon) { background: var(--btn-fill); }
+@media (hover: hover) { .btn.menu-btn:not(.menu-btn--icon):hover:not(:disabled) { background: var(--btn-fill-hover); } }
+/* the dark fill needs the lighter red to stay at 4.5:1 */
+:root[data-theme="dark"] .btn.danger:not(.btn--ghost, :disabled) { color: var(--ink-red-hover); }
 .link { background: none; border: 0; color: var(--fg); text-decoration: underline; text-underline-offset: 0.18em; cursor: default; font: inherit; padding: 0 4px; }
 .input { width: 100%; min-height: 40px; border: 1px solid var(--field-border); background: var(--field-bg); box-shadow: var(--field-inset); border-radius: var(--r-md); padding: 8px 12px; font: inherit; color: var(--print); transition: border-color 160ms var(--ease), background-color 160ms var(--ease), box-shadow 160ms var(--ease); }
 .input::placeholder { color: var(--placeholder); opacity: 1; }
@@ -355,6 +361,12 @@ textarea { resize: none; } /* no resize grip: its pointer comes from the browser
 .dl dt { font: 500 11px/1.6 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--print-2); padding: 7px 0; border-bottom: 1.5px dashed var(--line-soft); }
 .dl dd { margin: 0; word-break: break-word; padding: 7px 0; border-bottom: 1.5px dashed var(--line-soft); font-size: 14px; }
 .dl dt:last-of-type, .dl dd:last-of-type { border-bottom: 0; }
+.card__body:has(> .dl) { container: dl / inline-size; }
+@container dl (max-width: 320px) {
+  .dl { grid-template-columns: minmax(0, 1fr); }
+  .dl dt { border-bottom: 0; padding: 10px 0 0; }
+  .dl dd { padding-top: 2px; }
+}
 .timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .timeline li { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: baseline; padding-bottom: 10px; border-bottom: 1.5px dashed var(--line-soft); }
 .timeline__more { margin-top: 14px; }
@@ -963,6 +975,7 @@ html.is-busy .btn:disabled { opacity: .85; }
   /* call to action, tonal fill and the side menu */
   --cta: #350001; --cta-hover: #4d0305; --cta-press: #270001; --on-cta: #fff;
   --tonal: rgb(53 0 1 / 0.07); --tonal-hover: rgb(53 0 1 / 0.12);
+  --btn-fill: #dccbb6; --btn-fill-hover: #d0bba2;   /* a secondary button: a fill you can see, never an edge */
   --side-bg: #fdfbf7; --side-text: #1a120e; --side-muted: #55433a; --side-active: rgb(53 0 1 / 0.1);
   /* the teeth of a torn edge take the colour of the glass behind them */
   --ground: #f9f6f1;
@@ -1002,6 +1015,7 @@ html.is-busy .btn:disabled { opacity: .85; }
   --ground: #151010;
   --cta: #a8262e; --cta-hover: #bc313a; --cta-press: #8f1f27;
   --tonal: #322a28; --tonal-hover: #3f3533;
+  --btn-fill: #54443a; --btn-fill-hover: #625045;
   --side-bg: #171112; --side-text: #f5efec; --side-muted: #bfb3b0; --side-active: rgb(255 255 255 / 0.12);
   --glass: rgb(26 18 14 / 0.7);
   --glass-hi: rgb(26 18 14 / 0.8);
@@ -1065,6 +1079,10 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   .topbar__nav a { padding-inline: 9px; font-size: 14px; }
 }
 :root[data-theme="dark"] .topbar__nav a:hover { background: rgb(213 196 174 / 0.12); }
+@media (min-width: 761px) and (max-width: 900px) {
+  .topbar__nav { gap: 0; }
+  .topbar__nav a { padding-inline: 5px; font-size: 13.5px; }
+}
 .topbar__user .btn--ghost { border-color: transparent; }
 .theme-toggle { border-radius: var(--r-pill); color: var(--on-ox-2); }
 .theme-toggle:hover { color: var(--on-ox); background: rgb(58 36 24 / 0.08); }
@@ -1316,15 +1334,30 @@ h1 { font: 800 clamp(28px, 3vw, 38px)/1.05 var(--display); font-stretch: 100%; l
   }
   .topbar__scroll::-webkit-scrollbar { display: none; }
   .topbar .brand { padding: 0 12px; }
+  /* only the page links scroll; in a very short window the whole menu does again, so Sign out is always reachable */
+  .topbar__scroll > * { flex-shrink: 0; }
   .topbar .env { align-self: flex-start; margin: 12px 12px 0; }
   .topbar__nav { order: 0; flex-direction: column; flex-wrap: nowrap; width: auto; margin: 22px 0 0; gap: 2px; }
   .topbar__heading { display: block; margin: 16px 14px 6px; font: 400 15px/1.2 var(--serif); color: var(--on-ox-3); }
   .topbar__heading:first-child { margin-top: 0; }
   .topbar__nav a { padding: 10px 14px; font-size: 15px; }
-  .topbar__user { order: 1; margin: auto 0 0; padding-top: 12px; flex-direction: column; align-items: stretch; gap: 2px; border-top: 1.5px dashed rgb(58 36 24 / 0.16); }
+  .topbar__user { order: 1; flex: none; margin: auto 0 0; padding-top: 12px; flex-direction: column; align-items: stretch; gap: 2px; border-top: 1.5px dashed rgb(58 36 24 / 0.16); }
   :root[data-theme="dark"] .topbar__user { border-top-color: rgb(213 196 174 / 0.16); }
   .topbar__user .btn { justify-content: flex-start; padding: 0 14px; min-height: 40px; font-weight: 500; font-size: 15px; }
   .main { width: auto; margin: 0; }
+}
+/* after the menu's own margins (ds.css), hence :root. The padding keeps the focus ring whole. */
+@media (min-width: 1024px) {
+  :root .topbar__scroll > .topbar__nav { flex: 1 1 0; min-height: 132px; overflow-y: auto; scrollbar-width: thin; padding: 3px; margin: 13px -3px 0; }
+}
+/* a laptop: tighter links and headings, so all of them fit above the account block (mouse only: touch keeps its size) */
+@media (min-width: 1024px) and (max-height: 940px) and (pointer: fine) {
+  :root .topbar__nav a { min-height: 34px; padding-block: 0; }
+  :root .topbar__nav .topbar__heading { margin-block: 12px 4px; }
+  :root .topbar__nav .topbar__heading:first-child { margin-top: 4px; }
+}
+@media (min-width: 1024px) and (max-height: 760px) {
+  .topbar__user .app-hint--side { display: none; }   /* a short window: "Download app" below says the same */
 }
 
 /* the chosen chip, tab and toggle: one solid ink pill */

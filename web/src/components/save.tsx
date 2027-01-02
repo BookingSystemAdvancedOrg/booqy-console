@@ -167,7 +167,7 @@ export function RefreshButton({ reload }: { reload: () => Promise<boolean> }) {
   const [busy, setBusy] = useState(false);
   const [done, flash] = useFlash();
   return (
-    <SaveButton kind="ghost" type="button" label="Refresh" busy={busy} busyLabel="Refreshing…" done={done} doneLabel="Up to date"
+    <SaveButton kind="plain" type="button" label="Refresh" busy={busy} busyLabel="Refreshing…" done={done} doneLabel="Up to date"
                 onClick={async () => {
                   setBusy(true);
                   const ok = await reload().finally(() => setBusy(false));

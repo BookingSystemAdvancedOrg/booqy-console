@@ -18,6 +18,32 @@ describe("audit layout fixes", () => {
     expect(ds).not.toContain("@container (max-width: 560px) {\n  .row-actions--inline");
   });
 
+  it("scrolls only the side menu's links, so Sign out stays in sight", () => {
+    expect(styles).toContain(".topbar__scroll > * { flex-shrink: 0; }");
+    expect(styles).toMatch(/:root \.topbar__scroll > \.topbar__nav \{ flex: 1 1 0; min-height: 132px; overflow-y: auto;/);
+    // and in a window too short for both, the whole menu still scrolls
+    expect(styles).toMatch(/\.topbar__scroll \{[^}]*overflow-y: auto;/);
+  });
+
+  it("fills secondary buttons and labelled menus from one token, in both themes", () => {
+    expect(styles.match(/--btn-fill: #[0-9a-f]{6};/g)).toEqual(["--btn-fill: #dccbb6;", "--btn-fill: #54443a;"]);
+    expect(styles).toMatch(/\n\.btn \{[^}]*background: var\(--btn-fill\);/);
+    expect(styles).toContain(".btn.menu-btn:not(.menu-btn--icon) { background: var(--btn-fill); }");
+    expect(styles).toContain(".btn--ghost { background: transparent; }");
+  });
+
+  it("stacks a narrow card's labels over the values, and keeps the customer tabs on one row below 1,280 px", () => {
+    expect(styles).toContain(".card__body:has(> .dl) { container: dl / inline-size; }");
+    expect(styles).toContain("@container dl (max-width: 320px) {\n  .dl { grid-template-columns: minmax(0, 1fr); }");
+    expect(read("calm.css")).toContain("@media (max-width: 1279px) {\n  :root .tabs.tabs--scroll,");
+  });
+
+  it("keeps a bank row's amount top right", () => {
+    const css = read("components/costReport.css");
+    expect(css).toContain(".bank__over .bank__total { grid-column: 2; grid-row: 1; }");
+    expect(css).toContain(".bank__month summary .bank__total { grid-column: 2; grid-row: 1; }");
+  });
+
   it("keeps a phone card label whole while values may still break anywhere (192)", () => {
     const label = phoneTables.slice(phoneTables.indexOf(".table.table > tbody > tr > td[data-label]::before {"));
     const rule = label.slice(0, label.indexOf("}"));

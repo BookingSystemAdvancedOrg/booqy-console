@@ -99,10 +99,10 @@ export function DriveCard({ month, back }: { month: string | null; back: GoogleR
               {last?.state === "preliminary" && <div><dt>Version</dt><dd>Preliminary</dd></div>}
             </dl>
             <div className="drive__actions">
-              <SaveButton type="button" kind="ghost" label="Send now" busy={send.busy} busyLabel="Sending…" done={send.done} doneLabel={demo ? "Demo, not sent" : "Sent"}
+              <SaveButton type="button" kind="plain" label="Send now" busy={send.busy} busyLabel="Sending…" done={send.done} doneLabel={demo ? "Demo, not sent" : "Sent"}
                           disabled={!month} title={month ? `Send the report for ${monthLabel(month)}` : "This month's report isn't ready yet"}
                           onClick={() => void sendNow()} />
-              {last && /^https:\/\//.test(last.url) && <a className="btn btn--ghost" href={last.url} target="_blank" rel="noreferrer">Open file</a>}
+              {last && /^https:\/\//.test(last.url) && <a className="btn" href={last.url} target="_blank" rel="noreferrer">Open file</a>}
               <button type="button" className="link drive__off" onClick={() => setConfirm(true)}>Disconnect</button>
             </div>
           </>

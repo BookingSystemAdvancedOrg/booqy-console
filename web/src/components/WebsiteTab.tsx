@@ -291,7 +291,7 @@ function Local({ site }: { site: SiteStatus }) {
         <>
           <pre className="code">{env.join("\n")}</pre>
           <div className="copy"><CopyButton text={env.join("\n") + "\n"}>Copy .env.local</CopyButton>
-            <button className="btn btn--small btn--ghost" onClick={() => setShown(false)}>Hide</button></div>
+            <button className="btn btn--small" onClick={() => setShown(false)}>Hide</button></div>
           <dl className="dl">
             {keys.map(([label, value]) => (
               <KeyRow key={label} label={label} value={value} />

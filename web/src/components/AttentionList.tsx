@@ -33,7 +33,7 @@ export function AttentionList({ rows, children }: { rows: AttentionRow[]; childr
           ))}
         </ul>}
         {!all && rows.length > MAX && (
-          <button type="button" className="btn btn--ghost attention__more" onClick={() => setAll(true)}>Show all {rows.length}</button>
+          <button type="button" className="btn attention__more" onClick={() => setAll(true)}>Show all {rows.length}</button>
         )}
         {children}
       </Card>
