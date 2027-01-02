@@ -243,7 +243,8 @@ function Month({ month: m, open }: { month: BankMonth; open: boolean }) {
             <li key={i}>
               <span className="costs-invoices__who">
                 <span className="costs-invoices__number">{c.text}</span>
-                <span className="costs-invoices__issuer">{fmtDay(c.date)}, {c.invoice ? `invoice ${c.invoice}` : <strong>no invoice</strong>}</span>
+                <span className="costs-invoices__issuer">{fmtDay(c.date)}, {c.invoice && c.invoiceUrl ? <a className="link" href={c.invoiceUrl} target="_blank" rel="noreferrer">invoice {c.invoice}</a>
+                  : c.invoice ? `invoice ${c.invoice}` : <strong>no invoice</strong>}</span>
               </span>
               <span className="costs-invoices__sum"><span className="costs-invoices__sek">{fmtKr(Number(c.amount))}</span></span>
             </li>

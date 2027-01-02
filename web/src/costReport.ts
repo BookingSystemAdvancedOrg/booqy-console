@@ -100,7 +100,7 @@ export type BankMonth = {
   complete: boolean;
   total: string;
   url?: string | null;
-  charges: { date: string; text: string; amount: string; invoice: string | null }[];
+  charges: { date: string; text: string; amount: string; invoice: string | null; invoiceUrl?: string | null }[];
   /** Charges without an invoice. */
   missing: number;
   /** AWS invoices issued in the period that are not on the account. */

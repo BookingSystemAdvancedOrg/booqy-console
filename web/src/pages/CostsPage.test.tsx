@@ -230,7 +230,7 @@ describe("AWS costs page", () => {
   describe("bank charges", () => {
     const month = (extra: Partial<BankMonth> = {}): BankMonth => ({
       month: "2026-12", from: "2026-12-01", to: "2026-12-31", complete: true, total: "1524.67", url: "https://drive.google.com/file/d/bank/view",
-      charges: [{ date: "2026-12-02", text: "AMAZON WEB S/26-12-02", amount: "24.67", invoice: "IN-266" },
+      charges: [{ date: "2026-12-02", text: "AMAZON WEB S/26-12-02", amount: "24.67", invoice: "IN-266", invoiceUrl: "https://drive.google.com/file/d/inv/view" },
         { date: "2026-12-30", text: "INSURANCE", amount: "1500.00", invoice: null }],
       missing: 1, notCharged: [], ...extra,
     });
@@ -243,7 +243,7 @@ describe("AWS costs page", () => {
       fireEvent.change(await picker(), { target: { files: [pdf()] } });
       expect(await screen.findByText("Saved in Google Drive.")).toBeInTheDocument();
       expect(upload).toHaveBeenCalledWith(btoa("%PDF-1.4 x"));
-      expect(screen.getByText(/invoice IN-266/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "invoice IN-266" })).toHaveAttribute("href", "https://drive.google.com/file/d/inv/view");
       expect(screen.getByText("no invoice")).toBeInTheDocument();
       expect(screen.getByText("1 without invoice")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Open December 2026" })).toHaveAttribute("href", "https://drive.google.com/file/d/bank/view");

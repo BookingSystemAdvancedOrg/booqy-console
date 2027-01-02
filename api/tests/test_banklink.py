@@ -330,6 +330,11 @@ def test_a_bank_that_gives_less_history_is_asked_for_whole_months(ready, seb):
     assert seb.calls[-1][2]["date_from"] == "2026-11-01"
 
 
+def bank_mails(mails):
+    """The AWS report has its own email (test_cost_report_drive.py)."""
+    return [m for m in mails if "bank connection" in m["Subject"]]
+
+
 def test_an_ended_consent_says_so_and_mails_once(ready, seb, mails):  # noqa: F811
     approve()
     seb.fail = ("/balances", 401, {"error": "EXPIRED_SESSION"})
@@ -337,7 +342,8 @@ def test_an_ended_consent_says_so_and_mails_once(ready, seb, mails):  # noqa: F8
     assert status == 409 and body["error"] == "bank_consent_ended" and look()["link"]["state"] == "ended"
     before = len(seb.calls)
     assert run()["bank"] == "bank_consent_ended" and run()["bank"] == "bank_consent_ended"
-    assert len(seb.calls) == before and len(mails) == 1 and "Connect SEB again" in mails[0]["Message"]
+    assert len(seb.calls) == before and len(bank_mails(mails)) == 1
+    assert "Connect SEB again" in bank_mails(mails)[0]["Message"]
     assert fetch()[1]["error"] == "bank_consent_ended" and fetch(auto=True)[0] == 200
 
 
@@ -358,8 +364,8 @@ def test_the_bank_down_never_stops_the_aws_report(finance, ready, seb, google, m
     approve()
     seb.fail = ("/balances", 503, {"error": "ASPSP_ERROR"})
     result = run()
-    assert result["status"] == "done" and result["bank"] == "bank_unreachable" and result["uploaded"]
-    assert any("cost_report_AWS_prod" in p for p in google.paths()) and mails == []
+    assert result["bank"] == "bank_unreachable" and result["uploaded"] == ["2026-11"]   # December has no invoice here
+    assert "AWS/2026/11/cost_report_AWS_prod.pdf" in google.paths() and bank_mails(mails) == []
 
 
 def test_the_aws_report_failing_never_stops_the_bank(finance, ready, seb, google, monkeypatch):  # noqa: F811
@@ -378,7 +384,8 @@ def test_the_aws_report_failing_never_stops_the_bank(finance, ready, seb, google
 def test_a_refused_key_mails_the_owner(ready, seb, mails):  # noqa: F811
     approve()
     ready.put({**ready.get(), "bank_private_key": "not a key"})
-    assert run()["bank"] == "bank_key_refused" and len(mails) == 1 and "not a key" not in mails[0]["Message"]
+    assert run()["bank"] == "bank_key_refused" and len(bank_mails(mails)) == 1
+    assert all("not a key" not in m["Message"] for m in mails)
 
 
 def test_drive_down_keeps_the_rows_and_sends_them_later(ready, seb, google):

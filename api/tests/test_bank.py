@@ -144,3 +144,13 @@ def test_google_failing_keeps_the_reading_and_says_who_acts(connected, google, f
     assert status == 502 and body["error"] == "drive_storage_full"
     google.fail = None
     assert send(statement())[0] == 200 and google.paths() == ["AWS/2026/12/SEB_2026-12.pdf"]
+
+
+def test_a_charge_links_to_aws_own_invoice_in_drive(connected, google, finance):  # noqa: F811
+    november(finance)
+    assert send(statement())[1]["bank"][0]["charges"][0]["invoiceUrl"] is None        # the AWS report isn't saved yet
+    finance.put_item(Item={"PK": "COSTREPORT", "SK": "UPLOAD#2026-11", "month": "2026-11",
+                           "invoiceFiles": {"AMCSUS-IN-SE-2026-266": "file-1"}})
+    charges = call(DRIVE, sub="sub-1")[1]["bank"][0]["charges"]
+    assert charges[0]["invoiceUrl"] == "https://drive.google.com/file/d/file-1/view"
+    assert charges[1]["invoiceUrl"] is None and charges[-1]["invoiceUrl"] is None

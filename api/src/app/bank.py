@@ -226,6 +226,10 @@ def pdf_bytes(row: dict) -> bytes:
     pages[-1].text(left, y - 5, "Totalt", 10, bold=True)
     pages[-1].right(amount_at, y - 5, reports.kr(total(row)), 10, bold=True)
     y -= 35
+    if any(c["invoice"] for c in charges):
+        y = room(y)
+        pages[-1].text(left, y, "AWS egna fakturor ligger som PDF i Google Drive: AWS / år / månaden de gäller.", 9)
+        y -= 14
     for invoice in unpaid:
         y = room(y)
         pages[-1].text(left, y, f"AWS faktura {invoice.number} ({invoice.issued}, {reports.kr(invoice.sek['total'])} kr) "
@@ -258,8 +262,17 @@ def _keep(row: dict, actor: str) -> dict:
     return {**had, **saved}
 
 
-def _view(row: dict) -> dict:
+def _proofs() -> dict:
+    """{invoice number: AWS's own PDF of it in Drive}, as the AWS report saved them (drive.py)."""
+    saved = query_all(TableName=reports.finance_table(), KeyConditionExpression="PK = :pk AND begins_with(SK, :u)",
+                      ExpressionAttributeValues={":pk": {"S": reports.PK}, ":u": {"S": "UPLOAD#"}})
+    return {number: f"https://drive.google.com/file/d/{file_id}/view"
+            for row in saved for number, file_id in (row.get("invoiceFiles") or {}).items()}
+
+
+def _view(row: dict, proofs: dict) -> dict:
     charges, unpaid = matched(row)
+    charges = [{**c, "invoiceUrl": proofs.get(c["invoice"])} for c in charges]
     return {**{k: row.get(k) for k in ("month", "from", "to", "complete", "at", "url")},
             "source": row.get("source") or "statement",
             "total": str(total(row)), "charges": charges, "missing": sum(1 for c in charges if not c["invoice"]),
@@ -274,7 +287,8 @@ def rows() -> list[dict]:
 
 
 def months(saved: list[dict]) -> list[dict]:
-    return [_view(r) for r in saved[:SHOWN_MONTHS]]
+    proofs = _proofs() if saved else {}
+    return [_view(r, proofs) for r in saved[:SHOWN_MONTHS]]
 
 
 def supplier(text: str) -> str:
