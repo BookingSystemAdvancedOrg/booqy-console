@@ -274,6 +274,35 @@ def test_rows_that_cannot_be_trusted_are_not_saved(ready, seb, rows, balances, c
     assert look()["bank"] == [] and look()["link"]["error"]["code"] == code
 
 
+@pytest.mark.parametrize("unnamed", [{"currency": "XXX"}, {"currency": ""}, {}])
+def test_balances_without_a_currency_are_the_accounts_kronor(ready, seb, google, unnamed):
+    """SEB sends XXX on the balance after each row (seen in prod 2027-01-02)."""
+    def bare(value):
+        return {"amount": value, **unnamed}
+    seb.rows = [{**r, "balance_after_transaction": bare(r["balance_after_transaction"]["amount"])} for r in CHAIN]
+    seb.balances = [{"balance_type": "ITBD", "balance_amount": bare("1250.00")}]
+    approve()
+    status, body = fetch()
+    assert status == 200, body
+    assert months()["2026-12"]["total"] == "150.00"
+    shown = " ".join(words(google.files[google.one("SEB_2026-12.pdf")]["content"]))
+    assert "900,00 in, 1 250,00 ut" in shown and "kontrollerad mot bankens saldo" in shown
+    seb.balances = [{"balance_type": "ITBD", "balance_amount": bare("1251.00")}]       # still has to add up
+    status, body = fetch()
+    assert status == 502 and body["error"] == "bank_link_mismatch"
+
+
+@pytest.mark.parametrize("filler", [{"currency": "XXX", "amount": "0.00"}, {"currency": "XXX", "amount": None}])
+def test_a_filler_for_a_balance_is_no_check_and_the_pdf_says_so(ready, seb, google, filler):
+    seb.rows = [{**r, "balance_after_transaction": filler} for r in CHAIN]
+    approve()
+    status, body = fetch()
+    assert status == 200, body
+    assert months()["2026-12"]["total"] == "150.00"
+    shown = " ".join(words(google.files[google.one("SEB_2026-12.pdf")]["content"]))
+    assert "Inte kontrollerat" in shown
+
+
 def dollars(line, amount="10.00"):
     return {**line, "transaction_amount": {"currency": "USD", "amount": amount}}
 

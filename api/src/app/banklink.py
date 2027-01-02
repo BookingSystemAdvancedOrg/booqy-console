@@ -349,6 +349,14 @@ def _text(row: dict) -> str:
     return " ".join(text.replace("\u2212", "-").split())[:120] or "Betalning"
 
 
+def _balance(value: dict, what: str) -> Decimal:
+    """A balance of the account, which is in kronor: SEB names no currency on it
+    (XXX, ISO 4217's "no currency"). Any other currency is still refused."""
+    if value.get("currency") in (None, "", "XXX"):
+        value = {**value, "currency": "SEK"}
+    return _decimal(value, what)
+
+
 def _shape(row: dict) -> str:
     """Which fields say what currency, for the log: no amount, name or text."""
     rate = row.get("exchange_rate") or {}
@@ -387,11 +395,11 @@ def _booked(rows: list) -> list[dict]:
             amount = _decimal(paid, "amount") if kronor else None
             if kronor and amount < 0:
                 raise BankError("bank_link_data", "negative amount")
-            if after and after.get("currency") != "SEK":
+            if after and after.get("currency") not in (None, "", "XXX", "SEK"):
                 raise BankError("bank_link_currency", _shape(row))
             item = {"date": date.fromisoformat(row["booking_date"]).isoformat(), "sign": sign,
                     "amount": sign * amount if kronor else None, "shape": _shape(row),
-                    "after": _decimal(after, "balance") if after else None, "text": _text(row)}
+                    "after": _balance(after, "balance") if after and after.get("amount") else None, "text": _text(row)}
         except (KeyError, TypeError, ValueError, AttributeError) as e:
             raise BankError("bank_link_data", type(e).__name__) from e
         if reference := row.get("entry_reference"):        # the same row on two pages
@@ -402,6 +410,9 @@ def _booked(rows: list) -> list[dict]:
         out.append(item)
     if out and out[0]["date"] > out[-1]["date"]:            # newest first
         out.reverse()
+    # The same balance after every row is a filler, not a balance: then nothing can be checked.
+    if len(out) > 1 and len({r["after"] for r in out}) == 1 and all(r["amount"] for r in out):
+        out = [{**r, "after": None} for r in out]
     return _in_kronor(sorted(out, key=lambda r: r["date"]))
 
 
@@ -415,14 +426,14 @@ def _opening(rows: list[dict], balances: list) -> Decimal | None:
     after = Counter(r["after"] for r in rows)
     heads, tails = list((before - after).elements()), list((after - before).elements())
     if len(heads) != len(tails) or len(heads) > 1:
-        raise BankError("bank_link_mismatch", "rows")
+        raise BankError("bank_link_mismatch", f"{len(rows)} rows in {max(len(heads), len(tails))} pieces")
     opening = heads[0] if heads else rows[0]["after"] - rows[0]["amount"]
     closing = opening + sum(r["amount"] for r in rows)
     fits = []
     for balance in balances:
         if balance.get("balance_type") not in ("ITBD", "CLBD"):
             continue
-        amount, day = _decimal(balance.get("balance_amount") or {}, "account balance"), balance.get("reference_date")
+        amount, day = _balance(balance.get("balance_amount") or {}, "account balance"), balance.get("reference_date")
         then = opening + sum(r["amount"] for r in rows if r["date"] <= day) if day else closing
         fits.append(amount in (closing, then))
     if fits and not any(fits):
