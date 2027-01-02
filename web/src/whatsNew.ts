@@ -143,6 +143,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   { n: 132, text: "Bank charges, AWS costs" },
   { n: 133, text: "Buttons, menu, AWS costs" },
   { n: 134, text: "Bank charges fetch" },
+  { n: 135, text: "Bank charges from SEB" },
 ];
 
 declare const __WHATS_NEW_N__: number | undefined;
