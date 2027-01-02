@@ -323,7 +323,7 @@ function Actions({ actions, primary, onGo }: { actions: HelpAction[]; primary: b
   return (
     <div className="help-actions">
       {actions.map((a, i) => (
-        <button key={a.id} type="button" className={`btn ${primary && i === 0 ? "btn--primary" : "btn--ghost"} help-go`} onClick={() => onGo(a)}>
+        <button key={a.id} type="button" className={`btn${primary && i === 0 ? " btn--primary" : ""} help-go`} onClick={() => onGo(a)}>
           {a.label}
           <Icon name="arrow-right" size={16} />
         </button>

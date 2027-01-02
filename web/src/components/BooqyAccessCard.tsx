@@ -41,8 +41,8 @@ export function SelfGrantNotice({ tenantId, result, onUsers }: { tenantId: strin
     <Notice kind="warn">
       <span>The customer is created, but you weren't added as Booqy super user. Try again, or add yourself under Booqy access on the Users tab.</span>
       <span className="error-notice__actions">
-        <button type="button" className="btn btn--ghost btn--small" disabled={busy} onClick={() => void retry()}>{busy ? "Adding…" : "Try again"}</button>
-        {onUsers && <button type="button" className="btn btn--ghost btn--small" onClick={onUsers}>Open Users tab</button>}
+        <button type="button" className="btn btn--small" disabled={busy} onClick={() => void retry()}>{busy ? "Adding…" : "Try again"}</button>
+        {onUsers && <button type="button" className="btn btn--small" onClick={onUsers}>Open Users tab</button>}
       </span>
     </Notice>
   );
@@ -105,7 +105,7 @@ export function BooqyAccessCard({ tenant, refreshed = 0 }: { tenant: Tenant; ref
                             <span className="muted small">Added {fmtDateOnly(g.grantedAt)}{by && ` by ${by}`}</span>
                           </div>
                           {(data.canManage || g.operator === data.me) && (
-                            <button type="button" className="btn btn--ghost btn--small" aria-label={`Remove ${g.name}`}
+                            <button type="button" className="btn btn--small" aria-label={`Remove ${g.name}`}
                                     onClick={() => setRemoving(g)}>Remove</button>
                           )}
                         </li>
@@ -141,7 +141,7 @@ export function BooqyAccessCard({ tenant, refreshed = 0 }: { tenant: Tenant; ref
                               <span className="muted small">Ends {fmtDate(s.expiresAt)}</span>
                             </div>
                             {(data.canManage || s.operator === data.me) && (
-                              <button type="button" className="btn btn--ghost btn--small" disabled={end.busy}
+                              <button type="button" className="btn btn--small" disabled={end.busy}
                                       aria-label={`End the session of ${s.name}`} onClick={() => void endSession(s.sessionId)}>End</button>
                             )}
                           </li>
@@ -209,7 +209,7 @@ export function OpenAdminDialog({ tenantId, session, onClose, onChanged }: {
         {session && (
           <div className="booqy__session">
             <span>Ends {clock(session.expiresAt)}</span>
-            <button type="button" className="btn btn--ghost" disabled={end.busy} onClick={() => void endSession(session.sessionId)}>End</button>
+            <button type="button" className="btn" disabled={end.busy} onClick={() => void endSession(session.sessionId)}>End</button>
           </div>
         )}
         <ErrorNotice error={end.error} />
@@ -267,7 +267,7 @@ function OpenAdmin({ tenantId, blocked, setBlocked, onOpened, dialog = false, on
       {dialog && (
         <div className="booqy__reasons" role="group" aria-label="Common reasons">
           {REASONS.map((r) => (
-            <button key={r} type="button" className="btn btn--ghost booqy__reason" aria-pressed={reason === r}
+            <button key={r} type="button" className="btn booqy__reason" aria-pressed={reason === r}
                     onClick={() => { setReason(r); setMissing(false); }}>{r}</button>
           ))}
         </div>
@@ -286,14 +286,14 @@ function OpenAdmin({ tenantId, blocked, setBlocked, onOpened, dialog = false, on
             <Select value={hours} onChange={setHours} options={HOURS} aria-label="Duration" />
           </Field>
           {/* not filled: the head's "Open admin" is the page's filled one */}
-          <button type="submit" className="btn btn--ghost" disabled={a.busy}>{a.busy ? "Opening…" : "Open admin"}</button>
+          <button type="submit" className="btn" disabled={a.busy}>{a.busy ? "Opening…" : "Open admin"}</button>
         </div>
       )}
       {blocked && (
         <Notice kind="warn">
           <span>Your browser blocked the new tab. Press the button to open it.</span>
           <span className="error-notice__actions">
-            <button type="button" className="btn btn--ghost btn--small" onClick={openBlocked}>Open admin in new tab</button>
+            <button type="button" className="btn btn--small" onClick={openBlocked}>Open admin in new tab</button>
           </span>
         </Notice>
       )}
@@ -341,7 +341,7 @@ function AccessLog({ rows }: { rows: BooqyLogRow[] }) {
   const shown = all ? rows : rows.slice(0, LOG_FIRST);
   return (
     <section className="booqy__log">
-      <button type="button" className="btn btn--ghost btn--small" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="btn btn--small" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {open ? "Hide access log" : "Show access log"} ({rows.length})
       </button>
       {open && (rows.length === 0 ? <p className="muted small booqy__none">Nothing logged yet.</p> : (
@@ -366,7 +366,7 @@ function AccessLog({ rows }: { rows: BooqyLogRow[] }) {
             </table>
           </div>
           {rows.length > shown.length && (
-            <button type="button" className="btn btn--ghost btn--small" onClick={() => setAll(true)}>Show all {rows.length}</button>
+            <button type="button" className="btn btn--small" onClick={() => setAll(true)}>Show all {rows.length}</button>
           )}
         </>
       ))}

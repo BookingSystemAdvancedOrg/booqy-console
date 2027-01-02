@@ -4,6 +4,7 @@ import { type BankLink, type BankMonth, type BankOverview, type DriveStatus, bro
 import { isDesktopShell } from "../desktopDownloads";
 import { fmtDay } from "../finance";
 import { fmtKr } from "./CostFigures";
+import { Icon } from "./ds";
 import type { GoogleReturn } from "./DriveCard";
 import { SaveButton } from "./save";
 import { SkelLines } from "./Skeleton";
@@ -81,7 +82,7 @@ export function BankCard({ back }: { back: GoogleReturn | null }) {
             <DropHint over={drop.over} label="Drop the statement here" />
             <input ref={input} id="bank-file" className="sr-only" type="file" accept="application/pdf" disabled={upload.busy}
                    onChange={(e) => void send(e.target.files?.[0] ?? null)} />
-            <label htmlFor="bank-file" className={`btn btn--${linked ? "ghost" : "primary"}`} aria-busy={upload.busy || undefined}>
+            <label htmlFor="bank-file" className={`btn${linked ? "" : " btn--primary"}`} aria-busy={upload.busy || undefined}>
               {upload.busy ? "Reading…" : "Pick SEB statement"}
             </label>
           </div>
@@ -150,7 +151,7 @@ function Link({ link, onStatus, onStart }: { link: BankLink; onStatus: (s: Drive
           <p>Which is the company account?</p>
           <div className="bank__actions">
             {link.accounts?.map((a) => (
-              <button key={a.id} type="button" className="btn btn--ghost" disabled={fetching.busy} onClick={() => void get({ account: a.id })}>
+              <button key={a.id} type="button" className="btn" disabled={fetching.busy} onClick={() => void get({ account: a.id })}>
                 Account ending {a.last4}
               </button>
             ))}
@@ -167,7 +168,7 @@ function Link({ link, onStatus, onStart }: { link: BankLink; onStatus: (s: Drive
             {link.until && <div><dt>Consent until</dt><dd>{fmtDay(link.until)}</dd></div>}
           </dl>
           <div className="bank__actions">
-            <SaveButton type="button" kind="ghost" label="Fetch now" busy={fetching.busy} busyLabel="Fetching…"
+            <SaveButton type="button" kind="plain" label="Fetch now" busy={fetching.busy} busyLabel="Fetching…"
                         onClick={() => void get()} />
             {link.soon && connectButton("Renew", "primary")}
             {off}
@@ -231,6 +232,7 @@ function Month({ month: m, open }: { month: BankMonth; open: boolean }) {
         <span className="bank__name">{monthLabel(m.month)}</span>
         {m.missing > 0 && <span className="tag">{m.missing} without invoice</span>}
         <span className="bank__total">{fmtKr(Number(m.total))}</span>
+        <Icon name="chevron-down" size={18} className="ds-acc-chevron" />
       </summary>
       {!m.complete && (
         <p className="bank__part">
@@ -254,7 +256,7 @@ function Month({ month: m, open }: { month: BankMonth; open: boolean }) {
       {m.notCharged.map((n) => (
         <p key={n.number} className="bank__part">AWS invoice {n.number} ({fmtKr(Number(n.total))}) isn't on the account.</p>
       ))}
-      {m.url && /^https:\/\//.test(m.url) && <a className="btn btn--ghost" href={m.url} target="_blank" rel="noreferrer">Open {monthLabel(m.month)}</a>}
+      {m.url && /^https:\/\//.test(m.url) && <a className="btn" href={m.url} target="_blank" rel="noreferrer">Open {monthLabel(m.month)}</a>}
     </details>
   );
 }

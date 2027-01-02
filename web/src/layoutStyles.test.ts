@@ -18,6 +18,47 @@ describe("audit layout fixes", () => {
     expect(ds).not.toContain("@container (max-width: 560px) {\n  .row-actions--inline");
   });
 
+  it("scrolls only the side menu's links, so Sign out stays in sight", () => {
+    expect(styles).toContain(".topbar__scroll > * { flex-shrink: 0; }");
+    expect(styles).toMatch(/:root \.topbar__scroll > \.topbar__nav \{ flex: 1 1 0; min-height: 132px; overflow-y: auto;/);
+    // and in a window too short for both, the whole menu still scrolls
+    expect(styles).toMatch(/\.topbar__scroll \{[^}]*overflow-y: auto;/);
+  });
+
+  it("fills secondary buttons and labelled menus from one token, in both themes", () => {
+    expect(styles.match(/--btn-fill: #[0-9a-f]{6};/g)).toEqual(["--btn-fill: #dccbb6;", "--btn-fill: #54443a;"]);
+    expect(styles).toMatch(/\n\.btn \{[^}]*background: var\(--btn-fill\);/);
+    expect(styles).toContain(".btn.menu-btn:not(.menu-btn--icon) { background: var(--btn-fill); }");
+    expect(styles).toContain(".btn--ghost { background: transparent; }");
+  });
+
+  it("keeps red button text at 4.5:1 on the fill, resting and hovered, in both themes", () => {
+    const lum = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    const all = (name: string) => [...styles.matchAll(new RegExp(`${name}: (#[0-9a-f]{6});`, "g"))].map((m) => m[1]);
+    const [light, dark] = [all("--btn-fill"), all("--btn-fill-hover")].reduce<[string[], string[]]>(
+      (themes, [l, d]) => [[...themes[0], l], [...themes[1], d]], [[], []]);
+    // light: --ink-red-hover is the first of its two values; dark: the second, used resting and hovered
+    const red = all("--ink-red-hover");
+    for (const fill of light) expect(contrast(red[0], fill)).toBeGreaterThanOrEqual(4.5);
+    for (const fill of dark) expect(contrast(red[1], fill)).toBeGreaterThanOrEqual(4.5);
+    expect(styles).toContain(".btn.danger:not(.btn--ghost):hover:not(:disabled) { color: var(--ink-red-hover); }");
+  });
+
+  it("stacks a narrow card's labels over the values, and keeps the customer tabs on one row below 1,280 px", () => {
+    expect(styles).toContain(".card__body:has(> .dl) { container: dl / inline-size; }");
+    expect(styles).toContain("@container dl (max-width: 320px) {\n  .dl { grid-template-columns: minmax(0, 1fr); }");
+    expect(read("calm.css")).toContain("@media (max-width: 1279px) {\n  :root .tabs.tabs--scroll,");
+  });
+
+  it("keeps a bank row's amount top right", () => {
+    const css = read("components/costReport.css");
+    expect(css).toContain(".bank__over .bank__total { grid-column: 2; grid-row: 1; }");
+    expect(css).toContain(".bank__month summary .bank__total { grid-column: 2; grid-row: 1; }");
+  });
+
   it("keeps a phone card label whole while values may still break anywhere (192)", () => {
     const label = phoneTables.slice(phoneTables.indexOf(".table.table > tbody > tr > td[data-label]::before {"));
     const rule = label.slice(0, label.indexOf("}"));

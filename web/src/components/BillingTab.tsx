@@ -194,14 +194,14 @@ export default function BillingTab({ tenant, cardParam, onChanged, refreshed = 0
             </button>
           )}
           {running && b.hasCard && pref !== "card" && (
-            <button className="btn btn--ghost" disabled={act.busy} onClick={() => doAction("use_card")}>Charge the card</button>
+            <button className="btn" disabled={act.busy} onClick={() => doAction("use_card")}>Charge the card</button>
           )}
-          {running && !locked && isTrial && <button className="btn btn--ghost" disabled={act.busy} onClick={() => setConfirmConvert(true)}>Convert to subscription</button>}
-          <SaveButton kind="ghost" type="button" label="Create card link" busy={link.busy} busyLabel="Creating…" done={link.done} doneLabel="Link ready"
+          {running && !locked && isTrial && <button className="btn" disabled={act.busy} onClick={() => setConfirmConvert(true)}>Convert to subscription</button>}
+          <SaveButton kind="plain" type="button" label="Create card link" busy={link.busy} busyLabel="Creating…" done={link.done} doneLabel="Link ready"
                       onClick={async () => { const r = await link.run(() => api.cardLink(tenant.tenantId)); if (r) setUrl(r.url); }} />
-          {running && !locked && !b.endsAt && <button className="btn btn--ghost danger" disabled={act.busy} onClick={() => setConfirmCancel(true)}>Cancel agreement</button>}
+          {running && !locked && !b.endsAt && <button className="btn danger" disabled={act.busy} onClick={() => setConfirmCancel(true)}>Cancel agreement</button>}
           {running && locked && (!b.endsAt || b.endsAt > isoDay(new Date())) && (
-            <button className="btn btn--ghost danger" disabled={act.busy} onClick={() => setConfirmEnd(true)}>End agreement today</button>
+            <button className="btn danger" disabled={act.busy} onClick={() => setConfirmEnd(true)}>End agreement today</button>
           )}
         </div>
         {!running && !["active", "provisioning"].includes(tenant.status) && <p className="muted small">An agreement can be started for an active customer.</p>}

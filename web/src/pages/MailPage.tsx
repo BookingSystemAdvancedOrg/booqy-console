@@ -151,7 +151,7 @@ function Compose({ onSent }: { onSent: (message: string) => void }) {
         <ErrorNotice error={test.error ?? send.error} />
         {testInfo && <Notice kind="ok">{testInfo}</Notice>}
         <div className="mail-actions">
-          <SaveButton kind="ghost" type="button" label="Send me a test" busy={test.busy} busyLabel="Sending test…" done={test.done} doneLabel="Test sent"
+          <SaveButton kind="plain" type="button" label="Send me a test" busy={test.busy} busyLabel="Sending test…" done={test.done} doneLabel="Test sent"
                       disabled={!ready} onClick={() => void sendTest()} />
           {/* No count until the recipients load: "Send to 0 owners" would read as no owners at all. */}
           <button type="button" className="btn btn--primary" disabled={!ready || !recipients.data || count === 0 || send.busy} onClick={() => setConfirm(true)}>
@@ -532,7 +532,7 @@ function LogoPicker(props: {
           : <span className="logo-box logo-box--empty">No file yet</span>)}
       </div>
       <div className="logo-file" hidden={booqy}>
-        <button type="button" className="btn btn--ghost btn--small" onClick={() => fileRef.current?.click()}>
+        <button type="button" className="btn btn--small" onClick={() => fileRef.current?.click()}>
           {props.customPreview ? "Upload another logo" : "Upload logo"}
         </button>
         {props.customName && <span className="muted small">{props.customName}</span>}

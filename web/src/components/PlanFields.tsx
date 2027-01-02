@@ -86,7 +86,7 @@ export function SelectAllFeatures({ keys, features, onChange }: {
 }) {
   const all = keys.length > 0 && keys.every((k) => features[k]);
   return (
-    <button type="button" className="btn btn--ghost btn--small features__all"
+    <button type="button" className="btn btn--small features__all"
             onClick={() => onChange(Object.fromEntries(keys.map((k) => [k, !all])))}>
       {all ? "Clear all" : "Select all"}
     </button>

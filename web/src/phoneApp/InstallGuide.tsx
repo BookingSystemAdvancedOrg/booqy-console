@@ -122,7 +122,7 @@ export function InstallSheet({ onClose, done = false }: { onClose: () => void; d
         <ul className="install-sheet__choices">
           {CHOICES.map((c) => (
             <li key={c.label}>
-              <button type="button" className="btn btn--ghost" onClick={() => { setChosen(c.phone); setChoosing(false); go(0, c.phone); }}>{c.label}</button>
+              <button type="button" className="btn" onClick={() => { setChosen(c.phone); setChoosing(false); go(0, c.phone); }}>{c.label}</button>
             </li>
           ))}
         </ul>

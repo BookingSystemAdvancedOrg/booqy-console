@@ -319,4 +319,18 @@ describe("AWS costs page", () => {
       expect(screen.queryByRole("button", { name: "Connect SEB" })).not.toBeInTheDocument();
     });
   });
+
+  it("puts Bank charges under the report, and marks each month as one that opens", async () => {
+    const month: BankMonth = { month: "2026-11", from: "2026-11-01", to: "2026-11-30", source: "bank", complete: true, total: "10.00", url: null, missing: 0, notCharged: [], charges: [] };
+    status.mockResolvedValue(drive({ bank: [month] }));
+    show();
+    const bank = (await screen.findByRole("heading", { name: "Bank charges" })).closest(".costs-col")!;
+    expect(bank).toContainElement(await screen.findByTestId("to-pay"));
+    const summary = await waitFor(() => {
+      const el = document.querySelector(".bank__month summary");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(summary.querySelector(".ds-acc-chevron")).not.toBeNull();
+  });
 });

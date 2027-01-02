@@ -48,7 +48,7 @@ export default function PhoneAgentSettingsCard() {
       <SaveBar label="Save ceiling" dirty={dirty.dirty} busy={action.busy} failed={dirty.dirty && !!action.error}
                onSave={() => void save(data.killSwitch, Number(capValue), true)} onDiscard={() => { setCap(null); action.setError(null); }} />
       <div className="row">
-        <button className={`btn ${data.killSwitch ? "btn--ghost" : "btn--danger"}`} disabled={action.busy}
+        <button className={`btn${data.killSwitch ? "" : " btn--danger"}`} disabled={action.busy}
                 onClick={() => void save(!data.killSwitch, data.maxMinutesCap)}>
           {data.killSwitch ? "Turn kill switch off" : "Turn kill switch on (stop all calls)"}
         </button>

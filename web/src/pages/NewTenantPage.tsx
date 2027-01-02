@@ -675,7 +675,7 @@ export default function NewTenantPage() {
               );
             })}
             {locations.length === 0 && <p className="muted small">No locations yet.</p>}
-            <button id="f-locations" type="button" className="btn btn--ghost btn--small step__add" disabled={locations.length >= maxLocations}
+            <button id="f-locations" type="button" className="btn btn--small step__add" disabled={locations.length >= maxLocations}
                     onClick={() => changeLocations([...locations, emptyLocation()])}>+ Add location</button>
           </fieldset>
         </StepCard>

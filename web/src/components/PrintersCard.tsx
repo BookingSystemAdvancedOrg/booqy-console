@@ -94,7 +94,7 @@ function LocationBlock({ tenant, location, state, onAdd, onEdit, onRemove }: {
       <header className="printers__head">
         <span className="printers__name strong">{location.name}</span>
         <PrinterBadge status={state?.status ?? null} offline={offline} />
-        <button className="btn btn--ghost btn--small printers__add" onClick={onAdd}>+ Add printer</button>
+        <button className="btn btn--small printers__add" onClick={onAdd}>+ Add printer</button>
       </header>
       {printers.length > 0 ? (
         <table className="table printers__table">
@@ -108,8 +108,8 @@ function LocationBlock({ tenant, location, state, onAdd, onEdit, onRemove }: {
                 <td className="cell-fact small" data-label="Last seen">{p.simulated ? <span className="muted">-</span> : seenText(p.lastSeenAt)}</td>
                 <td className="right printers__actions">
                   <TestButton tenant={tenant} location={location} printer={p} />
-                  <button className="btn btn--ghost btn--small" onClick={() => onEdit(p)}>Edit</button>
-                  <button className="btn btn--ghost btn--small danger" onClick={() => onRemove(p)}>Remove</button>
+                  <button className="btn btn--small" onClick={() => onEdit(p)}>Edit</button>
+                  <button className="btn btn--small danger" onClick={() => onRemove(p)}>Remove</button>
                 </td>
               </tr>
             ))}
@@ -128,7 +128,7 @@ function TestButton({ tenant, location, printer }: { tenant: Tenant; location: L
   const a = useAction();
   return (
     <span className="printers__test">
-      <SaveButton type="button" kind="ghost" small label="Test print" busy={a.busy} busyLabel="Sending…" done={a.done} doneLabel="Sent"
+      <SaveButton type="button" kind="plain" small label="Test print" busy={a.busy} busyLabel="Sending…" done={a.done} doneLabel="Sent"
                   allowClean hint={false} onClick={() => void a.run(() => api.testPrinter(tenant.tenantId, location.locationId, printer.deviceId))} />
       {!!a.error && <ErrorNotice error={a.error} />}
     </span>

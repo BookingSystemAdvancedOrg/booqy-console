@@ -208,7 +208,7 @@ export function CommandPalette({ items, onOpen, loading = false, failure }: {
         {failure && (
           <p className="palette-fail" role="alert">
             <span>{failure.text}</span>
-            <button ref={retryRef} type="button" className="btn btn--ghost btn--small" onClick={() => { inputRef.current?.focus(); failure.retry(); }}>Try again</button>
+            <button ref={retryRef} type="button" className="btn btn--small" onClick={() => { inputRef.current?.focus(); failure.retry(); }}>Try again</button>
           </p>
         )}
         <div className="palette-list" id={`${baseId}-list`} role="listbox" aria-label="Results" ref={listRef}>
